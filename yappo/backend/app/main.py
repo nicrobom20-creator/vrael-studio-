@@ -33,7 +33,15 @@ from app.db import SessionLocal, get_session, init_db
 from app.models import Payment, User
 from app.payments import apply_payment_event
 from app.practice import grade_placement, placement_questions
-from app.security import read_session, signature_is_fresh, sign_session, verify_rollypay_signature, verify_telegram_init_data
+from app.security import (
+    read_session,
+    signature_is_fresh,
+    sign_session,
+    telegram_webhook_ok,
+    telegram_webhook_token,
+    verify_rollypay_signature,
+    verify_telegram_init_data,
+)
 from app.wardrobe import buy_boost, buy_item, equip_item, shop_payload
 from app.certificate import certificate_payload
 from app.chest import chest_status, open_chest
@@ -225,8 +233,12 @@ async def _configure_bot() -> None:
         await bot.set_my_short_description(short_description="Язык в Telegram. Поддержка: @vraelstudio")
         public = settings.public_base_url.strip().rstrip("/")
         if settings.bot_mode == "webhook" and public.startswith("https://"):
-            await bot.set_webhook(f"{public}/webhooks/telegram")
-            logger.info("telegram webhook set")
+            token = telegram_webhook_token(settings.app_secret, "bot")
+            if not token:
+                logger.error("telegram webhook left unset: APP_SECRET is missing")
+            else:
+                await bot.set_webhook(f"{public}/webhooks/telegram", secret_token=token)
+                logger.info("telegram webhook set")
     except Exception:
         logger.exception("bot setup")
 
@@ -247,7 +259,11 @@ async def _configure_admin_bot() -> None:
         await bot.set_my_commands(ADMIN_COMMANDS)
         public = settings.public_base_url.strip().rstrip("/")
         if settings.bot_mode == "webhook" and public.startswith("https://"):
-            await bot.set_webhook(f"{public}/admin-bot/webhook")
+            token = telegram_webhook_token(settings.app_secret, "admin")
+            if not token:
+                logger.error("admin webhook left unset: APP_SECRET is missing")
+                return
+            await bot.set_webhook(f"{public}/admin-bot/webhook", secret_token=token)
             logger.info("admin webhook set")
             return
         await bot.delete_webhook(drop_pending_updates=False)
@@ -818,6 +834,11 @@ def create_app() -> FastAPI:
     async def telegram_webhook(request: Request):
         if not settings.bot_token:
             raise HTTPException(status_code=503, detail="BOT_TOKEN не задан")
+        if not telegram_webhook_ok(
+            request.headers.get("x-telegram-bot-api-secret-token"),
+            telegram_webhook_token(settings.app_secret, "bot"),
+        ):
+            raise HTTPException(status_code=403, detail="Invalid webhook")
         from aiogram.types import Update
 
         from app.bot import get_bot, get_dispatcher
@@ -913,6 +934,11 @@ def create_app() -> FastAPI:
         live = get_settings()
         if not live.admin_bot_token:
             raise HTTPException(status_code=503, detail="ADMIN_BOT_TOKEN не задан")
+        if not telegram_webhook_ok(
+            request.headers.get("x-telegram-bot-api-secret-token"),
+            telegram_webhook_token(live.app_secret, "admin"),
+        ):
+            raise HTTPException(status_code=403, detail="Invalid webhook")
         try:
             payload = await request.json()
         except json.JSONDecodeError as exc:

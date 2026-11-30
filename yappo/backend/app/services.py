@@ -425,6 +425,8 @@ def link_account(session: Session, user: User, email: str, password: str) -> Use
 
 
 def start_trial(session: Session, user: User) -> User:
+    if is_demo_guest(user):
+        raise ServiceError(403, "Пробный Premium открывается в аккаунте, не в гостевом демо")
     if user.trial_used:
         raise ServiceError(409, "Пробные 3 дня уже были")
     now = naive_utc()

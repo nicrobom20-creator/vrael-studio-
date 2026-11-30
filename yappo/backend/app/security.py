@@ -55,6 +55,27 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
+_DEV_APP_SECRET = "dev-only-change-me"
+
+
+def telegram_webhook_token(app_secret: str, scope: str) -> str:
+    """Token Telegram sends back as X-Telegram-Bot-Api-Secret-Token. Empty if the app secret is unset."""
+    if not app_secret or app_secret == _DEV_APP_SECRET:
+        return ""
+    label = "admin" if scope == "admin" else "bot"
+    digest = hmac.new(app_secret.encode(), f"yappo-webhook-{label}".encode(), hashlib.sha256).hexdigest()
+    return digest[:32]
+
+
+def telegram_webhook_ok(header: str | None, token: str) -> bool:
+    if not token or header is None:
+        return False
+    given = str(header).strip()
+    if not given:
+        return False
+    return secure_compare(given, token)
+
+
 def sign_session(user_id: int, secret: str, ttl_seconds: int = 30 * 24 * 3600) -> str:
     exp = int(time.time()) + ttl_seconds
     payload = f"{user_id}.{exp}"

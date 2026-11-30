@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 from fastapi.testclient import TestClient
 
 from app.config import get_settings
-from app.security import sign_session
+from app.security import sign_session, telegram_webhook_token
 
 BOT = "123456:TEST_TOKEN"
 
@@ -136,6 +136,63 @@ def test_public_demo_opens_without_telegram(tmp_path, monkeypatch):
         )
         assert onboard.status_code == 200, onboard.text
         assert onboard.json()["onboarded"] is True
+
+
+def test_demo_guest_does_not_get_a_premium_trial(tmp_path, monkeypatch):
+    with prod_client(tmp_path, monkeypatch, PUBLIC_DEMO="true") as client:
+        demo = client.post("/api/auth/demo", json={"device_id": "browser-demo-1"})
+        assert demo.status_code == 200, demo.text
+        token = demo.json()["token"]
+        headers = {"Authorization": f"Bearer {token}"}
+        trial = client.post("/api/trial", headers=headers)
+        assert trial.status_code == 403
+        me = client.get("/api/me", headers=headers)
+        assert me.json()["premium"] is False
+        assert me.json()["trial_used"] is False
+        assert me.json()["is_guest"] is True
+
+
+def test_telegram_webhooks_reject_an_unsigned_update(tmp_path, monkeypatch):
+    class Sink:
+        def __init__(self):
+            self.fed = 0
+
+        async def feed_update(self, bot, update):
+            self.fed += 1
+
+    bot_sink = Sink()
+    admin_sink = Sink()
+    monkeypatch.setattr("app.bot.get_bot", lambda: object())
+    monkeypatch.setattr("app.bot.get_dispatcher", lambda: bot_sink)
+    monkeypatch.setattr("app.admin_bot.get_admin_bot", lambda: object())
+    monkeypatch.setattr("app.admin_bot.get_admin_dispatcher", lambda: admin_sink)
+    with prod_client(tmp_path, monkeypatch, ADMIN_BOT_TOKEN="999:ADMIN") as client:
+        assert client.post("/webhooks/telegram", json={"update_id": 1}).status_code == 403
+        assert client.post("/admin-bot/webhook", json={"update_id": 1}).status_code == 403
+        bot_token = telegram_webhook_token("test-secret", "bot")
+        admin_token = telegram_webhook_token("test-secret", "admin")
+        assert bot_token and bot_token != admin_token
+        swapped = client.post(
+            "/webhooks/telegram",
+            json={"update_id": 1},
+            headers={"X-Telegram-Bot-Api-Secret-Token": admin_token},
+        )
+        assert swapped.status_code == 403
+        accepted = client.post(
+            "/webhooks/telegram",
+            json={"update_id": 1},
+            headers={"X-Telegram-Bot-Api-Secret-Token": bot_token},
+        )
+        assert accepted.status_code == 200, accepted.text
+        assert bot_sink.fed == 1
+        admin_ok = client.post(
+            "/admin-bot/webhook",
+            json={"update_id": 1},
+            headers={"X-Telegram-Bot-Api-Secret-Token": admin_token},
+        )
+        assert admin_ok.status_code == 200, admin_ok.text
+        assert admin_sink.fed == 1
+        assert telegram_webhook_token("dev-only-change-me", "bot") == ""
 
 
 def test_menu_button_and_start_keyboard_require_https(monkeypatch):

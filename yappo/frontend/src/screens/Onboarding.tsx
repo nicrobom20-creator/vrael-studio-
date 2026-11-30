@@ -213,7 +213,7 @@ export function Onboarding() {
         try {
           await api("/api/trial", { method: "POST" });
         } catch (error) {
-          if (!(error instanceof ApiError) || error.status !== 409) throw error;
+          if (!(error instanceof ApiError) || (error.status !== 409 && error.status !== 403)) throw error;
         }
       }
       const saved = await api<User>("/api/onboarding", {
