@@ -9,7 +9,7 @@ import { SentenceGame } from "../components/SentenceGame";
 import { SpeakGate } from "../components/SpeakGate";
 import { GoldButton, StarBurst } from "../components/World";
 import { ConsentLine, openLegal } from "./LegalScreen";
-import { markUnlock } from "../lib/motion";
+import { markUnlock, prefersReducedMotion } from "../lib/motion";
 import { gentleLine, praiseLine } from "../lib/praise";
 import { chime, phraseHit, speakAloud } from "../lib/speech";
 import { useApp } from "../state";
@@ -119,7 +119,7 @@ export function TrialScreen() {
       markUnlock(id, result.next?.id);
       if (result.unlocked_achievements?.length) notify(result.unlocked_achievements[0].title);
       setBurst((value) => value + 1);
-      chime("win");
+      chime(result.user.level > user.level ? "level" : "win");
       haptic("success");
       setDone({ xp: result.xp_gained, next: result.next });
     } catch (error) {
@@ -257,6 +257,7 @@ export function TrialScreen() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
         >
+          {!prefersReducedMotion() && <Confetti />}
           <motion.div
             className="mb-3 h-48 w-48"
             initial={{ x: -160, y: 30 }}
@@ -746,6 +747,27 @@ function formatReset(timeZone: string) {
   const h = Math.floor(left / 3600);
   const m = Math.floor((left % 3600) / 60);
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+function Confetti() {
+  const bits = ["✦", "✧", "•", "✶"];
+  return (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
+      {Array.from({ length: 18 }).map((_, index) => (
+        <span
+          key={index}
+          className="confetti-bit"
+          style={{
+            left: `${6 + (index * 5) % 88}%`,
+            animationDelay: `${(index % 6) * 0.08}s`,
+            color: index % 2 ? "#f6e6bf" : "#e7c98a",
+          }}
+        >
+          {bits[index % bits.length]}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 function shuffleChoices(lesson: Lesson): Lesson {

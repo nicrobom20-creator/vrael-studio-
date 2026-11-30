@@ -300,7 +300,7 @@ export function listenOnce(lang: string, onText: (text: string) => void, onEnd: 
   return { stop: () => rec.stop() };
 }
 
-export function chime(kind: "ok" | "bad" | "win") {
+export function chime(kind: "ok" | "bad" | "win" | "level") {
   sfx(kind);
 }
 

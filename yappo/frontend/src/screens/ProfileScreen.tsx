@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { openLegal } from "./LegalScreen";
 import { Companion } from "../components/Companion";
+import { MuteButton } from "../components/Shell";
 import { Atmosphere } from "../components/World";
 import { premiumStatusLine } from "../lib/premium";
 import { useApp } from "../state";
@@ -21,7 +22,10 @@ export function ProfileScreen() {
             <Companion mascot={mascot} pose="celebrate" outfit={user.outfit} pet={user.pet?.code} tint={user.look?.tint} />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="font-display text-3xl leading-none">{user.name}</div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-display text-3xl leading-none">{user.name}</div>
+              <MuteButton />
+            </div>
             <div className="mt-1 text-sm text-gold2">{user.mascot_name} · {user.language_name}</div>
             {user.public_id && <div className="mt-1 text-[11px] text-cream/60">Аккаунт {user.public_id}</div>}
             {user.pet && <div className="mt-1 text-[11px] text-cream/70">Питомец: {user.pet.title}{user.look?.name ? ` · ${user.look.name}` : ""}</div>}
