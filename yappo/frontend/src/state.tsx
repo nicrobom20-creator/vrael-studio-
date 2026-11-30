@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, deviceId, OPEN_IN_BOT, readInitData, readStartParam } from "./api";
+import { api, deviceId, OPEN_IN_BOT, readInitData, readStartParam, syncBilling } from "./api";
 import type { PublicConfig, User } from "./types";
 
 interface AppState {
@@ -47,13 +47,13 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             body: JSON.stringify({ init_data: initData }),
           });
           localStorage.setItem("yappo_token", auth.token);
-          setUser(auth.user);
+          setUser(await refreshBilling(auth.user));
         } catch {
           throw new Error(OPEN_IN_BOT);
         }
       } else if (localStorage.getItem("yappo_token")) {
         try {
-          setUser(await api<User>("/api/me"));
+          setUser(await refreshBilling(await api<User>("/api/me")));
         } catch {
           localStorage.removeItem("yappo_token");
           if (wantDemo) await enterDemo(setUser);
@@ -82,12 +82,44 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     void boot();
   }, []);
 
+  useEffect(() => {
+    if (!user || user.is_guest || !readInitData()) return;
+    let timer = 0;
+    const run = () => {
+      if (document.visibilityState === "hidden") return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        void syncBilling().then((result) => {
+          if (result.user) setUser(result.user);
+        }).catch(() => undefined);
+      }, 400);
+    };
+    document.addEventListener("visibilitychange", run);
+    const webApp = window.Telegram?.WebApp;
+    webApp?.onEvent?.("activated", run);
+    return () => {
+      document.removeEventListener("visibilitychange", run);
+      webApp?.offEvent?.("activated", run);
+      window.clearTimeout(timer);
+    };
+  }, [user?.id, user?.is_guest]);
+
   const value = useMemo(
     () => ({ ready, error, config, user, toast, setUser, notify, refresh, boot }),
     [ready, error, config, user, toast],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+async function refreshBilling(user: User) {
+  if (user.is_guest || !readInitData()) return user;
+  try {
+    const synced = await syncBilling();
+    return synced.user || user;
+  } catch {
+    return user;
+  }
 }
 
 async function enterDemo(setUser: (user: User) => void) {

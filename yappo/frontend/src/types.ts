@@ -68,6 +68,11 @@ export interface User {
   streak: number;
   premium: boolean;
   premium_until: string | null;
+  days_left?: number | null;
+  hours_left?: number | null;
+  premium_left?: string;
+  premium_until_label?: string;
+  is_guest?: boolean;
   timezone: string;
   reminder_time: string;
   daily_goal: number;

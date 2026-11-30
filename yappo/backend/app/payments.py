@@ -1,3 +1,4 @@
+import logging
 import uuid
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -12,6 +13,8 @@ from app.gamification import extend_premium
 from app.models import Payment, PaymentEvent, User
 from app.referrals import grant_paid_referral
 
+logger = logging.getLogger("yappo.payments")
+
 
 def money(value: str | int | float | Decimal) -> Decimal:
     try:
@@ -22,6 +25,15 @@ def money(value: str | int | float | Decimal) -> Decimal:
 
 def new_order_id(user_id: int, plan: str) -> str:
     return f"yp_{user_id}_{plan}_{uuid.uuid4().hex[:12]}"
+
+
+def telegram_return_url(settings: Settings, payload: str) -> str:
+    """Where RollyPay sends the buyer. No Mini App short name is registered, so this is the bot deep link."""
+    username = (settings.bot_username or "YappoLang_Bot").lstrip("@")
+    short = (settings.webapp_short_name or "").strip().strip("/")
+    if short:
+        return f"https://t.me/{username}/{short}?startapp={payload}"
+    return f"https://t.me/{username}?start={payload}"
 
 
 def plan_terms(settings: Settings, plan: str) -> tuple[str, int]:
@@ -59,8 +71,8 @@ async def create_rollypay_payment(payment: Payment, user: User, settings: Settin
         "description": description,
         "customer_id": str(user.telegram_id or user.id),
         "callback_url": settings.public_base_url.rstrip("/") + "/webhooks/rollypay",
-        "success_redirect_url": settings.webapp_url.rstrip("/") + "/premium?paid=1",
-        "fail_redirect_url": settings.webapp_url.rstrip("/") + "/premium?paid=0",
+        "success_redirect_url": telegram_return_url(settings, "paid"),
+        "fail_redirect_url": telegram_return_url(settings, "fail"),
         "metadata": {"user_id": user.id, "plan": payment.plan},
     }
     if settings.rollypay_test:
@@ -100,13 +112,26 @@ async def fetch_rollypay_payment(payment_id: str, settings: Settings) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+_PAID_STATUSES = {"paid", "success", "succeeded", "completed", "complete"}
 _STATUS_EVENT = {
-    "paid": "payment.paid",
     "expired": "payment.expired",
     "canceled": "payment.canceled",
+    "cancelled": "payment.canceled",
     "refunded": "payment.refunded",
     "chargeback": "payment.chargeback",
 }
+
+
+def payment_is_test(body: dict, payment: Payment) -> bool:
+    """GET /payments often has environment and no test flag. Sandbox must still match a test order."""
+    if body.get("test") is not None:
+        return bool(body.get("test"))
+    environment = str(body.get("environment") or "").strip().lower()
+    if environment in {"test", "sandbox", "testing"}:
+        return True
+    if environment in {"live", "prod", "production", "real"}:
+        return False
+    return bool(payment.is_test)
 
 
 def event_from_status(body: dict, payment: Payment) -> dict | None:
@@ -116,7 +141,7 @@ def event_from_status(body: dict, payment: Payment) -> dict | None:
     in from our row, so a partial response cannot grant Premium.
     """
     status = str(body.get("status") or "").lower()
-    event_type = _STATUS_EVENT.get(status)
+    event_type = "payment.paid" if status in _PAID_STATUSES else _STATUS_EVENT.get(status)
     if not event_type or body.get("amount") is None:
         return None
     currency = body.get("currency") or body.get("payment_currency")
@@ -125,14 +150,13 @@ def event_from_status(body: dict, payment: Payment) -> dict | None:
     incoming_order = str(body.get("order_id") or "")
     if incoming_order and incoming_order != payment.order_id:
         return None
-    test = body.get("test")
     return {
         "event_type": event_type,
         "payment_id": str(body.get("payment_id") or payment.payment_id or ""),
         "order_id": payment.order_id,
         "amount": body.get("amount"),
         "currency": currency,
-        "test": bool(payment.is_test) if test is None else bool(test),
+        "test": payment_is_test(body, payment),
     }
 
 
@@ -210,31 +234,67 @@ def apply_payment_event(session: Session, event: dict, *, now: datetime | None =
     return "ignored"
 
 
+def _log_reconcile(payment: Payment, rollypay_status: str, result: str) -> None:
+    logger.info(
+        "payment reconcile payment_id=%s order_id=%s rollypay_status=%s result=%s",
+        payment.payment_id or "",
+        payment.order_id,
+        rollypay_status or "",
+        result,
+    )
+
+
 async def reconcile_payment(session: Session, payment: Payment, settings: Settings) -> str:
     """Ask RollyPay for the current status and apply it once. Pending stays pending."""
     if not payment.payment_id or payment.payment_id.startswith("demo_"):
-        return "pending" if payment.status == "pending" else payment.status
+        outcome = "pending" if payment.status == "pending" else payment.status
+        _log_reconcile(payment, "", outcome)
+        return outcome
     if not settings.rollypay_api_key:
+        _log_reconcile(payment, "", payment.status)
         return payment.status
-    body = await fetch_rollypay_payment(payment.payment_id, settings)
+    before = payment.status
+    try:
+        body = await fetch_rollypay_payment(payment.payment_id, settings)
+    except Exception:
+        _log_reconcile(payment, "", "error")
+        raise
+    rollypay_status = str(body.get("status") or "")
     event = event_from_status(body, payment)
     if event is None:
+        _log_reconcile(payment, rollypay_status, "pending")
         return "pending"
     result = apply_payment_event(session, event)
     if result in {"ok", "duplicate", "ignored"}:
         session.commit()
     else:
         session.rollback()
+    granted = result == "ok" and event["event_type"] == "payment.paid" and before != "paid"
+    if granted:
+        owner = session.get(User, payment.user_id)
+        if owner is not None:
+            try:
+                from app.bot import notify_premium_activated
+
+                await notify_premium_activated(owner)
+            except Exception:
+                logger.exception("premium notify failed")
     if result == "ok" and event["event_type"] == "payment.paid":
+        _log_reconcile(payment, rollypay_status, "paid")
         return "paid"
     if result == "ok" and event["event_type"] in {"payment.canceled", "payment.expired"}:
+        _log_reconcile(payment, rollypay_status, "failed")
         return "failed"
     if payment.status == "paid" or result == "duplicate":
         fresh = session.scalar(select(Payment).where(Payment.order_id == payment.order_id))
         if fresh and fresh.status == "paid":
+            _log_reconcile(payment, rollypay_status, "paid")
             return "paid"
         if fresh and fresh.status in {"canceled", "expired", "refunded", "chargeback"}:
+            _log_reconcile(payment, rollypay_status, "failed")
             return "failed"
+    outcome = "pending" if result not in {"ok", "duplicate"} else result
+    _log_reconcile(payment, rollypay_status, outcome)
     return "pending"
 
 

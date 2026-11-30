@@ -10,6 +10,8 @@ interface TelegramWebApp {
   initData: string;
   initDataUnsafe?: { start_param?: string };
   openLink?: (url: string) => void;
+  onEvent?: (event: string, callback: () => void) => void;
+  offEvent?: (event: string, callback: () => void) => void;
   setHeaderColor?: (color: string) => void;
   setBackgroundColor?: (color: string) => void;
   HapticFeedback?: {

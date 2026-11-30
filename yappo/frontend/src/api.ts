@@ -1,3 +1,5 @@
+import type { User } from "./types";
+
 export class ApiError extends Error {
   status: number;
   detail: unknown;
@@ -75,9 +77,24 @@ export async function followCheckout(
     navigate(result.pay_url);
     return result.test ? "Тестовый счёт создан. Доступ откроется после подтверждения оплаты." : null;
   }
-  if (window.Telegram?.WebApp?.openLink) window.Telegram.WebApp.openLink(result.pay_url);
-  else window.location.href = result.pay_url;
+  const webApp = window.Telegram?.WebApp;
+  if (webApp?.openLink) {
+    webApp.openLink(result.pay_url);
+    return null;
+  }
+  if (webApp) {
+    window.open(result.pay_url, "_blank", "noopener");
+    return null;
+  }
+  window.location.href = result.pay_url;
   return null;
+}
+
+export function syncBilling() {
+  return api<{ state: string; message: string; user?: User }>("/api/billing/sync", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
 }
 
 export function deviceId(): string {

@@ -31,6 +31,7 @@ from app.llm import chat_reply, demo_reply
 from app.models import Achievement, Payment, Progress, ReferralReward, UsageDay, User, XpEvent
 from app.ids import new_email_telegram_id, new_public_id
 from app.payments import create_local_payment, create_rollypay_payment, reconcile_payment
+from app.premium_text import premium_snapshot
 from app.practice import shuffle_steps
 from app.security import hash_password, verify_password
 from app.referrals import find_referrer, grant_join_referral, new_referral_code, parse_ref
@@ -63,6 +64,16 @@ def _code(session: Session) -> str:
 def is_premium(user: User, now: datetime | None = None) -> bool:
     current = naive_utc(now)
     return bool(user.premium_until and user.premium_until > current)
+
+
+def is_real_telegram(user: User) -> bool:
+    telegram_id = int(user.telegram_id or 0)
+    return 0 < telegram_id < DEMO_ID_BASE
+
+
+def is_demo_guest(user: User) -> bool:
+    """Device demo accounts. Email buyers are not guests: their own payments still count."""
+    return int(user.telegram_id or 0) >= DEMO_ID_BASE
 
 
 def _usage(session: Session, user: User, today) -> UsageDay:
@@ -221,6 +232,12 @@ def serialize_user(session: Session, user: User, now: datetime | None = None) ->
         "streak": user.streak,
         "premium": is_premium(user, now_n),
         "premium_until": user.premium_until.isoformat() if user.premium_until else None,
+        **(
+            premium_snapshot(user.premium_until, now_n, user.timezone)
+            if is_premium(user, now_n)
+            else {"days_left": None, "hours_left": None, "premium_left": "", "premium_until_label": ""}
+        ),
+        "is_guest": is_demo_guest(user),
         "timezone": user.timezone or "Europe/Moscow",
         "reminder_time": user.reminder_time or "",
         "daily_goal": user.daily_goal or 15,
@@ -1177,29 +1194,59 @@ async def start_checkout(session: Session, user: User, plan: str) -> dict:
 
 
 async def sync_checkout(session: Session, user: User, order_id: str = "") -> dict:
-    """Look up the latest open payment at RollyPay. Used when the webhook never arrives."""
+    """Check every pending payment of this Telegram user. A browser guest is never credited."""
+    if is_demo_guest(user):
+        return {
+            "state": "guest",
+            "message": "Оплата получена, вернитесь в бот.",
+            "user": serialize_user(session, user),
+        }
     settings = get_settings()
-    query = select(Payment).where(Payment.user_id == user.id).order_by(Payment.id.desc())
+    pending = list(session.scalars(
+        select(Payment).where(Payment.user_id == user.id, Payment.status == "pending").order_by(Payment.id.desc())
+    ))
     if order_id:
-        payment = session.scalar(query.where(Payment.order_id == order_id))
-    else:
-        payment = session.scalar(query.where(Payment.status == "pending"))
-    if payment is None:
-        return {"state": "idle", "message": "Нет открытого счёта.", "user": serialize_user(session, user)}
-    if payment.status == "paid":
-        return {"state": "paid", "message": "Оплачено. Premium открыт.", "user": serialize_user(session, user)}
-    if payment.status in {"canceled", "expired", "error", "refunded", "chargeback"}:
-        return {"state": "failed", "message": "Оплата не прошла.", "user": serialize_user(session, user)}
-    try:
-        state = await reconcile_payment(session, payment, settings)
-    except Exception:
-        state = "pending"
+        named = session.scalar(
+            select(Payment).where(Payment.user_id == user.id, Payment.order_id == order_id)
+        )
+        if named is not None and all(item.id != named.id for item in pending):
+            pending.append(named)
+    saw_paid = False
+    saw_failed = False
+    saw_waiting = False
+    last_order = order_id
+    for payment in pending:
+        last_order = payment.order_id
+        try:
+            state = await reconcile_payment(session, payment, settings)
+        except Exception:
+            state = "pending"
+        if state == "paid":
+            saw_paid = True
+        elif state == "failed":
+            saw_failed = True
+        else:
+            saw_waiting = True
     session.refresh(user)
-    if state == "paid":
-        message = "Оплачено. Premium открыт."
-    elif state == "failed":
-        message = "Оплата не прошла."
+    if saw_paid:
+        state, message = "paid", "Оплачено. Premium открыт."
+    elif saw_waiting:
+        state, message = "waiting", "Ждём оплату."
+    elif saw_failed:
+        state, message = "failed", "Оплата не прошла."
     else:
-        message = "Ждём оплату."
-        state = "waiting"
-    return {"state": state, "message": message, "order_id": payment.order_id, "user": serialize_user(session, user)}
+        latest = session.scalar(select(Payment).where(Payment.user_id == user.id).order_by(Payment.id.desc()))
+        if latest is None:
+            state, message = "idle", "Нет открытого счёта."
+        elif latest.status == "paid":
+            state, message, last_order = "paid", "Оплачено. Premium открыт.", latest.order_id
+        elif latest.status in {"canceled", "expired", "error", "refunded", "chargeback"}:
+            state, message, last_order = "failed", "Оплата не прошла.", latest.order_id
+        else:
+            state, message = "idle", "Нет открытого счёта."
+    return {
+        "state": state,
+        "message": message,
+        "order_id": last_order,
+        "user": serialize_user(session, user),
+    }

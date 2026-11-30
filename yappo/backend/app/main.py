@@ -10,6 +10,7 @@ from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.admin_service import (
@@ -29,7 +30,7 @@ from app.admin_service import (
 )
 from app.config import get_settings
 from app.db import SessionLocal, get_session, init_db
-from app.models import User
+from app.models import Payment, User
 from app.payments import apply_payment_event
 from app.practice import grade_placement, placement_questions
 from app.security import read_session, signature_is_fresh, sign_session, verify_rollypay_signature, verify_telegram_init_data
@@ -281,30 +282,68 @@ async def _reminder_loop(stop: asyncio.Event) -> None:
 
 
 async def _payment_loop(stop: asyncio.Event) -> None:
-    """Reconcile fresh pending payments. The terminal webhook often never arrives."""
+    """Reconcile fresh pending payments. One uvicorn worker on Render, so this loop is the only one."""
+    import os
     from datetime import datetime
 
     from app import db as database
     from app.payments import pending_to_reconcile, reconcile_payment
 
+    logger.info("payment reconcile loop started pid=%s", os.getpid())
     while not stop.is_set():
+        if database.SessionLocal is not None:
+            session = database.SessionLocal()
+            try:
+                due = pending_to_reconcile(session, datetime.utcnow())
+                logger.info("payment reconcile tick pending=%s", len(due))
+                for payment in due:
+                    try:
+                        await reconcile_payment(session, payment, get_settings())
+                    except Exception:
+                        logger.exception("payment reconcile failed payment_id=%s", payment.payment_id)
+                        session.rollback()
+            finally:
+                session.close()
         try:
             await asyncio.wait_for(stop.wait(), timeout=60)
             return
         except asyncio.TimeoutError:
-            pass
-        if database.SessionLocal is None:
             continue
-        session = database.SessionLocal()
+
+
+async def _premium_reminder_loop(stop: asyncio.Event) -> None:
+    """Hourly check for the 3, 2, 1 day notes and the expiry-day note."""
+    from datetime import datetime
+
+    from app import db as database
+    from app.bot import send_premium_reminder
+    from app.premium_reminders import claim_reminder, due_reminders, release_reminder
+
+    logger.info("premium reminder loop started")
+    while not stop.is_set():
+        if database.SessionLocal is not None:
+            session = database.SessionLocal()
+            try:
+                now = datetime.utcnow()
+                planned = due_reminders(session, now)
+                logger.info("premium reminder tick due=%s", len(planned))
+                for user, kind, text in planned:
+                    if not claim_reminder(session, user, kind):
+                        continue
+                    outcome = await send_premium_reminder(user, text)
+                    if outcome in {"error", "skip"}:
+                        release_reminder(session, user, kind)
+                    logger.info("premium reminder user=%s kind=%s result=%s", user.id, kind, outcome)
+            except Exception:
+                logger.exception("premium reminder loop")
+                session.rollback()
+            finally:
+                session.close()
         try:
-            for payment in pending_to_reconcile(session, datetime.utcnow()):
-                try:
-                    await reconcile_payment(session, payment, get_settings())
-                except Exception:
-                    logger.exception("payment reconcile failed")
-                    session.rollback()
-        finally:
-            session.close()
+            await asyncio.wait_for(stop.wait(), timeout=3600)
+            return
+        except asyncio.TimeoutError:
+            continue
 
 
 @asynccontextmanager
@@ -320,6 +359,7 @@ async def lifespan(app: FastAPI):
     if not testing:
         asyncio.create_task(_configure_admin_bot())
         asyncio.create_task(_payment_loop(stop))
+        asyncio.create_task(_premium_reminder_loop(stop))
     yield
     stop.set()
     if task:
@@ -699,9 +739,18 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=400, detail="Bad JSON") from exc
         if not isinstance(event, dict):
             raise HTTPException(status_code=400, detail="Bad JSON")
+        order_id = str(event.get("order_id") or "")
+        existing = session.scalar(select(Payment).where(Payment.order_id == order_id)) if order_id else None
+        was_applied = bool(existing and existing.premium_applied)
         status = apply_payment_event(session, event)
         if status in {"ok", "duplicate", "ignored"}:
             session.commit()
+            if status == "ok" and str(event.get("event_type") or "") == "payment.paid" and not was_applied and existing is not None:
+                owner = session.get(User, existing.user_id)
+                if owner is not None:
+                    from app.bot import notify_premium_activated
+
+                    await notify_premium_activated(owner)
             return {"ok": True, "status": status}
         session.rollback()
         if status == "unknown_order":
@@ -843,4 +892,17 @@ def create_app() -> FastAPI:
     return app
 
 
+def configure_logging() -> None:
+    """Uvicorn does not show INFO from app loggers unless they have their own handler."""
+    log = logging.getLogger("yappo")
+    log.setLevel(logging.INFO)
+    if not any(getattr(handler, "_yappo", False) for handler in log.handlers):
+        handler = logging.StreamHandler()
+        handler.setLevel(logging.INFO)
+        handler.setFormatter(logging.Formatter("%(levelname)s %(name)s %(message)s"))
+        handler._yappo = True  # type: ignore[attr-defined]
+        log.addHandler(handler)
+
+
+configure_logging()
 app = create_app()

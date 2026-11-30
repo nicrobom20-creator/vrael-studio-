@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     bot_username: str = "YappoLang_Bot"
     bot_mode: str = "webhook"
     webapp_url: str = "http://localhost:5173"
+    webapp_short_name: str = ""
     public_base_url: str = "http://localhost:8000"
     admin_telegram_id: int = 0
     admin_bot_token: str = ""

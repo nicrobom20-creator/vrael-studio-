@@ -160,6 +160,19 @@ class Payment(Base):
     paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
+class PremiumReminder(Base):
+    """One row per user, expiry instant, and reminder kind. Restarts must not send twice."""
+
+    __tablename__ = "premium_reminders"
+    __table_args__ = (UniqueConstraint("user_id", "until_key", "kind"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    until_key: Mapped[str] = mapped_column(String(40))
+    kind: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class PaymentEvent(Base):
     __tablename__ = "payment_events"
     __table_args__ = (UniqueConstraint("dedupe_key"),)

@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { openLegal } from "./LegalScreen";
 import { Companion } from "../components/Companion";
 import { Atmosphere } from "../components/World";
+import { premiumStatusLine } from "../lib/premium";
 import { useApp } from "../state";
 import type { MascotId } from "../types";
 
@@ -34,7 +35,7 @@ export function ProfileScreen() {
         {user.premium ? (
           <div className="mt-3 glass border border-[#e7c98a] p-4">
             <div className="font-display text-3xl leading-tight text-gold2">
-              Premium активен до {untilLabel(user.premium_until)}
+              {premiumStatusLine(user)}
             </div>
             <p className="mt-2 text-sm text-cream/75">Уроки, подсказки и звонки без дневного потолка.</p>
             <Link to="/premium" className="mt-3 inline-block text-sm text-gold2 underline">Продлить</Link>
@@ -97,13 +98,6 @@ export function ProfileScreen() {
 function rub(value: string | undefined, fallback: string) {
   const number = Number(value ?? fallback);
   return Number.isFinite(number) ? String(Math.round(number)) : fallback;
-}
-
-function untilLabel(iso: string | null) {
-  if (!iso) return "конца срока";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso.slice(0, 10);
-  return date.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
 }
 
 function Stat({ label, value }: { label: string; value: string }) {

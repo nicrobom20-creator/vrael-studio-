@@ -3,6 +3,7 @@
 import logging
 
 from aiogram import Bot, Dispatcher, Router
+from aiogram.exceptions import TelegramForbiddenError
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 from sqlalchemy.orm import Session
@@ -82,6 +83,52 @@ def open_keyboard() -> InlineKeyboardMarkup | None:
     return keyboard if keyboard.inline_keyboard else None
 
 
+def premium_keyboard() -> InlineKeyboardMarkup:
+    """Opens the Mini App on the Premium checkout."""
+    url = get_settings().webapp_url.strip().rstrip("/")
+    if url.startswith("https://"):
+        return InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="Продлить Premium", web_app=WebAppInfo(url=f"{url}/premium")),
+        ]])
+    return info_keyboard()
+
+
+def _real_chat(telegram_id: int | None) -> bool:
+    from app.services import DEMO_ID_BASE
+
+    value = int(telegram_id or 0)
+    return 0 < value < DEMO_ID_BASE
+
+
+async def notify_premium_activated(user) -> None:
+    """Tell the buyer in Telegram. Guests and a missing bot token are skipped."""
+    settings = get_settings()
+    if not settings.bot_token or not _real_chat(user.telegram_id) or not user.premium_until:
+        return
+    text = f"Premium активирован до {user.premium_until.strftime('%d.%m.%Y')}"
+    try:
+        await get_bot().send_message(user.telegram_id, text)
+    except TelegramForbiddenError:
+        logger.info("premium notify blocked telegram_id=%s", user.telegram_id)
+    except Exception:
+        logger.exception("premium notify failed")
+
+
+async def send_premium_reminder(user, text: str) -> str:
+    """Send one renewal note. Returns sent, blocked, or error."""
+    if not get_settings().bot_token or not _real_chat(user.telegram_id):
+        return "skip"
+    try:
+        await get_bot().send_message(user.telegram_id, text, reply_markup=premium_keyboard())
+    except TelegramForbiddenError:
+        logger.info("premium reminder blocked telegram_id=%s", user.telegram_id)
+        return "blocked"
+    except Exception:
+        logger.exception("premium reminder failed telegram_id=%s", user.telegram_id)
+        return "error"
+    return "sent"
+
+
 def _session() -> Session:
     if SessionLocal is None:
         raise RuntimeError("database is not ready")
@@ -102,6 +149,23 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
             command.args or "",
         )
         session.commit()
+        payload = (command.args or "").strip()
+        if payload in {"paid", "fail"}:
+            from app.services import sync_checkout
+
+            result = await sync_checkout(session, user)
+            if payload == "fail":
+                text = "Оплата не подтвердилась. Если деньги всё же списались, открой Yappo — мы проверим счёт."
+            elif result.get("state") == "paid":
+                session.refresh(user)
+                until = user.premium_until.strftime("%d.%m.%Y") if user.premium_until else ""
+                text = f"Premium активен до {until}. Кнопка ниже откроет приложение." if until else "Premium открыт."
+            elif result.get("state") == "waiting":
+                text = "Платёж ещё в пути. Открой Yappo — статус обновится сам."
+            else:
+                text = "Открой Yappo, чтобы проверить Premium."
+            await message.answer(text, reply_markup=premium_keyboard())
+            return
         name = user.first_name or "друг"
         text = (
             f"Привет, {name}! Я Yappo.\n\n"

@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { api, followCheckout } from "../api";
+import { followCheckout, readInitData, syncBilling } from "../api";
+import { botLink, premiumStatusLine } from "../lib/premium";
 import { ConsentLine, openLegal } from "./LegalScreen";
 import { Atmosphere, GoldButton } from "../components/World";
 import { useApp } from "../state";
-import type { User } from "../types";
-
 type PayState = "idle" | "waiting" | "paid" | "failed";
 
 const COPY: Record<Exclude<PayState, "idle">, string> = {
@@ -25,20 +24,17 @@ export function PremiumScreen() {
   const [payNote, setPayNote] = useState("");
   const month = rub(config?.prices.month);
   const year = rub(config?.prices.year);
+  const outside = (paidFlag === "1" || paidFlag === "0") && !readInitData();
 
   useEffect(() => {
-    if (paidFlag !== "1" && paidFlag !== "0") return;
+    if (outside || (paidFlag !== "1" && paidFlag !== "0")) return;
     let stopped = false;
     let timer = 0;
     let tries = 0;
 
     async function tick() {
       try {
-        const orderId = sessionStorage.getItem("yappo_order_id") || "";
-        const result = await api<{ state: string; message: string; user?: User }>("/api/billing/sync", {
-          method: "POST",
-          body: JSON.stringify({ order_id: orderId }),
-        });
+        const result = await syncBilling();
         if (stopped) return;
         if (result.user) setUser(result.user);
         if (result.state === "paid") {
@@ -68,7 +64,27 @@ export function PremiumScreen() {
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, [paidFlag, setUser]);
+  }, [paidFlag, outside, setUser]);
+
+  if (outside) {
+    const back = botLink(config?.bot_username);
+    return (
+      <Atmosphere language={user?.language || "world"} padNav={false}>
+        <div className="min-h-dvh px-4 pb-8 pt-[max(18px,env(safe-area-inset-top))]">
+          <div className="mt-10 text-[11px] uppercase tracking-[0.2em] text-gold2">Yappo Premium</div>
+          <h1 className="mt-3 max-w-sm font-display text-5xl leading-none">
+            {paidFlag === "1" ? "Оплата получена, вернитесь в бот" : "Вернитесь в бот"}
+          </h1>
+          <p className="mt-3 max-w-sm text-sm text-cream/75">
+            {paidFlag === "1"
+              ? "Доступ откроется в Telegram, на том аккаунте, с которого вы оплачивали."
+              : "Если деньги всё же списались, откройте бота — мы проверим счёт там."}
+          </p>
+          <a className="gold-btn mt-6 grid h-12 place-items-center" href={back}>Вернуться в бот</a>
+        </div>
+      </Atmosphere>
+    );
+  }
 
   async function pay() {
     setBusy(true);
@@ -102,7 +118,7 @@ export function PremiumScreen() {
         )}
         {user?.premium && (
           <div className="mt-4 glass p-3 text-sm text-gold2">
-            Подписка активна{user.premium_until ? ` до ${user.premium_until.slice(0, 10)}` : ""}.
+            {premiumStatusLine(user)}
           </div>
         )}
         <div className="mt-5 grid gap-3">
