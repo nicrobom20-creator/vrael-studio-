@@ -59,6 +59,7 @@ export async function followCheckout(
 ): Promise<string | null> {
   const result = await api<{
     pay_url?: string;
+    order_id?: string;
     test?: boolean;
     available?: boolean;
     message?: string;
@@ -66,6 +67,7 @@ export async function followCheckout(
     method: "POST",
     body: JSON.stringify({ plan }),
   });
+  if (result.order_id) sessionStorage.setItem("yappo_order_id", result.order_id);
   if (result.available === false || !result.pay_url) {
     return result.message || "Оплата скоро заработает";
   }

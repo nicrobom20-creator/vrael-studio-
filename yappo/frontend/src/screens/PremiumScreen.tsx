@@ -1,17 +1,74 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { followCheckout } from "../api";
+import { useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { api, followCheckout } from "../api";
 import { ConsentLine, openLegal } from "./LegalScreen";
 import { Atmosphere, GoldButton } from "../components/World";
 import { useApp } from "../state";
+import type { User } from "../types";
+
+type PayState = "idle" | "waiting" | "paid" | "failed";
+
+const COPY: Record<Exclude<PayState, "idle">, string> = {
+  waiting: "Ожидаем оплату",
+  paid: "Оплачено",
+  failed: "Не прошло",
+};
 
 export function PremiumScreen() {
-  const { config, user, notify } = useApp();
+  const { config, user, notify, setUser } = useApp();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const paidFlag = params.get("paid");
   const [plan, setPlan] = useState<"month" | "year">("year");
   const [busy, setBusy] = useState(false);
+  const [payState, setPayState] = useState<PayState>(paidFlag === "1" ? "waiting" : paidFlag === "0" ? "failed" : "idle");
+  const [payNote, setPayNote] = useState("");
   const month = rub(config?.prices.month);
   const year = rub(config?.prices.year);
+
+  useEffect(() => {
+    if (paidFlag !== "1" && paidFlag !== "0") return;
+    let stopped = false;
+    let timer = 0;
+    let tries = 0;
+
+    async function tick() {
+      try {
+        const orderId = sessionStorage.getItem("yappo_order_id") || "";
+        const result = await api<{ state: string; message: string; user?: User }>("/api/billing/sync", {
+          method: "POST",
+          body: JSON.stringify({ order_id: orderId }),
+        });
+        if (stopped) return;
+        if (result.user) setUser(result.user);
+        if (result.state === "paid") {
+          setPayState("paid");
+          setPayNote("Premium открыт.");
+          return;
+        }
+        if (result.state === "failed") {
+          setPayState("failed");
+          setPayNote("Деньги не списались. Можно попробовать ещё раз.");
+          return;
+        }
+        setPayState(paidFlag === "0" ? "failed" : "waiting");
+        setPayNote(paidFlag === "0"
+          ? "Если деньги всё же списались, мы проверим ещё раз в течение получаса."
+          : "Банк ещё не подтвердил. Проверяем сами, страница обновится.");
+      } catch {
+        if (stopped) return;
+        setPayNote("Не удалось спросить банк. Проверим ещё раз.");
+      }
+      tries += 1;
+      if (!stopped && tries < 20) timer = window.setTimeout(tick, 3000);
+    }
+
+    void tick();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [paidFlag, setUser]);
 
   async function pay() {
     setBusy(true);
@@ -34,6 +91,15 @@ export function PremiumScreen() {
         <p className="mt-3 max-w-sm text-sm leading-relaxed text-cream/75">
           Свободный путь — {config?.limits.lessons ?? 3} испытания в день и {config?.limits.chat ?? 5} сообщений собеседнику. Premium снимает оба предела и открывает плащ, корону и фонарь в гардеробе. Это разовая оплата периода, без автопродления. Карта или СБП через RollyPay. Доступ открывается сразу после подтверждённого платежа.
         </p>
+        {payState !== "idle" && (
+          <div
+            className={`mt-4 glass p-3 text-sm ${payState === "paid" ? "text-gold2" : payState === "failed" ? "text-rose-200" : "text-cream"}`}
+            role="status"
+          >
+            <div className="font-display text-2xl">{COPY[payState]}</div>
+            {payNote && <p className="mt-1 text-cream/75">{payNote}</p>}
+          </div>
+        )}
         {user?.premium && (
           <div className="mt-4 glass p-3 text-sm text-gold2">
             Подписка активна{user.premium_until ? ` до ${user.premium_until.slice(0, 10)}` : ""}.

@@ -27,6 +27,140 @@ def test_signature_is_hmac_of_timestamp_dot_raw_body():
     assert secure_compare("abc", "abcd") is False
 
 
+def _patch_status(monkeypatch, body: dict):
+    from app.config import get_settings
+
+    monkeypatch.setenv("ROLLYPAY_API_KEY", "test-key")
+    get_settings.cache_clear()
+
+    async def fake_fetch(payment_id, settings):
+        assert payment_id == body["payment_id"]
+        assert settings.rollypay_api_key == "test-key"
+        return body
+
+    monkeypatch.setattr("app.payments.fetch_rollypay_payment", fake_fetch)
+    return get_settings
+
+
+def test_status_body_becomes_the_same_paid_event(session, monkeypatch):
+    import asyncio
+
+    from app.payments import event_from_status, reconcile_payment
+
+    get_settings = _patch_status(
+        monkeypatch,
+        {"payment_id": "pay_77", "order_id": "yp-77", "status": "paid", "amount": "199.00", "payment_currency": "RUB", "test": True},
+    )
+    user = _user(session, 77)
+    payment = _payment(session, user, order_id="yp-77", amount="199.00")
+    payment.payment_id = "pay_77"
+    session.commit()
+    event = event_from_status(
+        {"payment_id": "pay_77", "order_id": "yp-77", "status": "paid", "amount": "199.00", "payment_currency": "RUB"},
+        payment,
+    )
+    assert event["event_type"] == "payment.paid"
+    assert event["currency"] == "RUB"
+    assert event["test"] is True
+
+    state = asyncio.run(reconcile_payment(session, payment, get_settings()))
+    assert state == "paid"
+    session.refresh(user)
+    assert user.premium_until is not None
+    again = asyncio.run(reconcile_payment(session, payment, get_settings()))
+    assert again == "paid"
+
+
+def test_status_amount_mismatch_does_not_grant(session, monkeypatch):
+    import asyncio
+
+    from app.payments import reconcile_payment
+
+    get_settings = _patch_status(
+        monkeypatch,
+        {"payment_id": "pay_78", "order_id": "yp-78", "status": "paid", "amount": "1.00", "payment_currency": "RUB", "test": True},
+    )
+    user = _user(session, 78)
+    payment = _payment(session, user, order_id="yp-78", amount="199.00")
+    payment.payment_id = "pay_78"
+    session.commit()
+    state = asyncio.run(reconcile_payment(session, payment, get_settings()))
+    assert state == "pending"
+    session.refresh(user)
+    assert user.premium_until is None
+
+
+def test_processing_and_incomplete_status_do_not_grant(session, monkeypatch):
+    import asyncio
+
+    from app.payments import reconcile_payment
+
+    get_settings = _patch_status(
+        monkeypatch,
+        {"payment_id": "pay_79", "order_id": "yp-79", "status": "processing", "amount": "199.00", "payment_currency": "RUB", "test": True},
+    )
+    user = _user(session, 79)
+    payment = _payment(session, user, order_id="yp-79", amount="199.00")
+    payment.payment_id = "pay_79"
+    session.commit()
+    state = asyncio.run(reconcile_payment(session, payment, get_settings()))
+    assert state == "pending"
+    session.refresh(user)
+    assert user.premium_until is None
+
+    async def incomplete(payment_id, settings):
+        return {"payment_id": "pay_79", "order_id": "yp-79", "status": "paid", "test": True}
+
+    monkeypatch.setattr("app.payments.fetch_rollypay_payment", incomplete)
+    state = asyncio.run(reconcile_payment(session, payment, get_settings()))
+    assert state == "pending"
+    session.refresh(user)
+    assert user.premium_until is None
+
+
+def test_sync_endpoint_activates_premium_once(client, monkeypatch):
+    from app.config import get_settings
+    from app.db import SessionLocal
+    from app.models import Payment
+
+    created = client.post(
+        "/api/auth/register",
+        json={"email": "pay@example.com", "password": "secretpass", "name": "Аня"},
+    )
+    assert created.status_code == 200, created.text
+    token = created.json()["token"]
+    user_id = created.json()["user"]["id"]
+    db = SessionLocal()
+    db.add(Payment(
+        user_id=user_id,
+        order_id="yp-sync",
+        plan="month",
+        amount="199.00",
+        currency="RUB",
+        status="pending",
+        payment_id="pay_sync",
+        is_test=True,
+        days=30,
+    ))
+    db.commit()
+    db.close()
+    _patch_status(
+        monkeypatch,
+        {"payment_id": "pay_sync", "order_id": "yp-sync", "status": "paid", "amount": "199.00", "payment_currency": "RUB", "test": True},
+    )
+    headers = {"Authorization": f"Bearer {token}"}
+    first = client.post("/api/billing/sync", headers=headers, json={"order_id": "yp-sync"})
+    assert first.status_code == 200, first.text
+    assert first.json()["state"] == "paid"
+    assert first.json()["user"]["premium"] is True
+    until = first.json()["user"]["premium_until"]
+    second = client.post("/api/billing/sync", headers=headers, json={"order_id": "yp-sync"})
+    assert second.status_code == 200
+    assert second.json()["state"] == "paid"
+    assert second.json()["user"]["premium_until"] == until
+    get_settings.cache_clear()
+
+
 def test_timestamp_window():
     assert signature_is_fresh(str(int(time.time())), max_age=300)
     assert not signature_is_fresh(str(int(time.time()) - 1000), max_age=300)

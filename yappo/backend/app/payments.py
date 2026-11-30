@@ -80,6 +80,62 @@ async def create_rollypay_payment(payment: Payment, user: User, settings: Settin
     return data
 
 
+def rollypay_headers(settings: Settings) -> dict:
+    return {
+        "Accept": "application/json",
+        "X-API-Key": settings.rollypay_api_key,
+        "X-Nonce": str(uuid.uuid4()),
+    }
+
+
+async def fetch_rollypay_payment(payment_id: str, settings: Settings) -> dict:
+    """GET /api/v1/payments/{paymentID}. Docs: status, amount, payment_currency, order_id."""
+    url = settings.rollypay_api_url.rstrip("/") + "/api/v1/payments/" + payment_id
+    async with httpx.AsyncClient(timeout=12) as client:
+        response = await client.get(url, headers=rollypay_headers(settings))
+    data = response.json() if response.content else {}
+    if response.status_code >= 400:
+        detail = data.get("error") or data.get("message") or "payment status failed"
+        raise RuntimeError(str(detail))
+    return data if isinstance(data, dict) else {}
+
+
+_STATUS_EVENT = {
+    "paid": "payment.paid",
+    "expired": "payment.expired",
+    "canceled": "payment.canceled",
+    "refunded": "payment.refunded",
+    "chargeback": "payment.chargeback",
+}
+
+
+def event_from_status(body: dict, payment: Payment) -> dict | None:
+    """Turn a GET payment body into the same event shape the webhook applies.
+
+    Amount and currency must come from RollyPay. A missing field is not filled
+    in from our row, so a partial response cannot grant Premium.
+    """
+    status = str(body.get("status") or "").lower()
+    event_type = _STATUS_EVENT.get(status)
+    if not event_type or body.get("amount") is None:
+        return None
+    currency = body.get("currency") or body.get("payment_currency")
+    if not currency:
+        return None
+    incoming_order = str(body.get("order_id") or "")
+    if incoming_order and incoming_order != payment.order_id:
+        return None
+    test = body.get("test")
+    return {
+        "event_type": event_type,
+        "payment_id": str(body.get("payment_id") or payment.payment_id or ""),
+        "order_id": payment.order_id,
+        "amount": body.get("amount"),
+        "currency": currency,
+        "test": bool(payment.is_test) if test is None else bool(test),
+    }
+
+
 def _event_type(event: dict) -> str:
     return str(event.get("event_type") or event.get("event") or "")
 
@@ -152,3 +208,39 @@ def apply_payment_event(session: Session, event: dict, *, now: datetime | None =
         return "ok"
 
     return "ignored"
+
+
+async def reconcile_payment(session: Session, payment: Payment, settings: Settings) -> str:
+    """Ask RollyPay for the current status and apply it once. Pending stays pending."""
+    if not payment.payment_id or payment.payment_id.startswith("demo_"):
+        return "pending" if payment.status == "pending" else payment.status
+    if not settings.rollypay_api_key:
+        return payment.status
+    body = await fetch_rollypay_payment(payment.payment_id, settings)
+    event = event_from_status(body, payment)
+    if event is None:
+        return "pending"
+    result = apply_payment_event(session, event)
+    if result in {"ok", "duplicate", "ignored"}:
+        session.commit()
+    else:
+        session.rollback()
+    if result == "ok" and event["event_type"] == "payment.paid":
+        return "paid"
+    if result == "ok" and event["event_type"] in {"payment.canceled", "payment.expired"}:
+        return "failed"
+    if payment.status == "paid" or result == "duplicate":
+        fresh = session.scalar(select(Payment).where(Payment.order_id == payment.order_id))
+        if fresh and fresh.status == "paid":
+            return "paid"
+        if fresh and fresh.status in {"canceled", "expired", "refunded", "chargeback"}:
+            return "failed"
+    return "pending"
+
+
+def pending_to_reconcile(session: Session, now: datetime, minutes: int = 30) -> list[Payment]:
+    since = now - timedelta(minutes=minutes)
+    rows = session.scalars(
+        select(Payment).where(Payment.status == "pending", Payment.created_at >= since)
+    ).all()
+    return [row for row in rows if row.payment_id and not row.payment_id.startswith("demo_")]

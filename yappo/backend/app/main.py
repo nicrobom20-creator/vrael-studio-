@@ -58,6 +58,7 @@ from app.services import (
     send_chat,
     serialize_user,
     start_checkout,
+    sync_checkout,
     start_trial,
     story_payload,
     spend_hint,
@@ -272,6 +273,33 @@ async def _reminder_loop(stop: asyncio.Event) -> None:
             continue
 
 
+async def _payment_loop(stop: asyncio.Event) -> None:
+    """Reconcile fresh pending payments. The terminal webhook often never arrives."""
+    from datetime import datetime
+
+    from app import db as database
+    from app.payments import pending_to_reconcile, reconcile_payment
+
+    while not stop.is_set():
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=60)
+            return
+        except asyncio.TimeoutError:
+            pass
+        if database.SessionLocal is None:
+            continue
+        session = database.SessionLocal()
+        try:
+            for payment in pending_to_reconcile(session, datetime.utcnow()):
+                try:
+                    await reconcile_payment(session, payment, get_settings())
+                except Exception:
+                    logger.exception("payment reconcile failed")
+                    session.rollback()
+        finally:
+            session.close()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
@@ -284,6 +312,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(_configure_bot())
     if not testing:
         asyncio.create_task(_configure_admin_bot())
+        asyncio.create_task(_payment_loop(stop))
     yield
     stop.set()
     if task:
@@ -335,7 +364,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/auth/demo")
     def auth_demo(body: DemoAuthIn, session: Session = Depends(get_session)):
-        if not settings.demo_mode:
+        if not settings.demo_mode and not settings.public_demo:
             raise HTTPException(status_code=404, detail="Демо-вход выключен")
         try:
             telegram_id = demo_telegram_id(body.device_id)
@@ -625,6 +654,13 @@ def create_app() -> FastAPI:
     @app.get("/api/referrals")
     def referrals(user: User = Depends(current_user), session: Session = Depends(get_session)):
         return referrals_payload(session, user)
+
+    class SyncIn(BaseModel):
+        order_id: str = ""
+
+    @app.post("/api/billing/sync")
+    async def billing_sync(body: SyncIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        return await sync_checkout(session, user, body.order_id)
 
     @app.post("/api/billing/checkout")
     async def checkout(body: CheckoutIn, user: User = Depends(current_user), session: Session = Depends(get_session)):

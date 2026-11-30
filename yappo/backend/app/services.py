@@ -28,7 +28,7 @@ from app.gamification import ACHIEVEMENTS, apply_streak, level_progress
 from app.llm import chat_reply, demo_reply
 from app.models import Achievement, Payment, Progress, ReferralReward, UsageDay, User, XpEvent
 from app.ids import new_email_telegram_id, new_public_id
-from app.payments import create_local_payment, create_rollypay_payment
+from app.payments import create_local_payment, create_rollypay_payment, reconcile_payment
 from app.practice import shuffle_steps
 from app.security import hash_password, verify_password
 from app.referrals import find_referrer, grant_join_referral, new_referral_code, parse_ref
@@ -487,7 +487,7 @@ def public_payload() -> dict:
             "lessons": settings.free_lessons_per_day,
             "chat": settings.free_chat_messages_per_day,
         },
-        "demo": settings.demo_mode,
+        "demo": bool(settings.demo_mode or settings.public_demo),
         "mascots": [
             {"id": m["id"], "name": m["name"], "trait": m["trait"], "blurb": m["blurb"], "map_line": m["map_line"]}
             for m in mascots
@@ -1091,7 +1091,37 @@ async def start_checkout(session: Session, user: User, plan: str) -> dict:
     return {
         "pay_url": payment.pay_url,
         "order_id": payment.order_id,
+        "payment_id": payment.payment_id,
         "test": payment.is_test,
         "amount": payment.amount,
         "plan": payment.plan,
     }
+
+
+async def sync_checkout(session: Session, user: User, order_id: str = "") -> dict:
+    """Look up the latest open payment at RollyPay. Used when the webhook never arrives."""
+    settings = get_settings()
+    query = select(Payment).where(Payment.user_id == user.id).order_by(Payment.id.desc())
+    if order_id:
+        payment = session.scalar(query.where(Payment.order_id == order_id))
+    else:
+        payment = session.scalar(query.where(Payment.status == "pending"))
+    if payment is None:
+        return {"state": "idle", "message": "Нет открытого счёта.", "user": serialize_user(session, user)}
+    if payment.status == "paid":
+        return {"state": "paid", "message": "Оплачено. Premium открыт.", "user": serialize_user(session, user)}
+    if payment.status in {"canceled", "expired", "error", "refunded", "chargeback"}:
+        return {"state": "failed", "message": "Оплата не прошла.", "user": serialize_user(session, user)}
+    try:
+        state = await reconcile_payment(session, payment, settings)
+    except Exception:
+        state = "pending"
+    session.refresh(user)
+    if state == "paid":
+        message = "Оплачено. Premium открыт."
+    elif state == "failed":
+        message = "Оплата не прошла."
+    else:
+        message = "Ждём оплату."
+        state = "waiting"
+    return {"state": state, "message": message, "order_id": payment.order_id, "user": serialize_user(session, user)}
