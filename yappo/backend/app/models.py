@@ -160,6 +160,25 @@ class Payment(Base):
     paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
+class GameResult(Base):
+    """Best score for a mini-game. Memory uses an empty scene key."""
+
+    __tablename__ = "game_results"
+    __table_args__ = (UniqueConstraint("user_id", "game", "scene"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    game: Mapped[str] = mapped_column(String(16))
+    scene: Mapped[str] = mapped_column(String(32), default="")
+    best_score: Mapped[int] = mapped_column(Integer, default=0)
+    best_moves: Mapped[int] = mapped_column(Integer, default=0)
+    best_seconds: Mapped[int] = mapped_column(Integer, default=0)
+    xp_total: Mapped[int] = mapped_column(Integer, default=0)
+    played: Mapped[int] = mapped_column(Integer, default=0)
+    last_xp_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class PremiumReminder(Base):
     """One row per user, expiry instant, and reminder kind. Restarts must not send twice."""
 

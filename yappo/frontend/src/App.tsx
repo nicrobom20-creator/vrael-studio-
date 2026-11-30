@@ -30,6 +30,7 @@ const DuelScreen = lazy(() => import("./screens/DuelScreen").then((m) => ({ defa
 const ChestScreen = lazy(() => import("./screens/ChestScreen").then((m) => ({ default: m.ChestScreen })));
 const CertificateScreen = lazy(() => import("./screens/CertificateScreen").then((m) => ({ default: m.CertificateScreen })));
 const CreatorScreen = lazy(() => import("./screens/CreatorScreen").then((m) => ({ default: m.CreatorScreen })));
+const GamesScreen = lazy(() => import("./screens/GamesScreen").then((m) => ({ default: m.GamesScreen })));
 
 export function App() {
   const { ready, error, user, boot, toast } = useApp();
@@ -56,6 +57,7 @@ export function App() {
     { path: "/chest", element: <ChestScreen /> },
     { path: "/certificate", element: <CertificateScreen /> },
     { path: "/creator", element: <CreatorScreen /> },
+    { path: "/games", element: <GamesScreen /> },
   ]);
 
   if (location.pathname === "/support") {

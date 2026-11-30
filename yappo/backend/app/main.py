@@ -40,6 +40,7 @@ from app.chest import chest_status, open_chest
 from app.duels import create_duel, join_duel, questions as duel_questions, shadow_duel, submit_duel
 from app.league import league_payload
 from app.words import due_words, grade_word, save_word
+from app.games import finish_memory, games_home
 from app.services import (
     ServiceError,
     complete_lesson,
@@ -708,6 +709,22 @@ def create_app() -> FastAPI:
     @app.get("/api/referrals")
     def referrals(user: User = Depends(current_user), session: Session = Depends(get_session)):
         return referrals_payload(session, user)
+
+    class MemoryIn(BaseModel):
+        moves: int
+        seconds: int
+        pairs: int = 6
+
+    @app.get("/api/games")
+    def games(wide: int = 0, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        return games_home(session, user, wide=bool(wide))
+
+    @app.post("/api/games/memory")
+    def games_memory(body: MemoryIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        try:
+            return finish_memory(session, user, body.moves, body.seconds, body.pairs)
+        except ServiceError as error:
+            _raise(error)
 
     class SyncIn(BaseModel):
         order_id: str = ""

@@ -81,6 +81,14 @@ export function MapScreen() {
           <MuteButton />
         </span>
       </header>
+      <button
+        type="button"
+        className="glass absolute left-4 z-20 h-10 px-4 text-sm"
+        style={{ bottom: "max(156px, calc(env(safe-area-inset-bottom) + 148px))" }}
+        onClick={() => navigate("/games")}
+      >
+        Игры
+      </button>
       {current && (
         <button
           className="gold-btn absolute inset-x-4 bottom-[max(92px,calc(env(safe-area-inset-bottom)+80px))] z-20 h-14 text-base"
