@@ -15,7 +15,7 @@ export function ProfileScreen() {
   const ratio = user.level_goal ? Math.min(100, (user.level_xp / user.level_goal) * 100) : 0;
   return (
     <Atmosphere language={user.language}>
-      <div className="px-4 pt-[max(18px,env(safe-area-inset-top))]">
+      <div className="px-4 pb-28 pt-[max(18px,env(safe-area-inset-top))]">
         <div className="glass flex items-center gap-3 p-4">
           <div className="h-24 w-24">
             <Companion mascot={mascot} pose="celebrate" outfit={user.outfit} pet={user.pet?.code} tint={user.look?.tint} />

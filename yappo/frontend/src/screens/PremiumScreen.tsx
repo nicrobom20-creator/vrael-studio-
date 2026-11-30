@@ -103,7 +103,7 @@ export function PremiumScreen() {
       <div className="min-h-dvh px-4 pb-8 pt-[max(18px,env(safe-area-inset-top))]">
         <button className="text-sm text-cream/75" onClick={() => navigate(-1)}>← назад</button>
         <div className="mt-6 text-[11px] uppercase tracking-[0.2em] text-gold2">Yappo Premium</div>
-        <h1 className="max-w-sm font-display text-5xl leading-none">Путь без дневных врат.</h1>
+        <h1 className="max-w-sm font-display text-5xl leading-none">Без дневного лимита.</h1>
         <p className="mt-3 max-w-sm text-sm leading-relaxed text-cream/75">
           Свободный путь — {config?.limits.lessons ?? 3} испытания в день и {config?.limits.chat ?? 5} сообщений собеседнику. Premium снимает оба предела и открывает плащ, корону и фонарь в гардеробе. Это разовая оплата периода, без автопродления. Карта или СБП через RollyPay. Доступ открывается сразу после подтверждённого платежа.
         </p>

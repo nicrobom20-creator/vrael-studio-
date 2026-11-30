@@ -27,7 +27,7 @@ export function MuteButton() {
         if (!next) startAmbient();
       }}
     >
-      {muted ? "✕" : "♪"}
+      {muted ? "🔇" : "♪"}
     </button>
   );
 }

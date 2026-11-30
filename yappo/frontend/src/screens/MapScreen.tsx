@@ -68,7 +68,10 @@ export function MapScreen() {
         )}
       </div>
       <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between px-3 pt-[max(12px,env(safe-area-inset-top))]">
-        <span className="pointer-events-auto glass rounded-full px-3 py-1 font-display text-lg leading-none text-gold2">Yappo</span>
+        <span className="pointer-events-auto flex items-center gap-2">
+          <span className="glass rounded-full px-3 py-1 font-display text-lg leading-none text-gold2">Yappo</span>
+          <button type="button" className="glass rounded-full px-3 py-1 text-sm" onClick={() => navigate("/games")}>Игры</button>
+        </span>
         <span
           className="pointer-events-none absolute left-1/2 top-[max(48px,calc(env(safe-area-inset-top)+36px))] -translate-x-1/2 font-display text-4xl text-[#3a2416]"
           style={{ textShadow: "0 1px 0 rgba(255,236,200,0.9), 0 6px 16px rgba(70,32,8,0.35)" }}
@@ -81,14 +84,6 @@ export function MapScreen() {
           <MuteButton />
         </span>
       </header>
-      <button
-        type="button"
-        className="glass absolute left-4 z-20 h-10 px-4 text-sm"
-        style={{ bottom: "max(156px, calc(env(safe-area-inset-bottom) + 148px))" }}
-        onClick={() => navigate("/games")}
-      >
-        Игры
-      </button>
       {current && (
         <button
           className="gold-btn absolute inset-x-4 bottom-[max(92px,calc(env(safe-area-inset-bottom)+80px))] z-20 h-14 text-base"

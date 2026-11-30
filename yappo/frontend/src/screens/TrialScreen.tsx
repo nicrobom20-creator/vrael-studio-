@@ -234,7 +234,7 @@ export function TrialScreen() {
     return <LimitNote text={blocked} onBack={() => navigate("/")} />;
   }
   if (!lesson || !step) {
-    return <div className="grid min-h-dvh place-items-center text-cream/70">Открываем врата…</div>;
+    return <div className="grid min-h-dvh place-items-center text-cream/70">Открываем урок…</div>;
   }
 
   const pose = done || (praise && combo > 0) ? "celebrate" : praise && combo === 0 ? "think" : step.type === "speak" ? "wave" : "idle";
@@ -245,7 +245,7 @@ export function TrialScreen() {
       <CityScene language={user.language} />
       <StarBurst token={burst} />
       <TopStats
-        title={done ? "Врата открыты" : lesson.title}
+        title={done ? "Урок пройден" : lesson.title}
         subtitle={`${user.city || "Путь"} · Уровень ${user.level}`}
         xp={user.xp}
         streak={user.streak}
@@ -266,7 +266,7 @@ export function TrialScreen() {
             <Companion mascot={mascot} pose="celebrate" />
           </motion.div>
           <div className="glass w-full p-5 text-center">
-            <div className="text-[11px] uppercase tracking-[0.18em] text-gold2">Врата открыты</div>
+            <div className="text-[11px] uppercase tracking-[0.18em] text-gold2">Урок пройден</div>
             <div className="font-display text-5xl">+{done.xp} XP</div>
             <p className="mt-2 text-sm text-cream/75">Спутник уже смотрит дальше по тропе.</p>
             <div className="mt-4">
@@ -304,13 +304,13 @@ export function TrialScreen() {
                 <Companion mascot={mascot} pose={pose} className="h-full w-full" />
               </div>
               <div className="text-xs leading-snug text-cream/70">
-                {praise || (done ? "Врата позади. Тропа открыта." : "Спутник ждёт твою фразу.")}
+                {praise || (done ? "Готово. Тропа открыта." : "Спутник ждёт твою фразу.")}
               </div>
             </div>
             {done ? (
               <div className="text-center">
                 <div className="font-display text-3xl">+{done.xp} XP</div>
-                <p className="mt-1 text-sm text-cream/75">Спутник уже смотрит на следующие врата.</p>
+                <p className="mt-1 text-sm text-cream/75">Дальше — следующий урок на карте.</p>
               </div>
             ) : step.type === "speed" ? (
               <div>
@@ -660,7 +660,7 @@ function LimitNote({ text, onBack, onPremium }: { text: string; onBack: () => vo
           <Companion mascot={(user?.mascot || "parrot") as MascotId} pose="idle" className="h-full w-full" />
         </div>
         <div className="glass p-5 text-center">
-          <h1 className="font-display text-3xl leading-tight">Врата закрыты до завтра</h1>
+          <h1 className="font-display text-3xl leading-tight">На сегодня уроки кончились</h1>
           <p className="mt-2 text-sm text-cream/75">{text}</p>
           <p className="mt-2 text-xs text-gold2">сброс лимита через {left}</p>
           <div className="mt-4 grid gap-2 text-left">

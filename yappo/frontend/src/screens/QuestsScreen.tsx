@@ -25,7 +25,7 @@ export function QuestsScreen() {
       <div className="px-4 pt-[max(20px,env(safe-area-inset-top))]">
         <div className="text-[11px] uppercase tracking-[0.18em] text-gold2">Сегодня</div>
         <h1 className="font-display text-4xl">Испытания</h1>
-        <p className="mt-1 max-w-sm text-sm text-cream/70">Короткие обещания дню и врата, которые открывают следующую главу.</p>
+        <p className="mt-1 max-w-sm text-sm text-cream/70">Короткие дела на сегодня и главы, которые открывают дорогу дальше.</p>
         <div className="mt-4 grid gap-2">
           {daily.map((quest) => (
             <article key={quest.id} className="glass flex items-center gap-3 p-3">
@@ -40,7 +40,7 @@ export function QuestsScreen() {
             </article>
           ))}
         </div>
-        <h2 className="mt-6 font-display text-3xl">Врата глав</h2>
+        <h2 className="mt-6 font-display text-3xl">Главы</h2>
         <div className="mt-3 grid gap-3 pb-6">
           {story.map((quest) => (
             <button
