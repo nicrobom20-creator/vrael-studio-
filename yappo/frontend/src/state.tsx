@@ -25,8 +25,17 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   function notify(message: string) {
     setToast(message);
-    window.setTimeout(() => setToast(""), 2600);
+    window.setTimeout(() => setToast(""), message.length > 60 ? 4500 : 2800);
   }
+
+  useEffect(() => {
+    const onNotice = (event: Event) => {
+      const message = String((event as CustomEvent<string>).detail || "");
+      if (message) notify(message);
+    };
+    window.addEventListener("yappo-notice", onNotice);
+    return () => window.removeEventListener("yappo-notice", onNotice);
+  }, []);
 
   async function boot() {
     setError("");

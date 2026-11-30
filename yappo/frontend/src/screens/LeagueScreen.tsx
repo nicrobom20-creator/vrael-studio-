@@ -5,7 +5,7 @@ import { Atmosphere } from "../components/World";
 import { useApp } from "../state";
 
 interface Row {
-  id: number;
+  id: string;
   name: string;
   mascot_name: string;
   weekly_xp: number;

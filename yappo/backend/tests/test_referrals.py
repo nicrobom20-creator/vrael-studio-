@@ -7,6 +7,24 @@ from app.services import get_or_create_user
 NOW = datetime(2026, 4, 2, 9, 0, 0)
 
 
+def test_numeric_id_is_not_a_referral_code(session):
+    referrer, _ = get_or_create_user(session, 300, "anya", "Аня", "")
+    session.commit()
+    by_id, joined = get_or_create_user(session, 301, "borya", "Боря", f"ref_{referrer.id}")
+    session.commit()
+    assert not joined
+    assert by_id.referred_by_id is None
+    stored = referrer.referral_code
+    referrer.referral_code = "48291"
+    session.commit()
+    legacy, legacy_joined = get_or_create_user(session, 302, "vova", "Вова", "ref_48291")
+    session.commit()
+    assert legacy_joined
+    assert legacy.referred_by_id == referrer.id
+    referrer.referral_code = stored
+    session.commit()
+
+
 def test_join_gives_both_xp_once_and_ignores_self(session):
     referrer, joined = get_or_create_user(session, 100, "anya", "Аня", "")
     session.commit()

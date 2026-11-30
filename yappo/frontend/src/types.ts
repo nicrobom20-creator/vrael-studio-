@@ -201,7 +201,7 @@ export interface ChatResult {
 }
 
 export interface BoardEntry {
-  id: number;
+  id: string;
   name: string;
   mascot: MascotId;
   mascot_name: string;

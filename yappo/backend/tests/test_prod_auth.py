@@ -107,7 +107,19 @@ def test_production_rejects_demo_stale_and_bad_initdata_and_expired_session(tmp_
             "/api/public",
             headers={"Origin": "https://yappo-8jvt.onrender.com", "Access-Control-Request-Method": "GET"},
         )
-        assert cors.headers.get("access-control-allow-origin") == "*"
+        assert cors.headers.get("access-control-allow-origin") == "https://yappo-8jvt.onrender.com"
+        telegram = client.options(
+            "/api/public",
+            headers={"Origin": "https://web.telegram.org", "Access-Control-Request-Method": "GET"},
+        )
+        assert telegram.headers.get("access-control-allow-origin") == "https://web.telegram.org"
+        foreign = client.options(
+            "/api/public",
+            headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "GET"},
+        )
+        assert foreign.headers.get("access-control-allow-origin") in {None, ""}
+        assert client.get("/docs").status_code == 404
+        assert client.get("/openapi.json").status_code == 404
 
 
 def test_public_demo_opens_without_telegram(tmp_path, monkeypatch):

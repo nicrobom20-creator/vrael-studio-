@@ -28,7 +28,7 @@ from app.content import (
 )
 from app.gamification import ACHIEVEMENTS, apply_streak, level_progress
 from app.llm import chat_reply, demo_reply
-from app.models import Achievement, Payment, Progress, ReferralReward, UsageDay, User, XpEvent
+from app.models import Achievement, Payment, Progress, ReferralReward, TrialGrant, UsageDay, User, XpEvent
 from app.ids import new_email_telegram_id, new_public_id
 from app.payments import create_local_payment, create_rollypay_payment, reconcile_payment
 from app.premium_text import premium_snapshot
@@ -425,14 +425,21 @@ def link_account(session: Session, user: User, email: str, password: str) -> Use
 
 
 def start_trial(session: Session, user: User) -> User:
-    if is_demo_guest(user):
-        raise ServiceError(403, "Пробный Premium открывается в аккаунте, не в гостевом демо")
-    if user.trial_used:
+    if not is_real_telegram(user):
+        raise ServiceError(403, "Три дня Premium открываются через Telegram. По почте Premium подключается в профиле.")
+    telegram_id = int(user.telegram_id)
+    if user.trial_used or session.get(TrialGrant, telegram_id) is not None:
         raise ServiceError(409, "Пробные 3 дня уже были")
     now = naive_utc()
     base = user.premium_until if user.premium_until and user.premium_until > now else now
     user.premium_until = base + timedelta(days=3)
     user.trial_used = True
+    session.add(TrialGrant(telegram_id=telegram_id))
+    try:
+        session.flush()
+    except IntegrityError:
+        session.rollback()
+        raise ServiceError(409, "Пробные 3 дня уже были") from None
     return user
 
 
@@ -1054,7 +1061,7 @@ def leaderboard(session: Session, user: User, scope: str, now: datetime | None =
     for person in people:
         mascot = MASCOTS.get(person.mascot, {})
         board.append({
-            "id": person.id,
+            "id": person.public_id or "",
             "name": person.first_name or "Ученик",
             "mascot": person.mascot or "parrot",
             "mascot_name": mascot.get("name", "Яппо"),
@@ -1069,7 +1076,7 @@ def leaderboard(session: Session, user: User, scope: str, now: datetime | None =
         if not any(item["you"] for item in board):
             mascot = MASCOTS.get(user.mascot, {})
             board.append({
-                "id": user.id,
+                "id": user.public_id or "",
                 "name": user.first_name or "Ученик",
                 "mascot": user.mascot or "parrot",
                 "mascot_name": mascot.get("name", "Яппо"),

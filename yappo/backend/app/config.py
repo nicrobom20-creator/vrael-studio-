@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./yappo.db"
     demo_mode: bool = True
     public_demo: bool = True
+    expose_docs: bool = False
 
     free_lessons_per_day: int = 3
     free_chat_messages_per_day: int = 5

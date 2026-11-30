@@ -25,12 +25,7 @@ def parse_ref(start: str | None) -> str:
 def find_referrer(session: Session, code: str) -> User | None:
     if not code:
         return None
-    user = session.scalar(select(User).where(User.referral_code == code))
-    if user:
-        return user
-    if code.isdigit():
-        return session.get(User, int(code))
-    return None
+    return session.scalar(select(User).where(User.referral_code == code))
 
 
 def _add_xp(session: Session, user: User, amount: int, reason: str) -> None:

@@ -385,12 +385,34 @@ async def lifespan(app: FastAPI):
         _admin_poll.cancel()
 
 
+def _allowed_origins(settings) -> list[str]:
+    from urllib.parse import urlparse
+
+    origins = [
+        "https://web.telegram.org",
+        "https://webk.telegram.org",
+        "https://webz.telegram.org",
+    ]
+    parsed = urlparse((settings.webapp_url or "").strip())
+    if parsed.scheme in {"http", "https"} and parsed.netloc:
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+        if origin not in origins:
+            origins.append(origin)
+    return origins
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="Yappo", lifespan=lifespan)
+    app = FastAPI(
+        title="Yappo",
+        lifespan=lifespan,
+        docs_url="/docs" if settings.expose_docs else None,
+        redoc_url=None,
+        openapi_url="/openapi.json" if settings.expose_docs else None,
+    )
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=_allowed_origins(settings),
         allow_methods=["*"],
         allow_headers=["*"],
     )
@@ -400,12 +422,26 @@ def create_app() -> FastAPI:
         return {"ok": True, "service": "yappo"}
 
     @app.get("/api/tts")
-    async def tts_audio(text: str = "", lang: str = "en"):
-        from app.tts import ensure_audio
+    async def tts_audio(request: Request, text: str = "", lang: str = "en"):
+        from app import ratelimit
+        from app.tts import audio_ready, ensure_audio
 
+        ip = ratelimit.client_ip(request)
+        user_id = ratelimit.session_user_id(request)
+        if not ratelimit.limiter.allow(f"tts:{ip}", ratelimit.TTS_PER_MINUTE, 60):
+            raise ratelimit.too_many(ratelimit.TOO_MANY_TTS)
+        if user_id is not None and not ratelimit.limiter.allow(f"tts-user:{user_id}", ratelimit.TTS_PER_MINUTE, 60):
+            raise ratelimit.too_many(ratelimit.TOO_MANY_TTS)
         clean = " ".join((text or "").split())
         if not clean:
             raise HTTPException(status_code=400, detail="Пустая фраза")
+        if not audio_ready(clean, lang):
+            if not ratelimit.limiter.allow(f"tts-new:{ip}", ratelimit.TTS_NEW_PER_MINUTE, 60):
+                raise ratelimit.too_many(ratelimit.TOO_MANY_TTS)
+            if user_id is not None and not ratelimit.limiter.allow(
+                f"tts-new-user:{user_id}", ratelimit.TTS_NEW_PER_MINUTE, 60
+            ):
+                raise ratelimit.too_many(ratelimit.TOO_MANY_TTS)
         try:
             path = await ensure_audio(clean, lang)
         except Exception as error:
@@ -445,7 +481,11 @@ def create_app() -> FastAPI:
         return {"token": _token(user), "referral_joined": joined, "user": serialize_user(session, user)}
 
     @app.post("/api/auth/demo")
-    def auth_demo(body: DemoAuthIn, session: Session = Depends(get_session)):
+    def auth_demo(body: DemoAuthIn, request: Request, session: Session = Depends(get_session)):
+        from app import ratelimit
+
+        if not ratelimit.limiter.allow(f"demo:{ratelimit.client_ip(request)}", ratelimit.DEMO_PER_10_MIN, 600):
+            raise ratelimit.too_many(ratelimit.TOO_MANY_DEMO)
         if not settings.demo_mode and not settings.public_demo:
             raise HTTPException(status_code=404, detail="Демо-вход выключен")
         try:
@@ -457,7 +497,11 @@ def create_app() -> FastAPI:
         return {"token": _token(user), "referral_joined": joined, "user": serialize_user(session, user)}
 
     @app.post("/api/auth/register")
-    def auth_register(body: AccountIn, session: Session = Depends(get_session)):
+    def auth_register(body: AccountIn, request: Request, session: Session = Depends(get_session)):
+        from app import ratelimit
+
+        if not ratelimit.limiter.allow(f"register:{ratelimit.client_ip(request)}", ratelimit.REGISTER_PER_HOUR, 3600):
+            raise ratelimit.too_many(ratelimit.TOO_MANY_REGISTER)
         try:
             user = register_account(session, body.email, body.password, body.name)
             session.commit()
@@ -466,12 +510,25 @@ def create_app() -> FastAPI:
         return {"token": _token(user), "user": serialize_user(session, user)}
 
     @app.post("/api/auth/login")
-    def auth_login(body: LoginIn, session: Session = Depends(get_session)):
+    def auth_login(body: LoginIn, request: Request, session: Session = Depends(get_session)):
+        from app import ratelimit
+
+        email = (body.email or "").strip().lower()
+        ip = ratelimit.client_ip(request)
+        if ratelimit.limiter.login_blocked(email) or not ratelimit.limiter.allow(
+            f"login:{ip}", ratelimit.LOGIN_PER_MINUTE, 60
+        ):
+            raise ratelimit.too_many(ratelimit.TOO_MANY_LOGIN)
         try:
             user = login_account(session, body.email, body.password)
             session.commit()
         except ServiceError as error:
+            if error.status == 401:
+                ratelimit.limiter.login_fail(email)
+                if ratelimit.limiter.login_blocked(email):
+                    raise ratelimit.too_many(ratelimit.TOO_MANY_LOGIN) from None
             _raise(error)
+        ratelimit.limiter.login_ok(email)
         return {"token": _token(user), "user": serialize_user(session, user)}
 
     @app.post("/api/auth/link")

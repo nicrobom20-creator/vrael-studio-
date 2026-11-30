@@ -63,6 +63,15 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class TrialGrant(Base):
+    """One Premium trial per Telegram id, kept after the account is deleted."""
+
+    __tablename__ = "trial_grants"
+
+    telegram_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class Duel(Base):
     __tablename__ = "duels"
 

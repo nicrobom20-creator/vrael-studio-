@@ -1,5 +1,6 @@
 import { motion } from "framer-motion";
 import { useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
 import { ApiError, api, deviceId, haptic, readInitData, readStartParam } from "../api";
 import { Companion } from "../components/Companion";
 import { CityScene } from "../components/CityScene";
@@ -35,6 +36,8 @@ interface Question {
 
 export function Onboarding() {
   const { config, user, setUser, notify } = useApp();
+  const navigate = useNavigate();
+  const telegramTrial = Boolean(user?.has_telegram && !user?.is_guest);
   const [phase, setPhase] = useState<Phase>("langs");
   const [languages, setLanguages] = useState<string[]>(["en"]);
   const [level, setLevel] = useState("start");
@@ -249,7 +252,9 @@ export function Onboarding() {
     account: inTelegram
       ? "Можно войти через Telegram. Почта не нужна — её можно привязать позже."
       : "Сохрани прогресс: почта и пароль.",
-    trial: "Три дня Premium без карты. Потом сам вернёшься на бесплатный тариф, списаний не будет.",
+    trial: telegramTrial
+      ? "Три дня Premium без карты. Потом сам вернёшься на бесплатный тариф, списаний не будет."
+      : "Три дня Premium открываются через Telegram. По почте его можно подключить в профиле.",
   }[phase];
   const plan = LEVEL_COPY[planLevel] || LEVEL_COPY.start;
 
@@ -354,9 +359,14 @@ export function Onboarding() {
               )}
             </div>
           )}
-          {phase === "trial" && (
+          {phase === "trial" && telegramTrial && (
             <div className="glass p-4 text-sm leading-relaxed">
               <p>Безлимитные уроки и собеседник на 3 дня. Карта не нужна, продления нет.</p>
+            </div>
+          )}
+          {phase === "trial" && !telegramTrial && (
+            <div className="glass p-4 text-sm leading-relaxed">
+              <p>Почта сразу на бесплатном тарифе. Premium снимает лимиты уроков и собеседника: 199 ₽ в месяц или 1999 ₽ в год.</p>
             </div>
           )}
         </div>
@@ -378,10 +388,16 @@ export function Onboarding() {
           {phase === "account" && user && !inTelegram && (
             <button type="button" className="text-sm text-cream/70" onClick={() => setPhase("trial")}>Продолжить без почты</button>
           )}
-          {phase === "trial" && (
+          {phase === "trial" && telegramTrial && (
             <>
               <GoldButton disabled={busy} onClick={() => void finish(true)}>Открыть 3 дня</GoldButton>
               <button type="button" className="text-sm text-gold2" disabled={busy} onClick={() => void finish(false)}>Позже</button>
+            </>
+          )}
+          {phase === "trial" && !telegramTrial && (
+            <>
+              <GoldButton onClick={() => navigate("/premium")}>Смотреть Premium</GoldButton>
+              <button type="button" className="text-sm text-gold2" disabled={busy} onClick={() => void finish(false)}>Начать бесплатно</button>
             </>
           )}
         </div>

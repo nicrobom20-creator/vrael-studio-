@@ -24,6 +24,15 @@ from fastapi.testclient import TestClient
 from app.config import get_settings
 
 
+@pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    from app.ratelimit import limiter
+
+    limiter.reset()
+    yield
+    limiter.reset()
+
+
 @pytest.fixture()
 def session(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path}/yappo.db")

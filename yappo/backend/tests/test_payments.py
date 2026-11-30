@@ -71,6 +71,36 @@ def test_status_body_becomes_the_same_paid_event(session, monkeypatch):
     assert again == "paid"
 
 
+def test_ambiguous_status_follows_server_mode_and_exact_fields(session, monkeypatch, caplog):
+    import logging
+
+    from app.config import get_settings
+    from app.payments import event_from_status
+
+    user = _user(session, 81)
+    live = _payment(session, user, order_id="yp-live", amount="199.00", is_test=False)
+    caplog.set_level(logging.WARNING, logger="yappo.payments")
+    monkeypatch.setenv("ROLLYPAY_TEST", "false")
+    get_settings.cache_clear()
+    body = {"status": "paid", "amount": "199.00", "payment_currency": "RUB", "order_id": "yp-live"}
+    event = event_from_status(body, live)
+    assert event is not None
+    assert event["test"] is False
+    assert "omitted test and environment" in caplog.text
+    assert event_from_status({**body, "order_id": ""}, live) is None
+    assert event_from_status({**body, "amount": "1.00"}, live) is None
+
+    monkeypatch.setenv("ROLLYPAY_TEST", "true")
+    get_settings.cache_clear()
+    assert event_from_status(body, live) is None
+
+    marked = event_from_status({**body, "environment": "production"}, live)
+    assert marked is not None
+    assert marked["test"] is False
+    monkeypatch.setenv("ROLLYPAY_TEST", "true")
+    get_settings.cache_clear()
+
+
 def test_status_amount_mismatch_does_not_grant(session, monkeypatch):
     import asyncio
 

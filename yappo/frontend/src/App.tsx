@@ -110,7 +110,9 @@ export function App() {
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
-            className="glass fixed inset-x-6 bottom-24 z-50 px-4 py-3 text-center text-sm"
+            role="status"
+            aria-live="polite"
+            className="glass fixed inset-x-6 bottom-24 z-50 px-4 py-3 text-center text-sm leading-snug"
           >
             {toast}
           </motion.div>

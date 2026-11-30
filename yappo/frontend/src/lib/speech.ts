@@ -1,3 +1,4 @@
+import { showNotice } from "../api";
 import { sfx } from "./sound";
 
 const PUNCT = /[^\p{L}\p{N}\s]/gu;
@@ -138,22 +139,49 @@ function speakDevice(text: string, lang: string, rate: number): Promise<void> {
   });
 }
 
-function playOnce(text: string, lang: string, rate: number, attempt: number): Promise<void> {
+class SpeechError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function playOnce(text: string, lang: string, rate: number, attempt: number): Promise<void> {
+  const response = await fetch(speechUrl(text, lang, attempt));
+  if (!response.ok) {
+    let message = "Озвучка недоступна";
+    if (response.status === 429) {
+      const data = await response.json().catch(() => ({}));
+      message = typeof data.detail === "string" ? data.detail : "Озвучку сейчас просят слишком часто. Подожди минуту.";
+      showNotice(message);
+    }
+    throw new SpeechError(response.status, message);
+  }
+  const blob = await response.blob();
   const audio = sharedPlayer();
   audio.pause();
-  audio.src = speechUrl(text, lang, attempt);
+  const objectUrl = URL.createObjectURL(blob);
+  audio.src = objectUrl;
   audio.playbackRate = rate;
   return new Promise((resolve, reject) => {
-    audio.onended = () => resolve();
-    audio.onerror = () => reject(new Error("audio"));
-    void audio.play().catch(reject);
+    const finish = (error?: Error) => {
+      URL.revokeObjectURL(objectUrl);
+      if (error) reject(error);
+      else resolve();
+    };
+    audio.onended = () => finish();
+    audio.onerror = () => finish(new Error("audio"));
+    void audio.play().catch((error: Error) => finish(error));
   });
 }
 
 async function playNeural(text: string, lang: string, rate: number): Promise<void> {
   try {
     await playOnce(text, lang, rate, 0);
-  } catch {
+  } catch (error) {
+    if (error instanceof SpeechError && error.status === 429) throw error;
     await playOnce(text, lang, rate, 1);
   }
 }

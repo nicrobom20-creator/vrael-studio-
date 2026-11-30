@@ -42,7 +42,7 @@ def league_payload(session: Session, user: User) -> dict:
             continue
         mascot = MASCOTS.get(person.mascot, {})
         peers.append({
-            "id": person.id,
+            "id": person.public_id or "",
             "name": person.first_name or "Ученик",
             "mascot_name": mascot.get("name", "Яппо"),
             "weekly_xp": score,
@@ -50,7 +50,7 @@ def league_payload(session: Session, user: User) -> dict:
         })
     if not any(item["you"] for item in peers):
         peers.append({
-            "id": user.id,
+            "id": user.public_id or "",
             "name": user.first_name or "Ученик",
             "mascot_name": MASCOTS.get(user.mascot, {}).get("name", "Яппо"),
             "weekly_xp": mine,

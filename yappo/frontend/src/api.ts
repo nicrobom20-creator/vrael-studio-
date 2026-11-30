@@ -1,5 +1,10 @@
 import type { User } from "./types";
 
+export function showNotice(message: string) {
+  if (typeof window === "undefined" || !message) return;
+  window.dispatchEvent(new CustomEvent("yappo-notice", { detail: message }));
+}
+
 export class ApiError extends Error {
   status: number;
   detail: unknown;
@@ -27,6 +32,12 @@ export async function api<T>(path: string, init: RequestInit = {}, retry = true)
   const data = await response.json().catch(() => ({}));
   if (response.status === 401 && retry && !path.startsWith("/api/auth/")) {
     if (await reauthenticate()) return api<T>(path, init, false);
+  }
+  if (response.status === 429) {
+    const message = typeof data.detail === "string"
+      ? data.detail
+      : "Слишком много попыток. Подожди немного и попробуй снова.";
+    showNotice(message);
   }
   if (!response.ok) throw new ApiError(response.status, data.detail ?? data);
   return data as T;

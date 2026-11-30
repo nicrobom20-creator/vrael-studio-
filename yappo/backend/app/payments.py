@@ -122,11 +122,20 @@ _STATUS_EVENT = {
 }
 
 
+def _status_environment(body: dict) -> str:
+    return str(body.get("environment") or "").strip().lower()
+
+
+def status_markers_absent(body: dict) -> bool:
+    """True when RollyPay sent neither a test flag nor an environment."""
+    return body.get("test") is None and not _status_environment(body)
+
+
 def payment_is_test(body: dict, payment: Payment) -> bool:
     """GET /payments often has environment and no test flag. Sandbox must still match a test order."""
     if body.get("test") is not None:
         return bool(body.get("test"))
-    environment = str(body.get("environment") or "").strip().lower()
+    environment = _status_environment(body)
     if environment in {"test", "sandbox", "testing"}:
         return True
     if environment in {"live", "prod", "production", "real"}:
@@ -140,6 +149,8 @@ def event_from_status(body: dict, payment: Payment) -> dict | None:
     Amount and currency must come from RollyPay. A missing field is not filled
     in from our row, so a partial response cannot grant Premium.
     """
+    from app.config import get_settings
+
     status = str(body.get("status") or "").lower()
     event_type = "payment.paid" if status in _PAID_STATUSES else _STATUS_EVENT.get(status)
     if not event_type or body.get("amount") is None:
@@ -148,15 +159,36 @@ def event_from_status(body: dict, payment: Payment) -> dict | None:
     if not currency:
         return None
     incoming_order = str(body.get("order_id") or "")
-    if incoming_order and incoming_order != payment.order_id:
-        return None
+    if status_markers_absent(body):
+        try:
+            amount_ok = money(body.get("amount")) == money(payment.amount)
+        except ValueError:
+            amount_ok = False
+        currency_ok = str(currency).upper() == payment.currency.upper()
+        order_ok = bool(incoming_order) and incoming_order == payment.order_id
+        mode_ok = bool(payment.is_test) == bool(get_settings().rollypay_test)
+        logger.warning(
+            "payment status omitted test and environment order_id=%s mode_ok=%s amount_ok=%s currency_ok=%s order_ok=%s",
+            payment.order_id,
+            mode_ok,
+            amount_ok,
+            currency_ok,
+            order_ok,
+        )
+        if not (mode_ok and amount_ok and currency_ok and order_ok):
+            return None
+        test_flag = bool(payment.is_test)
+    else:
+        if incoming_order and incoming_order != payment.order_id:
+            return None
+        test_flag = payment_is_test(body, payment)
     return {
         "event_type": event_type,
         "payment_id": str(body.get("payment_id") or payment.payment_id or ""),
         "order_id": payment.order_id,
         "amount": body.get("amount"),
         "currency": currency,
-        "test": payment_is_test(body, payment),
+        "test": test_flag,
     }
 
 

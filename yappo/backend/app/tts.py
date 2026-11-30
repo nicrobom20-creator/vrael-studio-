@@ -76,6 +76,53 @@ def _ready(path: Path) -> bool:
     return path.is_file() and path.stat().st_size > 200
 
 
+def cache_max_bytes() -> int:
+    raw = os.environ.get("TTS_CACHE_MAX_BYTES", "").strip()
+    if raw.isdigit():
+        return int(raw)
+    return 64 * 1024 * 1024
+
+
+def note_use(path: Path) -> None:
+    try:
+        os.utime(path, None)
+    except OSError:
+        return
+
+
+def evict_cache(folder: Path | None = None, keep: Path | None = None) -> None:
+    """Drop the least recently used files until the cache fits. `keep` goes last."""
+    root = folder or cache_dir()
+    limit = cache_max_bytes()
+    files = [path for path in root.glob("*.mp3") if path.is_file()]
+    total = 0
+    sized: list[tuple[float, int, Path]] = []
+    for path in files:
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        total += stat.st_size
+        sized.append((stat.st_mtime, stat.st_size, path))
+    if total <= limit:
+        return
+    sized.sort(key=lambda item: (item[0], 1 if keep is not None and item[2] == keep else 0))
+    for _mtime, size, path in sized:
+        if total <= limit:
+            break
+        path.unlink(missing_ok=True)
+        total -= size
+
+
+def audio_ready(text: str, lang: str) -> bool:
+    clean = " ".join((text or "").split())
+    if not clean:
+        return False
+    if len(clean) > 280:
+        clean = clean[:280]
+    return _ready(file_for(clean, lang))
+
+
 async def _build(path: Path, text: str, voice: str) -> Path:
     last: Exception | None = None
     temporary = path.with_suffix(".part")
@@ -105,17 +152,23 @@ async def ensure_audio(text: str, lang: str) -> Path:
         clean = clean[:280]
     path = file_for(clean, lang)
     if _ready(path):
+        note_use(path)
         return path
     key = str(path)
     async with _guard:
         if _ready(path):
+            note_use(path)
             return path
         task = _inflight.get(key)
         if task is None:
             task = asyncio.create_task(_build(path, clean, voice_for(lang)))
             _inflight[key] = task
     try:
-        return await task
+        ready = await task
+        if _ready(ready):
+            note_use(ready)
+        evict_cache(ready.parent, keep=ready)
+        return ready
     finally:
         if task.done():
             async with _guard:

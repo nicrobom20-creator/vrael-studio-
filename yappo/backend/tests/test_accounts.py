@@ -85,11 +85,10 @@ def test_register_login_trial_and_placement(client):
     assert saved.json()["level"] == "confident"
 
     trial = client.post("/api/trial", headers=headers)
-    assert trial.status_code == 200
-    assert trial.json()["premium"] is True
-    assert trial.json()["trial_used"] is True
-    repeat = client.post("/api/trial", headers=headers)
-    assert repeat.status_code == 409
+    assert trial.status_code == 403
+    assert "Telegram" in trial.json()["detail"]
+    me = client.get("/api/me", headers=headers)
+    assert me.json()["premium"] is False
     assert perfect == {}
 
 
