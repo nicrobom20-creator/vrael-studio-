@@ -6,9 +6,11 @@ import { useApp } from "../state";
 import type { MascotId } from "../types";
 
 export function ProfileScreen() {
-  const { user } = useApp();
+  const { user, config } = useApp();
   if (!user) return null;
   const mascot = (user.mascot || "parrot") as MascotId;
+  const month = rub(config?.prices.month, "199");
+  const year = rub(config?.prices.year, "1999");
   const ratio = user.level_goal ? Math.min(100, (user.level_xp / user.level_goal) * 100) : 0;
   return (
     <Atmosphere language={user.language}>
@@ -29,6 +31,25 @@ export function ProfileScreen() {
             <div className="mt-1 text-[11px] text-cream/55">{user.level_xp} / {user.level_goal} XP</div>
           </div>
         </div>
+        {user.premium ? (
+          <div className="mt-3 glass border border-[#e7c98a] p-4">
+            <div className="font-display text-3xl leading-tight text-gold2">
+              Premium активен до {untilLabel(user.premium_until)}
+            </div>
+            <p className="mt-2 text-sm text-cream/75">Уроки, подсказки и звонки без дневного потолка.</p>
+            <Link to="/premium" className="mt-3 inline-block text-sm text-gold2 underline">Продлить</Link>
+          </div>
+        ) : (
+          <Link to="/premium" className="mt-3 block glass border border-[#e7c98a] p-4">
+            <div className="font-display text-3xl leading-tight">Купить Premium</div>
+            <ul className="mt-3 space-y-1 text-sm text-cream/80">
+              <li>Уроки и разговоры без дневного лимита</li>
+              <li>10 подсказок в день и 15 минут звонка</li>
+              <li>Плащ, корона и фонарь в гардеробе</li>
+            </ul>
+            <div className="mt-3 font-display text-2xl text-gold2">{month} ₽/мес · {year} ₽/год</div>
+          </Link>
+        )}
         <div className="mt-3 grid grid-cols-2 gap-2">
           <Link className="gold-btn grid h-11 place-items-center text-sm" to="/shop">Гардероб</Link>
           <Link className="choice-btn grid place-items-center text-sm" to="/creator">Образ</Link>
@@ -42,21 +63,6 @@ export function ProfileScreen() {
           <Stat label="Серия" value={`${user.streak}`} />
           <Stat label="Опыт" value={`${user.xp}`} />
           <Stat label="Минуты" value={`${user.usage.studied_minutes}`} />
-        </div>
-        <div className="mt-3 glass p-4">
-          <div className="flex items-center justify-between">
-            <div className="min-w-0 flex-1 pr-2">
-              <div className="font-display text-2xl">{user.premium ? "Premium" : "Свободный путь"}</div>
-              <div className="text-xs text-cream/65">
-                {user.premium
-                  ? "Испытания и разговоры без дневного лимита."
-                  : `Сегодня ${user.usage.lessons}/${user.usage.lessons_limit ?? "∞"} испытаний · ${user.usage.chat}/${user.usage.chat_limit ?? "∞"} сообщений`}
-              </div>
-            </div>
-            <Link to="/premium" className="gold-btn grid h-10 shrink-0 place-items-center px-4 text-sm">
-              {user.premium ? "Продлить" : "Открыть"}
-            </Link>
-          </div>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2">
           <Link className="glass p-3" to="/friends">Друзья и ссылка</Link>
@@ -86,6 +92,18 @@ export function ProfileScreen() {
       </div>
     </Atmosphere>
   );
+}
+
+function rub(value: string | undefined, fallback: string) {
+  const number = Number(value ?? fallback);
+  return Number.isFinite(number) ? String(Math.round(number)) : fallback;
+}
+
+function untilLabel(iso: string | null) {
+  if (!iso) return "конца срока";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso.slice(0, 10);
+  return date.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
 }
 
 function Stat({ label, value }: { label: string; value: string }) {

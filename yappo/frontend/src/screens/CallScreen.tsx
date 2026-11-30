@@ -105,6 +105,7 @@ export function CallScreen() {
       remember({ role: "assistant", text: said });
       void speakAloud(said, voice);
     } catch (error) {
+      if (error instanceof ApiError && error.status === 429) setLeft(0);
       const message = error instanceof ApiError || error instanceof Error ? error.message : "Звонок оборвался";
       notify(message);
     } finally {
@@ -138,7 +139,15 @@ export function CallScreen() {
       <div className="mt-2 flex items-end justify-between gap-3">
         <h1 className="font-display text-4xl">Позвонить</h1>
         <div className="text-right text-xs text-cream/70">
-          {minutes == null ? "2 мин бесплатно" : minutes > 0 ? `ещё ${minutes} мин` : "минуты кончились"}
+          {minutes == null ? (
+            "2 мин бесплатно"
+          ) : minutes > 0 ? (
+            `ещё ${minutes} мин`
+          ) : (
+            <button type="button" className="text-gold2 underline" onClick={() => navigate("/premium")}>
+              Минуты кончились. Купить Premium
+            </button>
+          )}
         </div>
       </div>
       {scenes.length > 0 && (

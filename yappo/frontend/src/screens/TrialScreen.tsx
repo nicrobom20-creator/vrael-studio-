@@ -461,7 +461,11 @@ export function TrialScreen() {
               </button>
             )}
             {hintText && <p className="mt-2 text-center text-sm text-cream/80">{hintText}</p>}
-            {hintsRemain === 0 && <p className="mt-1 text-center text-[11px] text-cream/50">В Premium — 10 подсказок в день.</p>}
+            {hintsRemain === 0 && (
+              <button type="button" className="mt-2 w-full text-center text-xs text-gold2 underline" onClick={() => navigate("/premium")}>
+                Подсказки кончились. Купить Premium — 10 в день
+              </button>
+            )}
           </div>
         )}
         <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-black/40">
