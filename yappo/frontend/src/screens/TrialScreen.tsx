@@ -10,7 +10,7 @@ import { SpeakGate } from "../components/SpeakGate";
 import { GoldButton, StarBurst } from "../components/World";
 import { ConsentLine, openLegal } from "./LegalScreen";
 import { markUnlock, prefersReducedMotion } from "../lib/motion";
-import { gentleLine, praiseLine } from "../lib/praise";
+import { gentleLine, praiseLine, resultLine } from "../lib/praise";
 import { chime, phraseHit, speakAloud } from "../lib/speech";
 import { useApp } from "../state";
 import type { Lesson, MascotId, Step, User } from "../types";
@@ -102,7 +102,8 @@ export function TrialScreen() {
   }, [index, lesson?.id]);
 
   if (!user) return null;
-  const mascot = (user.mascot || "parrot") as MascotId;
+  const learner = user;
+  const mascot = (learner.mascot || "parrot") as MascotId;
 
   async function finish() {
     try {
@@ -119,7 +120,7 @@ export function TrialScreen() {
       markUnlock(id, result.next?.id);
       if (result.unlocked_achievements?.length) notify(result.unlocked_achievements[0].title);
       setBurst((value) => value + 1);
-      chime(result.user.level > user.level ? "level" : "win");
+      chime(result.user.level > learner.level ? "level" : "win");
       haptic("success");
       setDone({ xp: result.xp_gained, next: result.next });
     } catch (error) {
@@ -134,7 +135,7 @@ export function TrialScreen() {
     else setIndex((value) => value + 1);
   }
 
-  function wrong(line = gentleLine()) {
+  function wrong(line = gentleLine(learner.name)) {
     setMistakes((value) => value + 1);
     setCombo(0);
     setPraise(line);
@@ -151,7 +152,7 @@ export function TrialScreen() {
   function right(line?: string) {
     setCombo((value) => {
       const next = value + 1;
-      setPraise(line || praiseLine(next));
+      setPraise(line || praiseLine(next, learner.name));
       return next;
     });
     setBurst((value) => value + 1);
@@ -269,7 +270,7 @@ export function TrialScreen() {
           <div className="glass w-full p-5 text-center">
             <div className="text-[11px] uppercase tracking-[0.18em] text-gold2">Урок пройден</div>
             <div className="font-display text-5xl">+{done.xp} XP</div>
-            <p className="mt-2 text-sm text-cream/75">Спутник уже смотрит дальше по тропе.</p>
+            <p className="mt-2 text-sm text-cream/75">{resultLine(learner.name)}</p>
             <div className="mt-4">
               <GoldButton
                 onClick={() => {

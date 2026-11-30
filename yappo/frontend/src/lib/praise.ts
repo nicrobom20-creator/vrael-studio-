@@ -28,10 +28,23 @@ function pick(list: string[]) {
   return list[Math.floor(Math.random() * list.length)] || list[0];
 }
 
-export function praiseLine(combo: number) {
-  return COMBO[combo] || pick(GOOD);
+export function praiseLine(combo: number, name = "") {
+  const who = name && name !== "Ученик" ? name : "";
+  if (COMBO[combo]) return who ? `${COMBO[combo]}, ${who}` : COMBO[combo];
+  const pool = who ? [`Так, ${who}`, `${who}, вот это звучит`, ...GOOD] : GOOD;
+  return pick(pool);
 }
 
-export function gentleLine() {
-  return pick(GENTLE);
+export function gentleLine(name = "") {
+  const who = name && name !== "Ученик" ? name : "";
+  const pool = who ? [`Ничего, ${who}`, `Ещё раз, ${who}`, ...GENTLE] : GENTLE;
+  return pick(pool);
+}
+
+export function resultLine(name = "") {
+  const who = name && name !== "Ученик" ? name : "";
+  const pool = who
+    ? [`${who}, урок твой.`, `Я это запомню, ${who}.`, `Дальше будет чуть живее, ${who}.`]
+    : ["Урок твой.", "Я это запомню.", "Дальше будет чуть живее."];
+  return pick(pool);
 }
