@@ -41,14 +41,14 @@ export function MapScreen() {
     }).catch((error: Error) => notify(error.message));
   }, [user?.language]);
 
-  if (!user || !path) {
+  if (!user) {
     return <div className="grid min-h-dvh place-items-center text-cream/70">Собираем город…</div>;
   }
-  const active = path.chapters.find((chapter) => chapter.unlocked && !chapter.complete) || path.chapters[path.chapters.length - 1];
-  const activeIndex = Math.max(0, path.chapters.findIndex((chapter) => chapter.id === active.id));
+  const active = path?.chapters.find((chapter) => chapter.unlocked && !chapter.complete) || path?.chapters[path.chapters.length - 1];
+  const activeIndex = active ? Math.max(0, path?.chapters.findIndex((chapter) => chapter.id === active.id) ?? 0) : 0;
   const forced = new URLSearchParams(window.location.search).get("city") || "";
   const city = CITY_NAME[forced] ? forced : cityFor(user.language, activeIndex);
-  const current = active.nodes.find((node) => node.status === "current");
+  const current = active?.nodes.find((node) => node.status === "current");
   const mascot = (user.mascot || "parrot") as MascotId;
 
   return (
@@ -60,7 +60,7 @@ export function MapScreen() {
           <MapDiorama
             city={city}
             mascot={mascot}
-            nodes={active.nodes}
+            nodes={active?.nodes || []}
             reduced={prefersReducedMotion()}
             onLost={() => setLost(true)}
             onOpen={(node) => openNode(node, navigate, notify)}
@@ -96,7 +96,7 @@ export function MapScreen() {
 function openNode(node: PathNode, navigate: (path: string) => void, notify: (message: string) => void) {
   if (node.status === "locked") {
     haptic("error");
-    notify("Сначала предыдущие врата.");
+    notify("Сначала предыдущий урок.");
     return;
   }
   haptic("light");

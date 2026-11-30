@@ -7,9 +7,14 @@ import type { MascotId, PathNode } from "../types";
 
 useGLTF.preload("/city/lamp/street_lamp.gltf");
 
-function pixelRatio() {
+function liteDevice() {
   const cores = navigator.hardwareConcurrency || 4;
-  const cap = cores <= 4 ? 1.25 : 1.5;
+  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
+  return cores <= 4 || memory <= 3;
+}
+
+function pixelRatio() {
+  const cap = liteDevice() ? 1 : 1.35;
   return [1, Math.min(cap, window.devicePixelRatio || 1)] as [number, number];
 }
 
@@ -606,12 +611,14 @@ function Street({
   nodes,
   onOpen,
   reduced,
+  lite,
 }: {
   city: string;
   mascot: MascotId;
   nodes: PathNode[];
   onOpen: (node: PathNode) => void;
   reduced: boolean;
+  lite: boolean;
 }) {
   const maps = useMaps();
   const points = useMemo(() => route(nodes.length), [nodes.length]);
@@ -657,7 +664,7 @@ function Street({
         position={[-6, 8, 2]}
         intensity={1.35}
         color="#ffc48a"
-        castShadow
+        castShadow={!lite}
         shadow-mapSize={[512, 512]}
         shadow-bias={-0.0005}
         shadow-camera-near={0.5}
@@ -667,14 +674,18 @@ function Street({
         shadow-camera-top={10}
         shadow-camera-bottom={-10}
       />
-      <Environment
-        files="/city/venice_sunset_1k.hdr"
-        background
-        environmentIntensity={0.62}
-        backgroundIntensity={0.48}
-        environmentRotation={[0, Math.PI * 0.72, 0]}
-        backgroundRotation={[0, Math.PI * 0.72, 0]}
-      />
+      {lite ? (
+        <color attach="background" args={["#c9844e"]} />
+      ) : (
+        <Environment
+          files="/city/venice_sunset_1k.hdr"
+          background
+          environmentIntensity={0.62}
+          backgroundIntensity={0.48}
+          environmentRotation={[0, Math.PI * 0.72, 0]}
+          backgroundRotation={[0, Math.PI * 0.72, 0]}
+        />
+      )}
       <fog attach="fog" args={["#b56a3a", 11, 28]} />
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0.2, 0, -4]} receiveShadow>
         <planeGeometry args={[18, 22]} />
@@ -685,18 +696,22 @@ function Street({
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-2.5, 0.01, -4]}>
         <planeGeometry args={[3.6, 16]} />
-        <MeshReflectorMaterial
-          mirror={0.72}
-          color="#0e2c38"
-          metalness={0.8}
-          roughness={0.2}
-          resolution={256}
-          mixBlur={1}
-          mixStrength={1.4}
-          blur={[180, 60]}
-          minDepthThreshold={0.2}
-          maxDepthThreshold={1.2}
-        />
+        {lite ? (
+          <meshStandardMaterial color="#0e2c38" roughness={0.35} metalness={0.45} />
+        ) : (
+          <MeshReflectorMaterial
+            mirror={0.72}
+            color="#0e2c38"
+            metalness={0.8}
+            roughness={0.2}
+            resolution={256}
+            mixBlur={1}
+            mixStrength={1.4}
+            blur={[180, 60]}
+            minDepthThreshold={0.2}
+            maxDepthThreshold={1.2}
+          />
+        )}
       </mesh>
       {city !== "london" && city !== "newyork" && (
         <group position={[-0.2, 0.14, -4.8]} rotation={[0, 0.35, 0]}>
@@ -760,9 +775,11 @@ function Street({
         );
       })}
       {focus && <Walker mascot={mascot} point={focus} reduced={reduced} />}
-      <EffectComposer multisampling={0}>
-        <Bloom intensity={0.28} luminanceThreshold={0.82} luminanceSmoothing={0.2} mipmapBlur />
-      </EffectComposer>
+      {!lite && (
+        <EffectComposer multisampling={0}>
+          <Bloom intensity={0.28} luminanceThreshold={0.82} luminanceSmoothing={0.2} mipmapBlur />
+        </EffectComposer>
+      )}
     </group>
   );
 }
@@ -796,10 +813,10 @@ export function MapDiorama({
     <CityBoundary fallback={<p className="grid h-full place-items-center px-6 text-center text-sm text-cream/70">3D-карта не открылась на этом экране.</p>}>
       <Canvas
         dpr={pixelRatio()}
-        shadows
+        shadows={!liteDevice()}
         camera={{ position: [0.2, 2.6, 6], fov: 42, near: 0.1, far: 80 }}
         gl={{
-          antialias: true,
+          antialias: !liteDevice(),
           alpha: false,
           powerPreference: "default",
           failIfMajorPerformanceCaveat: false,
@@ -817,7 +834,7 @@ export function MapDiorama({
         style={{ position: "absolute", inset: 0 }}
       >
         <Suspense fallback={null}>
-          <Street city={city} mascot={mascot} nodes={nodes} onOpen={onOpen} reduced={Boolean(reduced)} />
+          <Street city={city} mascot={mascot} nodes={nodes} onOpen={onOpen} reduced={Boolean(reduced)} lite={liteDevice()} />
         </Suspense>
       </Canvas>
     </CityBoundary>
