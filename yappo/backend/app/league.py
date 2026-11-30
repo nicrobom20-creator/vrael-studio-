@@ -57,11 +57,20 @@ def league_payload(session: Session, user: User) -> dict:
             "you": True,
         })
     peers.sort(key=lambda item: item["weekly_xp"], reverse=True)
+    order = [item[1] for item in BANDS]
+    previous = user.last_league or ""
+    movement = ""
+    if previous in order and previous != code:
+        movement = "up" if order.index(code) > order.index(previous) else "down"
+    if previous != code:
+        user.last_league = code
+        session.commit()
     return {
         "code": code,
         "title": title,
         "weekly_xp": mine,
         "floor": floor,
         "next": nxt,
+        "movement": movement,
         "board": peers[:20],
     }

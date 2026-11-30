@@ -75,6 +75,34 @@ def local_today(timezone: str | None, now: datetime):
     return now.astimezone(tz).date()
 
 
+def streak_is_at_risk(
+    *,
+    streak: int,
+    last_study_date,
+    last_ping,
+    timezone: str | None,
+    now: datetime,
+) -> bool:
+    """Evening ping, once, if today's lesson has not happened and a streak exists."""
+    if streak <= 0:
+        return False
+    today = local_today(timezone, now)
+    if last_study_date == today or last_ping == today:
+        return False
+    tz_name = timezone or "Europe/Moscow"
+    try:
+        tz = ZoneInfo(tz_name)
+    except Exception:
+        tz = ZoneInfo("Europe/Moscow")
+    moment = now if now.tzinfo else now.replace(tzinfo=ZoneInfo("UTC"))
+    return moment.astimezone(tz).hour >= 19
+
+
+def streak_ping_text(streak: int) -> str:
+    word = "день" if streak % 10 == 1 and streak % 100 != 11 else "дня" if streak % 10 in {2, 3, 4} and streak % 100 not in {12, 13, 14} else "дней"
+    return f"Серия {streak} {word} оборвётся к полуночи, если сегодня не зайти. Один короткий урок её удержит."
+
+
 def reminder_text(mascot: str, goal: int) -> str:
     template = REMINDER_LINES.get(mascot) or REMINDER_LINES["parrot"]
     name = MASCOTS.get(mascot, MASCOTS["parrot"])["name"]

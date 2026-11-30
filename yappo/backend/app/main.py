@@ -590,6 +590,10 @@ def create_app() -> FastAPI:
 
     @app.get("/api/me")
     def me(user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.services import grant_weekly_freeze
+
+        if grant_weekly_freeze(user):
+            session.commit()
         return serialize_user(session, user)
 
     @app.post("/api/onboarding")

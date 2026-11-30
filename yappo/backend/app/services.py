@@ -61,6 +61,20 @@ def _code(session: Session) -> str:
     return new_referral_code() + new_referral_code()[:2]
 
 
+def grant_weekly_freeze(user: User, now: datetime | None = None) -> bool:
+    """Premium keeps one streak freeze each week. A renewal does not stack extras."""
+    current = naive_utc(now)
+    if not is_premium(user, current):
+        return False
+    week = f"{current.isocalendar().year}-W{current.isocalendar().week:02d}"
+    if user.freeze_week == week:
+        return False
+    user.freeze_week = week
+    if (user.boost_freeze or 0) < 1:
+        user.boost_freeze = 1
+    return True
+
+
 def is_premium(user: User, now: datetime | None = None) -> bool:
     current = naive_utc(now)
     return bool(user.premium_until and user.premium_until > current)

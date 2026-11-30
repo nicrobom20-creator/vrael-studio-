@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import SessionLocal
-from app.reminders import is_reminder_due, local_today, reminder_text
+from app.reminders import is_reminder_due, local_today, reminder_text, streak_is_at_risk, streak_ping_text
 from app.services import DEMO_ID_BASE, admin_stats, get_or_create_user, render_stats
 
 logger = logging.getLogger("yappo.bot")
@@ -276,10 +276,35 @@ async def dispatch_reminders(bot: Bot, session: Session, now=None) -> list[int]:
         text = reminder_text(user.mascot or "parrot", user.daily_goal or 15)
         try:
             await bot.send_message(user.telegram_id, text, reply_markup=open_keyboard())
+        except TelegramForbiddenError:
+            logger.info("reminder blocked telegram_id=%s", user.telegram_id)
+            user.last_reminder_date = local_today(user.timezone, moment)
+            continue
         except Exception:
             logger.exception("reminder failed for %s", user.id)
             continue
         user.last_reminder_date = local_today(user.timezone, moment)
+        sent.append(user.telegram_id)
+    at_risk = session.scalars(select(User).where(User.onboarded.is_(True), User.streak > 0)).all()
+    for user in at_risk:
+        if not user.telegram_id or user.telegram_id <= 0 or user.telegram_id >= DEMO_ID_BASE:
+            continue
+        if not streak_is_at_risk(
+            streak=user.streak or 0,
+            last_study_date=user.last_study_date,
+            last_ping=user.streak_ping_date,
+            timezone=user.timezone,
+            now=moment,
+        ):
+            continue
+        try:
+            await bot.send_message(user.telegram_id, streak_ping_text(user.streak or 0), reply_markup=open_keyboard())
+        except TelegramForbiddenError:
+            logger.info("streak ping blocked telegram_id=%s", user.telegram_id)
+        except Exception:
+            logger.exception("streak ping failed for %s", user.id)
+            continue
+        user.streak_ping_date = local_today(user.timezone, moment)
         sent.append(user.telegram_id)
     session.commit()
     return sent

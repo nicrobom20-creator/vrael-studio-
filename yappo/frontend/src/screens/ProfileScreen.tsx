@@ -65,7 +65,7 @@ export function ProfileScreen() {
           <Link className="choice-btn col-span-2 grid place-items-center py-3 text-sm" to="/certificate">Грамота</Link>
         </div>
         <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-          <Stat label="Серия" value={`${user.streak}`} />
+          <Stat label="Серия" value={`🔥 ${user.streak}`} />
           <Stat label="Опыт" value={`${user.xp}`} />
           <Stat label="Минуты" value={`${user.usage.studied_minutes}`} />
         </div>

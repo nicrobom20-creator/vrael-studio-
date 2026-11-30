@@ -18,6 +18,7 @@ interface League {
   weekly_xp: number;
   floor: number;
   next: number | null;
+  movement?: "" | "up" | "down";
   board: Row[];
 }
 
@@ -35,6 +36,8 @@ export function LeagueScreen() {
       <div className="min-h-dvh px-4 pb-8 pt-[max(16px,env(safe-area-inset-top))]">
         <button type="button" className="text-sm text-cream/70" onClick={() => navigate("/profile")}>← профиль</button>
         <h1 className="mt-2 font-display text-4xl">{league?.title || "Лига"}</h1>
+        {league?.movement === "up" && <p className="text-sm text-gold2">Ты поднялся в эту лигу.</p>}
+        {league?.movement === "down" && <p className="text-sm text-cream/70">На этой неделе лига ниже. Ещё немного XP — и вернёшься.</p>}
         <p className="text-sm text-cream/70">
           {league ? `${league.weekly_xp} XP за 7 дней` : "Считаем неделю…"}
           {league?.next != null ? `. До следующей лиги ${Math.max(0, league.next - league.weekly_xp)} XP.` : ". Это верхняя лига."}
@@ -47,6 +50,7 @@ export function LeagueScreen() {
             </li>
           ))}
         </ol>
+        <button type="button" className="mt-4 text-sm text-gold2 underline" onClick={() => navigate("/board")}>Друзья по ссылке</button>
       </div>
     </Atmosphere>
   );

@@ -85,6 +85,9 @@ def _migrate_users(engine) -> None:
         "boost_double": "INTEGER NOT NULL DEFAULT 0",
         "look_name": "VARCHAR(32) DEFAULT ''",
         "look_tint": "VARCHAR(16) DEFAULT ''",
+        "streak_ping_date": "DATE",
+        "freeze_week": "VARCHAR(12) DEFAULT ''",
+        "last_league": "VARCHAR(16) DEFAULT ''",
     }
     with engine.begin() as conn:
         for name, ddl in columns.items():
