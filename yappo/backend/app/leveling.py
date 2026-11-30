@@ -1,6 +1,7 @@
 """Pick lesson lines from the learner's level and from how far they are in the city."""
 
 from app.content import chapter_by_id, get_node
+from app.level_content import EXTRA
 from app.phrase_bank import NPC, window
 
 ORDER = ("beginner", "mid", "advanced")
@@ -119,7 +120,7 @@ def _steps_from(node: dict, phrases: list[dict], rank: int) -> list[dict]:
         steps.append({
             "type": "choice",
             "prompt": f"Как сказать «{lead['ru']}»?",
-            "sub": "Выбери живой вариант",
+                "sub": "Как бы ты сказал?",
             "options": _say_options(lead["say"], phrases, count),
             "answer": 0,
             "explain": f"{lead['say']} — {lead['ru']}.",
@@ -166,7 +167,7 @@ def _steps_from(node: dict, phrases: list[dict], rank: int) -> list[dict]:
             steps.append({
                 "type": "choice",
                 "prompt": f"Как сказать «{item['ru']}»?",
-                "sub": "Меньше опор, чем в начале пути" if rank >= 4 else "Выбери живой вариант",
+                "sub": "Уже без подсказки" if rank >= 4 else "Как бы ты сказал?",
                 "options": _say_options(item["say"], phrases, count),
                 "answer": 0,
                 "explain": f"{item['say']} — {item['ru']}.",
@@ -220,6 +221,12 @@ def steps_for(node_id: str, user) -> list[dict]:
     node = get_node(node_id)
     if node is None or node.get("kind") != "lesson":
         return []
+    chapter = _chapter(node)
+    index = chapter["index"] if chapter else 1
+    band = effective_band(user, index)
+    custom = EXTRA.get(node_id, {}).get(band)
+    if custom:
+        return [dict(step) for step in custom]
     rank = difficulty_rank(node, user)
     language = node.get("language") or "en"
     return _steps_from(node, window(language, rank), rank)
@@ -243,14 +250,14 @@ def boss_steps(node: dict, user) -> list[dict]:
     return [
         {
             "type": "dictate",
-            "prompt": "Финал города. Напиши, что слышишь",
+            "prompt": "Финал. Напиши, что слышишь.",
             "phrase": heard["say"],
             "translation": heard["ru"],
             "tts": heard["say"],
         },
         {
             "type": "talk",
-            "prompt": "Хозяин города ждёт последнюю реплику.",
+            "prompt": "Последняя фраза этого города. Что скажешь?",
             "beats": [
                 {"text": best["say"], "note": f"Калитка открывается. Смысл: {best['ru']}.", "best": True},
                 {"text": heard["say"], "note": "Фраза мимо, и разговор обрывается.", "best": False},
@@ -290,7 +297,7 @@ STORIES = {
 def _story_from(language: str, phrases: list[dict]) -> list[dict]:
     lead = phrases[0]
     return [
-        {"speaker": "mascot", "text": f"Слушай целиком. Смысл: {lead['ru']}.", "emotion": "wave", "name": ""},
+        {"speaker": "mascot", "text": f"Послушай. По-русски это «{lead['ru']}».", "emotion": "wave", "name": ""},
         {"speaker": "npc", "text": lead["say"], "emotion": "happy", "name": NPC.get(language, "")},
         {"speaker": "mascot", "text": f"{lead['say']} — {lead['ru']}.", "emotion": "think", "name": ""},
     ]

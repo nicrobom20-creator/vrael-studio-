@@ -43,7 +43,7 @@ export function SpeakGate({
       const text = await capturePhrase(lang);
       setHeard(text);
       if (text && phraseHit(text, phrase)) {
-        setNote("Совпало");
+        setNote("Есть. Идём дальше.");
         onPass(text);
         return;
       }

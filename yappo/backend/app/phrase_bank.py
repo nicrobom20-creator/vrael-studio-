@@ -13,20 +13,8 @@ def _p(say: str, ru: str, *parts: str, reading: str = "", hint: str = "") -> dic
 
 
 def _grow(base: list[dict]) -> list[dict]:
-    out = list(base)
-    index = 0
-    while len(out) < 36:
-        left = base[(index + 5) % len(base)]
-        right = base[(index + 8) % len(base)]
-        out.append({
-            "say": f"{left['say'].rstrip('.!?')} — {right['say']}",
-            "ru": f"{left['ru']}; {right['ru']}",
-            "parts": [left["say"], right["say"]],
-            "reading": " ".join(bit for bit in (left["reading"], right["reading"]) if bit),
-            "hint": right["hint"] or left["hint"],
-        })
-        index += 1
-    return out
+    """Keep later lessons on real lines. Never glue two unrelated phrases together."""
+    return list(base)
 
 
 _EN = [
@@ -44,6 +32,20 @@ _EN = [
     _p("I could get used to this", "я бы к этому привык", "I could get", "used to this"),
     _p("I wouldn't miss it for the world", "ни за что не пропустил бы", "I wouldn't miss it", "for the world"),
     _p("Could you say that another way?", "скажи иначе", "Could you say that", "another way?"),
+    _p("I'm just looking, thanks", "я просто смотрю, спасибо", "I'm just looking,", "thanks"),
+    _p("Do you take cards?", "вы принимаете карты?", "Do you take", "cards?"),
+    _p("Sorry, I didn't quite catch that", "я не совсем расслышал", "Sorry, I didn't", "quite catch that"),
+    _p("Could you say that a bit slower?", "помедленнее, пожалуйста", "Could you say that", "a bit slower?"),
+    _p("I'll take it", "беру", "I'll", "take it"),
+    _p("Keep the change", "сдачи не надо", "Keep", "the change"),
+    _p("Is this seat taken?", "это место занято?", "Is this seat", "taken?"),
+    _p("I'll have the same", "мне то же самое", "I'll have", "the same"),
+    _p("What do you recommend?", "что посоветуете?", "What do you", "recommend?"),
+    _p("I'm a bit lost", "я немного заблудился", "I'm a bit", "lost"),
+    _p("Could you point me the right way?", "подскажете, куда идти?", "Could you point me", "the right way?"),
+    _p("Let's stay in touch", "давайте на связи", "Let's stay", "in touch"),
+    _p("It's grown on me", "мне стало нравиться", "It's grown", "on me", hint="Grown on me — стало нравиться, не про растение."),
+    _p("Have a good one", "хорошего дня", "Have", "a good one"),
 ]
 
 _FR = [
@@ -61,6 +63,17 @@ _FR = [
     _p("Je ne manquerais ça pour rien au monde", "ни за что не пропустил бы", "Je ne manquerais ça", "pour rien au monde"),
     _p("Vous pouvez le dire autrement ?", "скажи иначе", "Vous pouvez", "le dire autrement ?"),
     _p("Je regarde, merci", "я просто смотрю", "Je regarde,", "merci"),
+    _p("Vous prenez la carte ?", "вы принимаете карты?", "Vous prenez", "la carte ?"),
+    _p("Je n'ai pas bien compris", "я не совсем расслышал", "Je n'ai pas", "bien compris"),
+    _p("Vous pouvez parler un peu plus lentement ?", "помедленнее, пожалуйста", "Vous pouvez parler", "un peu plus lentement ?"),
+    _p("Je le prends", "беру", "Je le", "prends"),
+    _p("Gardez la monnaie", "сдачи не надо", "Gardez", "la monnaie"),
+    _p("Cette place est prise ?", "это место занято?", "Cette place", "est prise ?"),
+    _p("La même chose pour moi", "мне то же самое", "La même chose", "pour moi"),
+    _p("Vous me conseillez quoi ?", "что посоветуете?", "Vous me conseillez", "quoi ?"),
+    _p("Je suis un peu perdu", "я немного заблудился", "Je suis", "un peu perdu"),
+    _p("On reste en contact ?", "давайте на связи", "On reste", "en contact ?"),
+    _p("Bonne journée", "хорошего дня", "Bonne", "journée"),
 ]
 
 _ES = [
@@ -78,6 +91,17 @@ _ES = [
     _p("No me lo perdería por nada", "ни за что не пропустил бы", "No me lo perdería", "por nada"),
     _p("¿Puedes decirlo de otra forma?", "скажи иначе", "¿Puedes decirlo", "de otra forma?"),
     _p("Solo estoy mirando", "я просто смотрю", "Solo estoy", "mirando"),
+    _p("¿Aceptan tarjeta?", "вы принимаете карты?", "¿Aceptan", "tarjeta?"),
+    _p("Perdona, no te he oído bien", "я не совсем расслышал", "Perdona, no te", "he oído bien"),
+    _p("¿Puedes hablar un poco más despacio?", "помедленнее, пожалуйста", "¿Puedes hablar", "un poco más despacio?"),
+    _p("Me lo quedo", "беру", "Me lo", "quedo"),
+    _p("Quédate con el cambio", "сдачи не надо", "Quédate con", "el cambio"),
+    _p("¿Está ocupado este sitio?", "это место занято?", "¿Está ocupado", "este sitio?"),
+    _p("Yo quiero lo mismo", "мне то же самое", "Yo quiero", "lo mismo"),
+    _p("¿Qué me recomiendas?", "что посоветуете?", "¿Qué me", "recomiendas?"),
+    _p("Me he perdido un poco", "я немного заблудился", "Me he perdido", "un poco"),
+    _p("Seguimos en contacto", "давайте на связи", "Seguimos", "en contacto"),
+    _p("Que te vaya bien", "хорошего дня", "Que te", "vaya bien"),
 ]
 
 _DE = [
@@ -95,6 +119,17 @@ _DE = [
     _p("Das würde ich um nichts verpassen", "ни за что не пропустил бы", "Das würde ich", "um nichts verpassen"),
     _p("Kannst du das anders sagen?", "скажи иначе", "Kannst du das", "anders sagen?"),
     _p("Ich schaue nur", "я просто смотрю", "Ich schaue", "nur"),
+    _p("Nehmen Sie Karte?", "вы принимаете карты?", "Nehmen Sie", "Karte?"),
+    _p("Das habe ich nicht ganz verstanden", "я не совсем расслышал", "Das habe ich", "nicht ganz verstanden"),
+    _p("Können Sie etwas langsamer sprechen?", "помедленнее, пожалуйста", "Können Sie etwas", "langsamer sprechen?"),
+    _p("Ich nehme es", "беру", "Ich nehme", "es"),
+    _p("Stimmt so", "сдачи не надо", "Stimmt", "so", hint="Stimmt so — сдачи не нужно."),
+    _p("Ist dieser Platz frei?", "это место занято?", "Ist dieser Platz", "frei?"),
+    _p("Ich nehme dasselbe", "мне то же самое", "Ich nehme", "dasselbe"),
+    _p("Was empfehlen Sie?", "что посоветуете?", "Was", "empfehlen Sie?"),
+    _p("Ich habe mich ein bisschen verlaufen", "я немного заблудился", "Ich habe mich", "ein bisschen verlaufen"),
+    _p("Wir bleiben in Kontakt", "давайте на связи", "Wir bleiben", "in Kontakt"),
+    _p("Schönen Tag noch", "хорошего дня", "Schönen Tag", "noch"),
 ]
 
 _ZH = [
@@ -112,6 +147,17 @@ _ZH = [
     _p("我说什么也不错过", "ни за что не пропустил бы", "我说什么", "也不错过", reading="wǒ shuō shénme yě bù cuòguò"),
     _p("你能换个说法吗", "скажи иначе", "你能换个", "说法吗", reading="nǐ néng huàn ge shuōfǎ ma"),
     _p("我只是看看", "я просто смотрю", "我只是", "看看", reading="wǒ zhǐshì kànkan"),
+    _p("可以刷卡吗", "вы принимаете карты?", "可以", "刷卡吗", reading="kěyǐ shuākǎ ma"),
+    _p("我没听清", "я не совсем расслышал", "我没", "听清", reading="wǒ méi tīng qīng"),
+    _p("请说慢一点", "помедленнее, пожалуйста", "请说", "慢一点", reading="qǐng shuō màn yìdiǎn"),
+    _p("我要这个", "беру", "我要", "这个", reading="wǒ yào zhège"),
+    _p("不用找了", "сдачи не надо", "不用", "找了", reading="búyòng zhǎo le"),
+    _p("这个位子有人吗", "это место занято?", "这个位子", "有人吗", reading="zhège wèizi yǒu rén ma"),
+    _p("给我也来一份", "мне то же самое", "给我也来", "一份", reading="gěi wǒ yě lái yí fèn"),
+    _p("你推荐什么", "что посоветуете?", "你推荐", "什么", reading="nǐ tuījiàn shénme"),
+    _p("我有点迷路了", "я немного заблудился", "我有点", "迷路了", reading="wǒ yǒudiǎn mílù le"),
+    _p("我们保持联系", "давайте на связи", "我们", "保持联系", reading="wǒmen bǎochí liánxì"),
+    _p("祝你今天顺利", "хорошего дня", "祝你今天", "顺利", reading="zhù nǐ jīntiān shùnlì"),
 ]
 
 BANK = {
