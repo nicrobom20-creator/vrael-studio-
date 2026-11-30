@@ -1,6 +1,6 @@
 import { motion } from "framer-motion";
 import { useState, type FormEvent } from "react";
-import { ApiError, api, deviceId, readInitData, readStartParam } from "../api";
+import { ApiError, api, deviceId, haptic, readInitData, readStartParam } from "../api";
 import { Companion } from "../components/Companion";
 import { CityScene } from "../components/CityScene";
 import { GoldButton } from "../components/World";
@@ -17,16 +17,13 @@ const LEVELS = [
 ] as const;
 
 const GOALS = [
-  ["people", "Общение с людьми"],
-  ["fun", "Просто так"],
-  ["growth", "Для саморазвития"],
-  ["travel", "Подготовка к путешествию"],
-  ["family", "Учёба с родными"],
-  ["career", "Карьерный рост"],
-  ["other", "Другое"],
+  ["travel", "Путешествия"],
+  ["career", "Работа"],
+  ["growth", "Учёба"],
+  ["fun", "Для души"],
 ] as const;
 
-const MINUTES = [5, 10, 15, 20, 30, 45, 60];
+const MINUTES = [5, 10, 15];
 
 type Phase = "langs" | "level" | "goal" | "time" | "ask" | "quiz" | "results" | "account" | "trial";
 
@@ -41,7 +38,7 @@ export function Onboarding() {
   const [phase, setPhase] = useState<Phase>("langs");
   const [languages, setLanguages] = useState<string[]>(["en"]);
   const [level, setLevel] = useState("start");
-  const [goal, setGoal] = useState("people");
+  const [goal, setGoal] = useState("fun");
   const [minutes, setMinutes] = useState(15);
   const [mascot, setMascot] = useState<MascotId>("parrot");
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -180,6 +177,35 @@ export function Onboarding() {
     setPhase("trial");
   }
 
+  async function beginFirstLesson(trial: boolean) {
+    setBusy(true);
+    try {
+      haptic("light");
+    sessionStorage.setItem("yappo_first_lesson", "1");
+      if (!localStorage.getItem("yappo_token")) {
+        if (readInitData()) {
+          const auth = await api<{ token: string; user: User }>("/api/auth/telegram", {
+            method: "POST",
+            body: JSON.stringify({ init_data: readInitData() }),
+          });
+          localStorage.setItem("yappo_token", auth.token);
+          setUser(auth.user);
+        } else {
+          const auth = await api<{ token: string; user: User }>("/api/auth/demo", {
+            method: "POST",
+            body: JSON.stringify({ device_id: deviceId(), start_param: readStartParam() }),
+          });
+          localStorage.setItem("yappo_token", auth.token);
+          setUser(auth.user);
+        }
+      }
+      await finish(trial);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Не получилось начать");
+      setBusy(false);
+    }
+  }
+
   async function finish(trial: boolean) {
     setBusy(true);
     try {
@@ -214,7 +240,7 @@ export function Onboarding() {
 
   const prompt = {
     langs: "Какие языки хочешь учить? Можно до трёх. Сейчас открыт английский.",
-    level: "Насколько хорошо вы знаете английский?",
+    level: "Как сам оценишь английский? Можно не угадывать — есть короткий тест.",
     goal: "Зачем тебе английский?",
     time: "Сколько минут в день отдадим языку?",
     ask: "Короткий тест покажет, с чего начать. Можно пропустить.",
@@ -335,10 +361,13 @@ export function Onboarding() {
           )}
         </div>
         <div className="mt-4 grid gap-2">
-          {phase === "langs" && <GoldButton onClick={() => setPhase("level")}>Дальше</GoldButton>}
-          {phase === "level" && <GoldButton onClick={() => setPhase("goal")}>Дальше</GoldButton>}
-          {phase === "goal" && <GoldButton onClick={() => setPhase("time")}>Дальше</GoldButton>}
-          {phase === "time" && <GoldButton onClick={() => setPhase("ask")}>Дальше</GoldButton>}
+          {phase === "langs" && <GoldButton onClick={() => setPhase("goal")}>Дальше</GoldButton>}
+          {phase === "goal" && <GoldButton onClick={() => setPhase("level")}>Дальше</GoldButton>}
+          {phase === "level" && <GoldButton onClick={() => setPhase("time")}>Дальше</GoldButton>}
+          {phase === "time" && <GoldButton disabled={busy} onClick={() => void beginFirstLesson(false)}>Начать первый урок</GoldButton>}
+          {phase === "langs" && (
+            <button type="button" className="text-sm text-cream/60" disabled={busy} onClick={() => void beginFirstLesson(false)}>Пропустить</button>
+          )}
           {phase === "ask" && (
             <>
               <GoldButton disabled={busy} onClick={() => void startQuiz()}>Пройти тест</GoldButton>

@@ -34,6 +34,12 @@ export function MapScreen() {
   useEffect(() => {
     api<PathData>("/api/path").then((data) => {
       setPath(data);
+      if (sessionStorage.getItem("yappo_first_lesson") === "1") {
+        sessionStorage.removeItem("yappo_first_lesson");
+        const chapter = data.chapters.find((item) => item.unlocked) || data.chapters[0];
+        const node = chapter?.nodes.find((item) => item.kind === "lesson" && item.status !== "locked") || chapter?.nodes.find((item) => item.kind === "lesson");
+        if (node) navigate(node.kind === "story" ? `/story/${node.id}` : `/trial/${node.id}`);
+      }
       if (takeUnlock()) {
         haptic("success");
         sfx("win");
