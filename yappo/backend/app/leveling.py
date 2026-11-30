@@ -224,6 +224,8 @@ def steps_for(node_id: str, user) -> list[dict]:
     chapter = _chapter(node)
     index = chapter["index"] if chapter else 1
     band = effective_band(user, index)
+    if "-life-" in node_id and node.get("steps"):
+        return [dict(step) for step in node["steps"]]
     custom = EXTRA.get(node_id, {}).get(band)
     if custom:
         return [dict(step) for step in custom]

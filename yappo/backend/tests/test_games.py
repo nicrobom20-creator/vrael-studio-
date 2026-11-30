@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from app.content import ordered_nodes
 from app.games import finish_dialogue, finish_memory, games_home, memory_pairs, scene_script
 from app.models import GameResult, User
 from app.services import ServiceError
@@ -23,6 +24,14 @@ def _person(session, level="start", telegram_id=6100):
     session.commit()
     session.refresh(user)
     return user
+
+
+def test_each_language_has_thirty_everyday_lessons():
+    for code in ("en", "fr", "es", "de", "zh"):
+        lessons = [node for node in ordered_nodes(code) if node["kind"] == "lesson"]
+        assert len(lessons) >= 30
+        kinds = {step["type"] for lesson in lessons for step in lesson["steps"]}
+        assert {"choice", "speak", "listen", "build"} <= kinds
 
 
 def test_memory_pairs_follow_the_level(session):

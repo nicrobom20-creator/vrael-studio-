@@ -127,11 +127,49 @@ STEP_TYPES = {"vocab", "choice", "match", "build", "listen", "speak", "gap", "sp
 CHAPTER_ONE_SKILLS = {"vocabulary", "choice", "match", "build", "listen", "speak"}
 
 
+def _with_life_lessons(code: str, chapters: list[dict]) -> list[dict]:
+    from app.course_more import life_lessons
+    from app.course_util import chapter
+
+    have = sum(1 for item in chapters for node in item["nodes"] if node.get("kind") == "lesson")
+    extra = life_lessons(code, have)
+    if not extra:
+        return chapters
+    chapters = list(chapters)
+    from app.course_util import story, line
+
+    opener = story(
+        f"{code}-life-story",
+        f"{code}-life",
+        "Живой город",
+        [
+            line("mascot", "Дальше — обычные ситуации. Короткие фразы, как их говорят на улице.", "wave"),
+            line("npc", extra[0]["steps"][0].get("word") or extra[0]["steps"][0].get("phrase") or extra[0]["steps"][0].get("tts") or "Hello", "happy", ""),
+            line("mascot", "Послушай и повтори. Без спешки.", "think"),
+        ],
+    )
+    life = chapter(
+        f"{code}-life",
+        len(chapters) + 1,
+        "Живые ситуации",
+        "Кафе, улица, магазин, дорога",
+        "Договориться в городе",
+        "Пройди бытовые уроки — и фразы станут своими.",
+        [opener, *extra],
+        reward_xp=30,
+    )
+    if chapters and chapters[-1].get("premium"):
+        chapters.insert(len(chapters) - 1, life)
+    else:
+        chapters.append(life)
+    return chapters
+
+
 def build_catalog() -> dict:
     catalog = {}
     nodes = {}
     for code, factory in _CHAPTERS.items():
-        chapters = factory()
+        chapters = _with_life_lessons(code, factory())
         scenes = _SCENES[code]()
         catalog[code] = {
             "language": LANGUAGES[code],
