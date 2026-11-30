@@ -32,6 +32,7 @@ function MemoryGame({ onBack }: { onBack: () => void }) {
   const [moves, setMoves] = useState(0);
   const [seconds, setSeconds] = useState(0);
   const [lock, setLock] = useState(false);
+  const [edge, setEdge] = useState<number[]>([]);
   const [combo, setCombo] = useState(0);
   const [note, setNote] = useState("");
   const started = useRef(false);
@@ -81,31 +82,39 @@ function MemoryGame({ onBack }: { onBack: () => void }) {
       started.current = true;
       setLive(true);
     }
-    const next = [...open, index];
-    setOpen(next);
-    if (next.length < 2) return;
-    const [a, b] = next;
-    const first = cards[a];
-    const second = cards[b];
-    const nextMoves = moves + 1;
-    setMoves(nextMoves);
-    setLock(true);
-    if (first.pair === second.pair) {
-      const nextDone = [...done, first.pair];
-      setDone(nextDone);
-      setCombo((value) => value + 1);
-      setOpen([]);
-      setLock(false);
-      haptic("success");
-      if (nextDone.length === pairs) void finish(nextMoves, seconds);
-      return;
-    }
-    setCombo(0);
-    haptic("error");
+    setEdge([index]);
     window.setTimeout(() => {
-      setOpen([]);
-      setLock(false);
-    }, 650);
+      const next = [...open, index];
+      setOpen(next);
+      setEdge([]);
+      if (next.length < 2) return;
+      const [a, b] = next;
+      const first = cards[a];
+      const second = cards[b];
+      const nextMoves = moves + 1;
+      setMoves(nextMoves);
+      setLock(true);
+      if (first.pair === second.pair) {
+        const nextDone = [...done, first.pair];
+        setDone(nextDone);
+        setCombo((value) => value + 1);
+        setOpen([]);
+        setLock(false);
+        haptic("success");
+        if (nextDone.length === pairs) void finish(nextMoves, seconds);
+        return;
+      }
+      setCombo(0);
+      haptic("error");
+      window.setTimeout(() => {
+        setEdge(next);
+        window.setTimeout(() => {
+          setOpen([]);
+          setEdge([]);
+          setLock(false);
+        }, 150);
+      }, 500);
+    }, 150);
   }
 
   const title = useMemo(() => (combo > 1 ? `Серия ${combo}` : "Найди пару"), [combo]);
@@ -127,12 +136,18 @@ function MemoryGame({ onBack }: { onBack: () => void }) {
         {cards.map((card, index) => {
           const up = open.includes(index) || done.includes(card.pair);
           return (
-            <button key={card.key} type="button" className="mem-card" onClick={() => flip(index)}>
-              <span className={`mem-inner ${up ? "is-up" : ""}`}>
-                <span className="mem-face mem-front">?</span>
-                <span className="mem-face mem-back">{card.text}</span>
-              </span>
-            </button>
+            <div
+              key={card.key}
+              role="button"
+              tabIndex={0}
+              className={`mem-card ${edge.includes(index) ? "is-edge" : ""}`}
+              onClick={() => flip(index)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") flip(index);
+              }}
+            >
+              <span className={`mem-face ${up ? "mem-back" : "mem-front"}`}>{up ? card.text : "?"}</span>
+            </div>
           );
         })}
       </div>
@@ -287,6 +302,13 @@ function QuestGame({ scenes, onBack }: { scenes: SceneCard[]; onBack: () => void
       <h1 className="mt-2 font-display text-4xl">Диалог-квест</h1>
       {!sceneId && (
         <div className="mt-4 grid gap-3">
+          {locked && (
+            <div className="glass border border-[#e7c98a] p-4">
+              <div className="font-display text-3xl">Купить Premium</div>
+              <p className="mt-2 text-sm text-cream/75">«{locked.title}» и ещё две сцены — без дневного лимита, 199 ₽/мес или 1999 ₽/год.</p>
+              <button type="button" className="gold-btn mt-3 h-11 px-4" onClick={() => navigate("/premium")}>Открыть Premium</button>
+            </div>
+          )}
           {scenes.map((scene) => (
             <button key={scene.id} type="button" className="glass p-4 text-left" onClick={() => void openScene(scene)}>
               <div className="flex items-center justify-between gap-2">
@@ -296,13 +318,6 @@ function QuestGame({ scenes, onBack }: { scenes: SceneCard[]; onBack: () => void
               <p className="mt-1 text-sm text-cream/70">{scene.blurb}</p>
             </button>
           ))}
-          {locked && (
-            <div className="glass border border-[#e7c98a] p-4">
-              <div className="font-display text-3xl">Купить Premium</div>
-              <p className="mt-2 text-sm text-cream/75">«{locked.title}» и ещё две сцены — без дневного лимита, 199 ₽/мес или 1999 ₽/год.</p>
-              <button type="button" className="gold-btn mt-3 h-11 px-4" onClick={() => navigate("/premium")}>Открыть Premium</button>
-            </div>
-          )}
         </div>
       )}
       {sceneId && beat && !ending && (

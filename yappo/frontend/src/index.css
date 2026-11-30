@@ -455,33 +455,24 @@ button {
   .chest-pop {
     animation: none !important;
   }
-  .mem-inner { transition: none; }
+  .mem-card { transition: none; }
 }
 
 .mem-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.mem-card { perspective: 800px; min-height: 72px; }
-.mem-inner {
-  position: relative;
-  height: 100%;
-  min-height: 72px;
-  transform-style: preserve-3d;
-  transition: transform 0.28s linear;
-}
-.mem-inner.is-up { transform: rotateY(180deg); }
+.mem-card { min-height: 72px; transition: transform 0.16s linear; }
+.mem-card.is-edge { transform: rotateY(90deg); }
 .mem-face {
-  position: absolute;
-  inset: 0;
   display: grid;
+  min-height: 72px;
   place-items: center;
   padding: 6px;
   border-radius: 14px;
-  backface-visibility: hidden;
   text-align: center;
   font-size: 13px;
   line-height: 1.2;
 }
 .mem-front { background: #2a2118; color: #f6e6bf; border: 1px solid rgba(231, 201, 138, 0.35); }
-.mem-back { background: #f6e6bf; color: #2a2118; transform: rotateY(180deg); }
+.mem-back { background: #f6e6bf; color: #2a2118; }
 @media (min-width: 700px) {
   .mem-grid.wide { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
