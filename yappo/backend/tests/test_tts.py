@@ -1,8 +1,9 @@
+import asyncio
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app.tts import VOICES, ensure_audio, voice_for
+from app.tts import VOICES, _writable, ensure_audio, voice_for
 
 
 def test_each_course_language_has_a_native_voice():
@@ -42,3 +43,60 @@ def test_tts_caches_and_serves_with_a_long_lifetime(tmp_path, monkeypatch):
         assert response.content.startswith(b"ID3")
         missing = client.get("/api/tts", params={"text": "", "lang": "en"})
         assert missing.status_code == 400
+
+
+def test_synthesis_retries_then_caches(tmp_path, monkeypatch):
+    monkeypatch.setenv("TTS_DIR", str(tmp_path))
+    waits: list[float] = []
+
+    async def no_wait(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr("app.tts.asyncio.sleep", no_wait)
+    calls = {"n": 0}
+
+    async def flaky(text, voice, dest: Path):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise RuntimeError("edge down")
+        dest.write_bytes(b"ID3" + b"bonjour" * 30)
+
+    monkeypatch.setattr("app.tts.synthesize", flaky)
+    path = asyncio.run(ensure_audio("Bonjour", "fr"))
+    assert calls["n"] == 3
+    assert waits == [0.3, 0.8]
+    assert path.is_file()
+
+
+def test_concurrent_requests_synthesize_once(tmp_path, monkeypatch):
+    monkeypatch.setenv("TTS_DIR", str(tmp_path))
+    started = asyncio.Event()
+    release = asyncio.Event()
+    calls = {"n": 0}
+
+    async def one(text, voice, dest: Path):
+        calls["n"] += 1
+        started.set()
+        await release.wait()
+        dest.write_bytes(b"ID3" + b"hola" * 80)
+
+    monkeypatch.setattr("app.tts.synthesize", one)
+
+    async def both():
+        first = asyncio.create_task(ensure_audio("Hola amigo", "es"))
+        await started.wait()
+        second = asyncio.create_task(ensure_audio("Hola amigo", "es"))
+        await asyncio.sleep(0)
+        release.set()
+        return await asyncio.gather(first, second)
+
+    left, right = asyncio.run(both())
+    assert left == right
+    assert calls["n"] == 1
+
+
+def test_cache_dir_skips_an_unwritable_data_folder(tmp_path, monkeypatch):
+    blocked = tmp_path / "not-a-dir"
+    blocked.write_text("file")
+    assert _writable(blocked / "tts") is False
+    assert _writable(tmp_path / "ok") is True

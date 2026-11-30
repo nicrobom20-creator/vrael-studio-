@@ -34,9 +34,10 @@ function languageTag(lang: string): string {
   return VOICE_LANG[prefix] || raw;
 }
 
-function speechUrl(text: string, lang: string): string {
+function speechUrl(text: string, lang: string, attempt = 0): string {
   const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
   const query = new URLSearchParams({ text, lang: languageTag(lang) });
+  if (attempt) query.set("try", String(attempt));
   return `${base}/api/tts?${query.toString()}`;
 }
 
@@ -137,16 +138,24 @@ function speakDevice(text: string, lang: string, rate: number): Promise<void> {
   });
 }
 
-function playNeural(text: string, lang: string, rate: number): Promise<void> {
+function playOnce(text: string, lang: string, rate: number, attempt: number): Promise<void> {
   const audio = sharedPlayer();
   audio.pause();
-  audio.src = speechUrl(text, lang);
+  audio.src = speechUrl(text, lang, attempt);
   audio.playbackRate = rate;
   return new Promise((resolve, reject) => {
     audio.onended = () => resolve();
     audio.onerror = () => reject(new Error("audio"));
     void audio.play().catch(reject);
   });
+}
+
+async function playNeural(text: string, lang: string, rate: number): Promise<void> {
+  try {
+    await playOnce(text, lang, rate, 0);
+  } catch {
+    await playOnce(text, lang, rate, 1);
+  }
 }
 
 export function speakAloud(text: string, lang: string, rate = 1): Promise<void> {
