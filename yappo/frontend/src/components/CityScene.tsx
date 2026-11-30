@@ -98,7 +98,7 @@ export function CityScene({ language = "fr", eager = true }: { language?: string
         sizes="100vw"
         alt=""
         decoding="async"
-        fetchPriority={eager ? "high" : "low"}
+        {...{ fetchpriority: eager ? "high" : "low" }}
         loading={eager ? "eager" : "lazy"}
         className="absolute inset-0 h-full w-full object-cover"
       />

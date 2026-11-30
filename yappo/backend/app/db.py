@@ -27,7 +27,7 @@ def _make_engine():
     url = normalize_database_url(get_settings().database_url)
     kwargs: dict = {"future": True}
     if url.startswith("sqlite"):
-        kwargs["connect_args"] = {"check_same_thread": False}
+        kwargs["connect_args"] = {"check_same_thread": False, "timeout": 5}
         if url.endswith(":memory:") or url == "sqlite://":
             kwargs["poolclass"] = StaticPool
     else:
