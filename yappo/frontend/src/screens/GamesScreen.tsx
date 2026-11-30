@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, haptic } from "../api";
+import { speakAloud } from "../lib/speech";
 import { useApp } from "../state";
 import type { User } from "../types";
 
@@ -21,8 +22,7 @@ interface MemoryPayload {
   best_moves: number;
 }
 
-export function GamesScreen() {
-  const navigate = useNavigate();
+function MemoryGame({ onBack }: { onBack: () => void }) {
   const { setUser, notify } = useApp();
   const wide = typeof window !== "undefined" && window.matchMedia("(min-width: 700px)").matches;
   const [memory, setMemory] = useState<MemoryPayload | null>(null);
@@ -112,7 +112,7 @@ export function GamesScreen() {
 
   return (
     <div className="min-h-dvh bg-ink px-4 pb-28 pt-[max(16px,env(safe-area-inset-top))]">
-      <button type="button" className="text-sm text-cream/70" onClick={() => navigate("/")}>← карта</button>
+      <button type="button" className="text-sm text-cream/70" onClick={onBack}>← игры</button>
       <div className="mt-2 flex items-end justify-between gap-3">
         <h1 className="font-display text-4xl">{title}</h1>
         <div className="text-right text-xs text-cream/70">
@@ -155,4 +155,176 @@ function shuffle(cards: Card[]) {
     [copy[index], copy[swap]] = [copy[swap], copy[index]];
   }
   return copy;
+}
+
+interface SceneCard {
+  id: string;
+  title: string;
+  blurb: string;
+  free: boolean;
+  locked: boolean;
+  best_score: number;
+}
+
+interface Beat {
+  npc: string;
+  choices: string[];
+  ok: string;
+  nudge: string;
+}
+
+const VOICE: Record<string, string> = {
+  en: "en-GB",
+  fr: "fr-FR",
+  es: "es-ES",
+  de: "de-DE",
+  zh: "zh-CN",
+};
+
+export function GamesScreen() {
+  const navigate = useNavigate();
+  const { notify } = useApp();
+  const [mode, setMode] = useState<"hub" | "memory" | "quest">("hub");
+  const [scenes, setScenes] = useState<SceneCard[]>([]);
+
+  useEffect(() => {
+    api<{ scenes?: SceneCard[] }>("/api/games")
+      .then((data) => setScenes(data.scenes || []))
+      .catch((error: Error) => notify(error.message));
+  }, [notify]);
+
+  if (mode === "memory") return <MemoryGame onBack={() => setMode("hub")} />;
+  if (mode === "quest") return <QuestGame scenes={scenes} onBack={() => setMode("hub")} />;
+
+  return (
+    <div className="min-h-dvh bg-ink px-4 pb-28 pt-[max(16px,env(safe-area-inset-top))]">
+      <button type="button" className="text-sm text-cream/70" onClick={() => navigate("/")}>← карта</button>
+      <h1 className="mt-2 font-display text-5xl">Игры</h1>
+      <p className="mt-2 text-sm text-cream/70">Коротко, на словах сегодняшнего урока.</p>
+      <button type="button" className="glass mt-5 w-full p-4 text-left" onClick={() => setMode("memory")}>
+        <div className="font-display text-3xl">Найди пару</div>
+        <p className="mt-1 text-sm text-cream/75">Слово и перевод. Чем меньше ходов, тем лучше.</p>
+      </button>
+      <button type="button" className="glass mt-3 w-full p-4 text-left" onClick={() => setMode("quest")}>
+        <div className="font-display text-3xl">Диалог-квест</div>
+        <p className="mt-1 text-sm text-cream/75">Кафе, аэропорт, отель. Ответ меняет, чем всё кончится.</p>
+      </button>
+    </div>
+  );
+}
+
+function QuestGame({ scenes, onBack }: { scenes: SceneCard[]; onBack: () => void }) {
+  const navigate = useNavigate();
+  const { user, setUser, notify } = useApp();
+  const [sceneId, setSceneId] = useState("");
+  const [beats, setBeats] = useState<Beat[]>([]);
+  const [step, setStep] = useState(0);
+  const [picks, setPicks] = useState<string[]>([]);
+  const [shuffled, setShuffled] = useState<string[]>([]);
+  const [reply, setReply] = useState("");
+  const [ending, setEnding] = useState("");
+  const [locked, setLocked] = useState<SceneCard | null>(null);
+  const voice = VOICE[user?.language || "en"] || "en-GB";
+  const beat = beats[step];
+
+  useEffect(() => {
+    if (!beat) return;
+    const copy = [...beat.choices];
+    for (let index = copy.length - 1; index > 0; index -= 1) {
+      const swap = Math.floor(Math.random() * (index + 1));
+      [copy[index], copy[swap]] = [copy[swap], copy[index]];
+    }
+    setShuffled(copy);
+    setReply("");
+    void speakAloud(beat.npc, voice);
+  }, [beat, voice]);
+
+  async function openScene(scene: SceneCard) {
+    if (scene.locked) {
+      setLocked(scene);
+      setSceneId("");
+      return;
+    }
+    setLocked(null);
+    try {
+      const data = await api<{ beats: Beat[] }>(`/api/games/dialogue/${scene.id}`);
+      setSceneId(scene.id);
+      setBeats(data.beats);
+      setStep(0);
+      setPicks([]);
+      setEnding("");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Сцена не открылась");
+    }
+  }
+
+  async function choose(text: string) {
+    if (!beat || reply) return;
+    const good = text === beat.choices[0];
+    setReply(good ? beat.ok : beat.nudge);
+    haptic(good ? "success" : "error");
+    const nextPicks = [...picks, text];
+    setPicks(nextPicks);
+    if (step + 1 < beats.length) {
+      window.setTimeout(() => setStep((value) => value + 1), 700);
+      return;
+    }
+    try {
+      const result = await api<{ score: number; out_of: number; ending: string; xp: number; user?: User }>(
+        "/api/games/dialogue",
+        { method: "POST", body: JSON.stringify({ scene_id: sceneId, picks: nextPicks }) },
+      );
+      if (result.user) setUser(result.user);
+      setEnding(`${result.ending} ${result.score} из ${result.out_of}.${result.xp ? ` +${result.xp} XP` : ""}`);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Не сохранилось");
+    }
+  }
+
+  return (
+    <div className="min-h-dvh bg-ink px-4 pb-28 pt-[max(16px,env(safe-area-inset-top))]">
+      <button type="button" className="text-sm text-cream/70" onClick={onBack}>← игры</button>
+      <h1 className="mt-2 font-display text-4xl">Диалог-квест</h1>
+      {!sceneId && (
+        <div className="mt-4 grid gap-3">
+          {scenes.map((scene) => (
+            <button key={scene.id} type="button" className="glass p-4 text-left" onClick={() => void openScene(scene)}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-display text-2xl">{scene.title}</div>
+                <span className="text-xs text-gold2">{scene.locked ? "Premium" : scene.best_score ? `${scene.best_score}` : "свободно"}</span>
+              </div>
+              <p className="mt-1 text-sm text-cream/70">{scene.blurb}</p>
+            </button>
+          ))}
+          {locked && (
+            <div className="glass border border-[#e7c98a] p-4">
+              <div className="font-display text-3xl">Купить Premium</div>
+              <p className="mt-2 text-sm text-cream/75">«{locked.title}» и ещё две сцены — без дневного лимита, 199 ₽/мес или 1999 ₽/год.</p>
+              <button type="button" className="gold-btn mt-3 h-11 px-4" onClick={() => navigate("/premium")}>Открыть Premium</button>
+            </div>
+          )}
+        </div>
+      )}
+      {sceneId && beat && !ending && (
+        <div className="mt-4 grid gap-3">
+          <button type="button" className="glass p-4 text-left" onClick={() => void speakAloud(beat.npc, voice)}>
+            <div className="text-[11px] text-gold2">▶ {step + 1} / {beats.length}</div>
+            <div className="mt-1 font-display text-2xl leading-tight">{beat.npc}</div>
+          </button>
+          {shuffled.map((choice) => (
+            <button key={choice} type="button" className="choice-btn px-3 py-3 text-left text-sm" disabled={Boolean(reply)} onClick={() => void choose(choice)}>
+              {choice}
+            </button>
+          ))}
+          {reply && <p className="text-center text-sm text-gold2">{reply}</p>}
+        </div>
+      )}
+      {ending && (
+        <div className="glass mt-4 p-4 text-center">
+          <p className="font-display text-3xl leading-tight">{ending}</p>
+          <button type="button" className="gold-btn mt-4 h-11 px-4" onClick={() => { setSceneId(""); setEnding(""); }}>К сценам</button>
+        </div>
+      )}
+    </div>
+  );
 }

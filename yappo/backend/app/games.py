@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.clock import naive_utc
+from app.game_scenes import SCENES, scene_by_id
 from app.leveling import resolve_band
 from app.models import GameResult, User
 from app.phrase_bank import BANK
@@ -98,6 +99,70 @@ def finish_memory(session: Session, user: User, moves: int, seconds: int, pairs:
     }
 
 
+def _study_band(user: User) -> str:
+    band = resolve_band(user)
+    return "advanced" if band in {"mid", "advanced"} else "beginner"
+
+
+def scene_script(user: User, scene_id: str) -> dict:
+    scene = scene_by_id(scene_id)
+    if scene is None:
+        raise ServiceError(404, "Нет такой сцены")
+    locked = not scene["free"] and not is_premium(user)
+    if locked:
+        raise ServiceError(403, "Эта сцена открывается с Premium")
+    language = user.language if user.language in scene["lines"] else "en"
+    band = _study_band(user)
+    beats = scene["lines"][language].get(band) or scene["lines"][language]["beginner"]
+    return {
+        "id": scene["id"],
+        "title": scene["title"],
+        "blurb": scene["blurb"],
+        "language": language,
+        "beats": [
+            {
+                "npc": beat["npc"],
+                "choices": [beat["good"], *beat["bad"]],
+                "ok": beat["ok"],
+                "nudge": beat["nudge"],
+            }
+            for beat in beats
+        ],
+    }
+
+
+def finish_dialogue(session: Session, user: User, scene_id: str, picks: list[str]) -> dict:
+    scene = scene_by_id(scene_id)
+    if scene is None:
+        raise ServiceError(404, "Нет такой сцены")
+    if not scene["free"] and not is_premium(user):
+        raise ServiceError(403, "Эта сцена открывается с Premium")
+    language = user.language if user.language in scene["lines"] else "en"
+    band = _study_band(user)
+    beats = scene["lines"][language].get(band) or scene["lines"][language]["beginner"]
+    if len(picks) != len(beats):
+        raise ServiceError(400, "Нужен ответ на каждую реплику")
+    score = sum(1 for pick, beat in zip(picks, beats) if str(pick).strip() == beat["good"])
+    now = naive_utc()
+    row = _row(session, user, "dialogue", scene_id)
+    grant = _grant(session, user, row, score * 20, now)
+    session.commit()
+    if score == len(beats):
+        ending = "Разговор сложился."
+    elif score >= 2:
+        ending = "Почти. Пара фраз ещё жёсткие."
+    else:
+        ending = "Собеседник запутался. Можно ещё раз, мягче."
+    return {
+        "score": score,
+        "out_of": len(beats),
+        "ending": ending,
+        "xp": grant,
+        "best_score": row.best_score,
+        "user": serialize_user(session, user),
+    }
+
+
 def games_home(session: Session, user: User, wide: bool = False) -> dict:
     row = session.scalar(
         select(GameResult).where(
@@ -114,4 +179,26 @@ def games_home(session: Session, user: User, wide: bool = False) -> dict:
             "best_moves": row.best_moves if row else 0,
             "xp_total": row.xp_total if row else 0,
         },
+        "scenes": [
+            {
+                "id": scene["id"],
+                "title": scene["title"],
+                "blurb": scene["blurb"],
+                "free": scene["free"],
+                "locked": not scene["free"] and not is_premium(user),
+                "best_score": _best(session, user, scene["id"]),
+            }
+            for scene in SCENES
+        ],
     }
+
+
+def _best(session: Session, user: User, scene_id: str) -> int:
+    row = session.scalar(
+        select(GameResult).where(
+            GameResult.user_id == user.id,
+            GameResult.game == "dialogue",
+            GameResult.scene == scene_id,
+        )
+    )
+    return row.best_score if row else 0

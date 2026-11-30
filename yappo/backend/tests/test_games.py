@@ -1,5 +1,10 @@
+from datetime import datetime, timedelta
+
+import pytest
+
+from app.games import finish_dialogue, finish_memory, games_home, memory_pairs, scene_script
 from app.models import GameResult, User
-from app.games import finish_memory, games_home, memory_pairs
+from app.services import ServiceError
 
 
 def _person(session, level="start", telegram_id=6100):
@@ -46,3 +51,28 @@ def test_memory_stores_best_score_and_xp(session):
     home = games_home(session, user)
     assert home["memory"]["best_moves"] == 8
     assert user.xp >= gained
+
+
+def test_dialogue_level_and_premium_gate(session):
+    beginner = _person(session, telegram_id=6201)
+    script = scene_script(beginner, "cafe")
+    assert script["beats"][0]["choices"][0] == "A tea, please."
+    advanced = _person(session, "confident", 6202)
+    assert scene_script(advanced, "cafe")["beats"][0]["choices"][0].startswith("Could I")
+    home = games_home(session, beginner)
+    locked = [item for item in home["scenes"] if item["locked"]]
+    free = [item for item in home["scenes"] if not item["locked"]]
+    assert len(free) == 2
+    assert len(locked) == 3
+    with pytest.raises(ServiceError) as error:
+        finish_dialogue(session, beginner, "shop", ["x", "y", "z"])
+    assert error.value.status == 403
+    beginner.premium_until = datetime.utcnow() + timedelta(days=2)
+    session.commit()
+    beats = scene_script(beginner, "shop")["beats"]
+    result = finish_dialogue(session, beginner, "shop", [beat["choices"][0] for beat in beats])
+    assert result["score"] == 3
+    assert result["xp"] > 0
+    weak = finish_dialogue(session, beginner, "shop", ["nope", "nope", "nope"])
+    assert weak["score"] == 0
+    assert weak["best_score"] == result["best_score"]

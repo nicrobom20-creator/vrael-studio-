@@ -40,7 +40,7 @@ from app.chest import chest_status, open_chest
 from app.duels import create_duel, join_duel, questions as duel_questions, shadow_duel, submit_duel
 from app.league import league_payload
 from app.words import due_words, grade_word, save_word
-from app.games import finish_memory, games_home
+from app.games import finish_dialogue, finish_memory, games_home, scene_script
 from app.services import (
     ServiceError,
     complete_lesson,
@@ -715,6 +715,10 @@ def create_app() -> FastAPI:
         seconds: int
         pairs: int = 6
 
+    class DialogueIn(BaseModel):
+        scene_id: str
+        picks: list[str] = Field(default_factory=list)
+
     @app.get("/api/games")
     def games(wide: int = 0, user: User = Depends(current_user), session: Session = Depends(get_session)):
         return games_home(session, user, wide=bool(wide))
@@ -723,6 +727,20 @@ def create_app() -> FastAPI:
     def games_memory(body: MemoryIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
         try:
             return finish_memory(session, user, body.moves, body.seconds, body.pairs)
+        except ServiceError as error:
+            _raise(error)
+
+    @app.get("/api/games/dialogue/{scene_id}")
+    def games_dialogue_get(scene_id: str, user: User = Depends(current_user)):
+        try:
+            return scene_script(user, scene_id)
+        except ServiceError as error:
+            _raise(error)
+
+    @app.post("/api/games/dialogue")
+    def games_dialogue_post(body: DialogueIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        try:
+            return finish_dialogue(session, user, body.scene_id, body.picks)
         except ServiceError as error:
             _raise(error)
 
