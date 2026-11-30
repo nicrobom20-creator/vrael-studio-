@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, OPEN_IN_BOT, readInitData } from "./api";
+import { api, deviceId, OPEN_IN_BOT, readInitData, readStartParam } from "./api";
 import type { PublicConfig, User } from "./types";
 
 interface AppState {
@@ -39,6 +39,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       const pub = await api<PublicConfig>("/api/public");
       setConfig(pub);
       const initData = readInitData();
+      const wantDemo = new URLSearchParams(window.location.search).get("demo") === "1";
       if (initData) {
         try {
           const auth = await api<{ token: string; user: User }>("/api/auth/telegram", {
@@ -55,8 +56,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           setUser(await api<User>("/api/me"));
         } catch {
           localStorage.removeItem("yappo_token");
-          setUser(null);
+          if (wantDemo) await enterDemo(setUser);
+          else setUser(null);
         }
+      } else if (wantDemo) {
+        await enterDemo(setUser);
       } else {
         setUser(null);
       }
@@ -84,6 +88,38 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+async function enterDemo(setUser: (user: User) => void) {
+  const auth = await api<{ token: string; user: User }>("/api/auth/demo", {
+    method: "POST",
+    body: JSON.stringify({ device_id: deviceId(), start_param: readStartParam() }),
+  });
+  localStorage.setItem("yappo_token", auth.token);
+  let next = auth.user;
+  if (!next.onboarded) {
+    try {
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow";
+      next = await api<User>("/api/onboarding", {
+        method: "POST",
+        body: JSON.stringify({
+          language: "en",
+          mascot: "bunny",
+          daily_goal: 15,
+          reminder_time: "19:00",
+          timezone: zone,
+          english_level: "start",
+          study_goal: "fun",
+          languages: ["en"],
+          placement_level: "start",
+        }),
+      });
+    } catch {
+      setUser(auth.user);
+      return;
+    }
+  }
+  setUser(next);
 }
 
 export function useApp() {

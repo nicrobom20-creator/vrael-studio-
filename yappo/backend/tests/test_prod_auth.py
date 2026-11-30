@@ -27,6 +27,7 @@ def signed_init(*, user_id=4242, name="Аня", auth_date=None, start_param="", 
 
 def prod_client(tmp_path, monkeypatch, **env):
     monkeypatch.setenv("DEMO_MODE", "false")
+    monkeypatch.setenv("PUBLIC_DEMO", "false")
     monkeypatch.setenv("BOT_TOKEN", BOT)
     monkeypatch.setenv("APP_SECRET", "test-secret")
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path}/yappo.db")
@@ -107,6 +108,34 @@ def test_production_rejects_demo_stale_and_bad_initdata_and_expired_session(tmp_
             headers={"Origin": "https://yappo-8jvt.onrender.com", "Access-Control-Request-Method": "GET"},
         )
         assert cors.headers.get("access-control-allow-origin") == "*"
+
+
+def test_public_demo_opens_without_telegram(tmp_path, monkeypatch):
+    with prod_client(tmp_path, monkeypatch, PUBLIC_DEMO="true") as client:
+        blocked = client.post("/api/auth/demo", json={"device_id": "short"})
+        assert blocked.status_code == 400
+        demo = client.post("/api/auth/demo", json={"device_id": "browser-demo-1"})
+        assert demo.status_code == 200, demo.text
+        token = demo.json()["token"]
+        me = client.get("/api/me", headers={"Authorization": f"Bearer {token}"})
+        assert me.status_code == 200
+        onboard = client.post(
+            "/api/onboarding",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "language": "en",
+                "mascot": "bunny",
+                "daily_goal": 15,
+                "reminder_time": "19:00",
+                "timezone": "Europe/Moscow",
+                "english_level": "start",
+                "study_goal": "fun",
+                "languages": ["en"],
+                "placement_level": "start",
+            },
+        )
+        assert onboard.status_code == 200, onboard.text
+        assert onboard.json()["onboarded"] is True
 
 
 def test_menu_button_and_start_keyboard_require_https(monkeypatch):
