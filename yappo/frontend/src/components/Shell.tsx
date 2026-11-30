@@ -57,15 +57,15 @@ export function GoalRing({ value, goal }: { value: number; goal: number }) {
 export function BottomNav() {
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(12px,env(safe-area-inset-bottom))]">
-      <div className="glass flex items-stretch justify-between px-1.5 py-1.5">
+      <div className="tab-shell flex items-stretch justify-between px-1.5 py-1.5">
         {ITEMS.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
             end={item.to === "/"}
             className={({ isActive }) =>
-              `flex flex-1 flex-col items-center gap-0.5 rounded-2xl py-1 text-[11px] transition ${
-                isActive ? "bg-white/8 text-gold2 shadow-[inset_0_1px_0_rgba(255,236,206,0.25)]" : "text-cream/55"
+              `flex flex-1 flex-col items-center gap-0.5 rounded-2xl py-1.5 text-[11px] font-medium transition ${
+                isActive ? "text-[#3DDC84]" : "text-cream/45"
               }`
             }
           >
@@ -89,15 +89,17 @@ function WorldIcon() {
 function GateIcon() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-      <path d="M5 20V9l7-4 7 4v11" stroke="currentColor" strokeWidth="1.6" />
-      <path d="M10 20v-6h4v6" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M12 3.5 5 6.5v5.2c0 4.2 2.8 7.2 7 8.8 4.2-1.6 7-4.6 7-8.8V6.5L12 3.5Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
     </svg>
   );
 }
 function ChatIcon() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-      <path d="M5 16.5V7.5A2.5 2.5 0 0 1 7.5 5h9A2.5 2.5 0 0 1 19 7.5v6A2.5 2.5 0 0 1 16.5 16H9l-4 3z" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M6 15.5 4 18V8.2A2.2 2.2 0 0 1 6.2 6h8.1A2.2 2.2 0 0 1 16.5 8.2v4.1A2.2 2.2 0 0 1 14.3 14.5H6Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+      <circle cx="8.2" cy="10.4" r="0.8" fill="currentColor" />
+      <circle cx="11.2" cy="10.4" r="0.8" fill="currentColor" />
+      <circle cx="14.2" cy="10.4" r="0.8" fill="currentColor" />
     </svg>
   );
 }
