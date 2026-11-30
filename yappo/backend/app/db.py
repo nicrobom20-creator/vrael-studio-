@@ -99,10 +99,14 @@ def _migrate_usage(engine) -> None:
     if "usage_days" not in inspector.get_table_names():
         return
     have = {column["name"] for column in inspector.get_columns("usage_days")}
-    if "hints" in have:
-        return
+    columns = {
+        "hints": "INTEGER NOT NULL DEFAULT 0",
+        "call_seconds": "INTEGER NOT NULL DEFAULT 0",
+    }
     with engine.begin() as conn:
-        conn.execute(text("ALTER TABLE usage_days ADD COLUMN hints INTEGER NOT NULL DEFAULT 0"))
+        for name, ddl in columns.items():
+            if name not in have:
+                conn.execute(text(f"ALTER TABLE usage_days ADD COLUMN {name} {ddl}"))
 
 
 def _backfill_public_ids() -> None:

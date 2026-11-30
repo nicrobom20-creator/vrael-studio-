@@ -1,5 +1,6 @@
 """User-facing operations shared by the API and the bot."""
 
+import asyncio
 import re
 import zlib
 from datetime import datetime, time, timedelta, timezone
@@ -22,6 +23,7 @@ from app.content import (
     language_meta,
     node_status,
     ordered_nodes,
+    scene_script,
     scenes_for,
 )
 from app.gamification import ACHIEVEMENTS, apply_streak, level_progress
@@ -152,6 +154,8 @@ def usage_view(session: Session, user: User, now: datetime | None = None) -> dic
         "studied_minutes": row.lessons * 5,
         "hints": row.hints or 0,
         "hints_limit": 10 if caps["premium"] else 5,
+        "call_seconds": int(row.call_seconds or 0),
+        "call_limit": 15 * 60 if caps["premium"] else 2 * 60,
     }
 
 
@@ -920,6 +924,80 @@ async def send_chat(
     result["quests"] = quests
     result["user"] = serialize_user(session, user, now_n)
     return result
+
+
+async def voice_turn(
+    session: Session,
+    user: User,
+    *,
+    scene: str,
+    text: str,
+    history: list[dict],
+    now: datetime | None = None,
+) -> dict:
+    """One spoken turn. A slow model falls back so the reply can start quickly."""
+    if not user.onboarded or not user.language:
+        raise ServiceError(400, "Сначала выбери язык")
+    script = scene_script(user.language, scene)
+    if script is None:
+        raise ServiceError(404, "Нет такой сцены")
+    if len(text) > 400:
+        raise ServiceError(400, "Слишком длинное сообщение")
+    now_n = naive_utc(now)
+    today = _today(user, now or datetime.now(timezone.utc))
+    row = _usage(session, user, today)
+    limit = 15 * 60 if is_premium(user, now_n) else 2 * 60
+    used = int(row.call_seconds or 0)
+    clean_history = []
+    for item in (history or [])[-6:]:
+        if not isinstance(item, dict):
+            continue
+        role = "assistant" if item.get("role") == "assistant" else "user"
+        body = str(item.get("text") or "")[:240]
+        if body.strip():
+            clean_history.append({"role": role, "text": body})
+    if not text.strip():
+        return {
+            "reply": script["opening"],
+            "correction": None,
+            "hint_ru": "",
+            "call_seconds": used,
+            "call_limit": limit,
+            "user": serialize_user(session, user, now_n),
+        }
+    if used >= limit:
+        raise ServiceError(429, {
+            "code": "call",
+            "message": "Минуты на сегодня закончились. Завтра снова можно позвонить.",
+            "call_seconds": used,
+            "call_limit": limit,
+        })
+    mascot_name = MASCOTS.get(user.mascot, MASCOTS["parrot"])["name"]
+    try:
+        result = await asyncio.wait_for(
+            chat_reply(
+                get_settings(),
+                language=user.language,
+                scene_id=scene,
+                history=clean_history,
+                user_text=text.strip(),
+                mascot_name=mascot_name,
+                mascot_id=user.mascot or "parrot",
+            ),
+            timeout=1.7,
+        )
+    except (asyncio.TimeoutError, KeyError):
+        result = demo_reply(user.language, scene, clean_history, text.strip())
+    row.call_seconds = min(limit, used + 12)
+    session.commit()
+    return {
+        "reply": result.get("reply") or "",
+        "correction": result.get("correction"),
+        "hint_ru": result.get("hint_ru") or "",
+        "call_seconds": row.call_seconds,
+        "call_limit": limit,
+        "user": serialize_user(session, user, now_n),
+    }
 
 
 def leaderboard(session: Session, user: User, scope: str, now: datetime | None = None) -> dict:

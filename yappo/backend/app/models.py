@@ -118,6 +118,7 @@ class UsageDay(Base):
     lessons: Mapped[int] = mapped_column(Integer, default=0)
     chats: Mapped[int] = mapped_column(Integer, default=0)
     hints: Mapped[int] = mapped_column(Integer, default=0)
+    call_seconds: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class XpEvent(Base):

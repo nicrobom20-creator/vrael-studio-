@@ -57,6 +57,7 @@ from app.services import (
     scenes_for,
     send_chat,
     serialize_user,
+    voice_turn,
     start_checkout,
     sync_checkout,
     start_trial,
@@ -145,6 +146,12 @@ class ChatIn(BaseModel):
     text: str = ""
     history: list[dict] = Field(default_factory=list)
     hint_only: bool = False
+
+
+class CallIn(BaseModel):
+    scene: str
+    text: str = ""
+    history: list[dict] = Field(default_factory=list)
 
 
 class CheckoutIn(BaseModel):
@@ -632,6 +639,13 @@ def create_app() -> FastAPI:
         if not user.language:
             raise HTTPException(status_code=400, detail="Сначала выбери язык")
         return {"scenes": scenes_for(user.language)}
+
+    @app.post("/api/call")
+    async def call(body: CallIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        try:
+            return await voice_turn(session, user, scene=body.scene, text=body.text, history=body.history)
+        except ServiceError as error:
+            _raise(error)
 
     @app.post("/api/chat")
     async def chat(body: ChatIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
