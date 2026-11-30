@@ -14,11 +14,11 @@ TOO_MANY_REGISTER = "Слишком много регистраций с это�
 TOO_MANY_DEMO = "Слишком много демо-входов. Подожди немного и попробуй снова."
 TOO_MANY_TTS = "Озвучку сейчас просят слишком часто. Подожди минуту."
 
-TTS_PER_MINUTE = 40
-TTS_NEW_PER_MINUTE = 8
-REGISTER_PER_HOUR = 8
-DEMO_PER_10_MIN = 20
-LOGIN_PER_MINUTE = 12
+TTS_PER_MINUTE = 120
+TTS_NEW_PER_MINUTE = 40
+REGISTER_PER_HOUR = 20
+DEMO_PER_MINUTE = 20
+LOGIN_PER_MINUTE = 30
 LOGIN_FAILS_BEFORE_LOCK = 5
 
 
@@ -69,12 +69,20 @@ class Limiter:
 limiter = Limiter()
 
 
+def _first(value: str) -> str:
+    return value.split(",")[0].strip()[:80]
+
+
 def client_ip(request: Request) -> str:
-    """The address the nearest trusted proxy appended. Anything further left can be spoofed."""
-    forwarded = request.headers.get("x-forwarded-for", "")
+    """Render puts the real client first. Proxy addresses sit further right."""
+    for name in ("true-client-ip", "cf-connecting-ip"):
+        value = (request.headers.get(name) or "").strip()
+        if value:
+            return _first(value)
+    forwarded = request.headers.get("x-forwarded-for") or ""
     parts = [part.strip() for part in forwarded.split(",") if part.strip()]
     if parts:
-        return parts[-1][:80]
+        return parts[0][:80]
     if request.client and request.client.host:
         return request.client.host
     return "unknown"

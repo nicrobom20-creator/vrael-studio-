@@ -8,28 +8,26 @@ from app.ratelimit import client_ip
 from app.security import sign_session
 
 
-def test_forwarded_for_uses_only_the_nearest_hop():
+def test_client_ip_prefers_the_real_client_not_the_proxy():
     class Host:
         host = "10.0.0.1"
 
     class Request:
-        headers = {"x-forwarded-for": "1.2.3.4, 5.6.7.8"}
-        client = Host()
+        def __init__(self, headers):
+            self.headers = headers
+            self.client = Host()
 
-    assert client_ip(Request()) == "5.6.7.8"
-
-    class Direct:
-        headers = {}
-        client = Host()
-
-    assert client_ip(Direct()) == "10.0.0.1"
+    assert client_ip(Request({"true-client-ip": "9.9.9.9", "cf-connecting-ip": "8.8.8.8", "x-forwarded-for": "1.1.1.1, 5.5.5.5"})) == "9.9.9.9"
+    assert client_ip(Request({"cf-connecting-ip": "8.8.8.8", "x-forwarded-for": "1.1.1.1, 5.5.5.5"})) == "8.8.8.8"
+    assert client_ip(Request({"x-forwarded-for": "1.2.3.4, 5.6.7.8"})) == "1.2.3.4"
+    assert client_ip(Request({})) == "10.0.0.1"
 
 
 def test_register_demo_and_login_are_limited(client, monkeypatch):
     import app.ratelimit as limits
 
     monkeypatch.setattr(limits, "REGISTER_PER_HOUR", 1)
-    monkeypatch.setattr(limits, "DEMO_PER_10_MIN", 1)
+    monkeypatch.setattr(limits, "DEMO_PER_MINUTE", 1)
     monkeypatch.setattr(limits, "LOGIN_FAILS_BEFORE_LOCK", 3)
 
     first = client.post(
@@ -38,19 +36,19 @@ def test_register_demo_and_login_are_limited(client, monkeypatch):
         headers={"X-Forwarded-For": "9.9.9.9, 8.8.8.8"},
     )
     assert first.status_code == 200, first.text
-    spoofed = client.post(
+    same_client = client.post(
         "/api/auth/register",
         json={"email": "two@example.com", "password": "secretpass", "name": "Два"},
-        headers={"X-Forwarded-For": "1.1.1.1, 8.8.8.8"},
+        headers={"X-Forwarded-For": "9.9.9.9, 1.2.3.4"},
     )
-    assert spoofed.status_code == 429
-    assert "регистрац" in spoofed.json()["detail"].lower()
-    other_hop = client.post(
+    assert same_client.status_code == 429
+    assert "регистрац" in same_client.json()["detail"].lower()
+    other_client = client.post(
         "/api/auth/register",
         json={"email": "three@example.com", "password": "secretpass", "name": "Три"},
-        headers={"X-Forwarded-For": "9.9.9.9, 7.7.7.7"},
+        headers={"X-Forwarded-For": "7.7.7.7, 8.8.8.8"},
     )
-    assert other_hop.status_code == 200, other_hop.text
+    assert other_client.status_code == 200, other_client.text
 
     demo = client.post("/api/auth/demo", json={"device_id": "browser-demo-1"})
     assert demo.status_code == 200, demo.text

@@ -484,7 +484,7 @@ def create_app() -> FastAPI:
     def auth_demo(body: DemoAuthIn, request: Request, session: Session = Depends(get_session)):
         from app import ratelimit
 
-        if not ratelimit.limiter.allow(f"demo:{ratelimit.client_ip(request)}", ratelimit.DEMO_PER_10_MIN, 600):
+        if not ratelimit.limiter.allow(f"demo:{ratelimit.client_ip(request)}", ratelimit.DEMO_PER_MINUTE, 60):
             raise ratelimit.too_many(ratelimit.TOO_MANY_DEMO)
         if not settings.demo_mode and not settings.public_demo:
             raise HTTPException(status_code=404, detail="Демо-вход выключен")
