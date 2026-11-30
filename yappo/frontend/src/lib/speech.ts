@@ -19,16 +19,83 @@ export function phraseHit(heard: string, target: string): boolean {
   return hits / need.length >= 0.6;
 }
 
-function voiceFor(lang: string): SpeechSynthesisVoice | null {
-  const voices = window.speechSynthesis?.getVoices?.() || [];
-  const wanted = (lang || "en-GB").toLowerCase();
-  const exact = voices.find((voice) => voice.lang.toLowerCase() === wanted);
-  if (exact) return exact;
-  const prefix = wanted.slice(0, 2);
-  return voices.find((voice) => voice.lang.toLowerCase().startsWith(prefix)) || null;
+const VOICE_LANG: Record<string, string> = {
+  en: "en-US",
+  fr: "fr-FR",
+  es: "es-ES",
+  de: "de-DE",
+  zh: "zh-CN",
+  ru: "ru-RU",
+};
+
+function languageTag(lang: string): string {
+  const raw = (lang || "en").trim().toLowerCase().replace("_", "-");
+  const prefix = raw.split("-")[0] === "cmn" ? "zh" : raw.split("-")[0];
+  return VOICE_LANG[prefix] || raw;
 }
 
-export function speakAloud(text: string, lang: string, rate = 0.92): Promise<void> {
+function speechUrl(text: string, lang: string): string {
+  const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+  const query = new URLSearchParams({ text, lang: languageTag(lang) });
+  return `${base}/api/tts?${query.toString()}`;
+}
+
+let player: HTMLAudioElement | null = null;
+let primed = false;
+
+function sharedPlayer(): HTMLAudioElement {
+  if (!player) {
+    player = new Audio();
+    player.setAttribute("playsinline", "true");
+    player.preload = "auto";
+  }
+  return player;
+}
+
+/** iOS Telegram only allows audio after a tap. Reuse one element after that tap. */
+export function primeLessonAudio() {
+  if (primed) return;
+  primed = true;
+  const audio = sharedPlayer();
+  const silent = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+  const previous = audio.src;
+  audio.src = silent;
+  void audio.play().then(() => {
+    audio.pause();
+    if (previous) audio.src = previous;
+  }).catch(() => undefined);
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("pointerdown", () => primeLessonAudio(), { capture: true });
+}
+
+export function stopSpeech() {
+  if (player) {
+    player.pause();
+    player.currentTime = 0;
+  }
+  window.speechSynthesis?.cancel();
+}
+
+export function preloadSpeech(text: string, lang: string) {
+  const clean = (text || "").trim();
+  if (!clean) return;
+  const ahead = new Audio();
+  ahead.preload = "auto";
+  ahead.src = speechUrl(clean, lang);
+}
+
+function voiceFor(lang: string): SpeechSynthesisVoice | null {
+  const voices = window.speechSynthesis?.getVoices?.() || [];
+  const wanted = languageTag(lang).toLowerCase();
+  const prefix = wanted.slice(0, 2);
+  const same = voices.filter((voice) => voice.lang.toLowerCase().replace("_", "-").startsWith(prefix));
+  if (!same.length) return null;
+  return same.find((voice) => voice.lang.toLowerCase().replace("_", "-") === wanted) || same[0];
+}
+
+function speakDevice(text: string, lang: string, rate: number): Promise<void> {
   return new Promise((resolve) => {
     if (!("speechSynthesis" in window) || !text) {
       resolve();
@@ -41,11 +108,15 @@ export function speakAloud(text: string, lang: string, rate = 0.92): Promise<voi
       resolve();
     };
     const speak = () => {
+      const voice = voiceFor(lang);
+      if (!voice) {
+        finish();
+        return;
+      }
       const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = lang || "en-GB";
+      utterance.lang = voice.lang;
+      utterance.voice = voice;
       utterance.rate = rate;
-      const voice = voiceFor(utterance.lang);
-      if (voice) utterance.voice = voice;
       utterance.onend = finish;
       utterance.onerror = finish;
       window.speechSynthesis.cancel();
@@ -64,6 +135,25 @@ export function speakAloud(text: string, lang: string, rate = 0.92): Promise<voi
     window.speechSynthesis.getVoices();
     window.setTimeout(speak, 400);
   });
+}
+
+function playNeural(text: string, lang: string, rate: number): Promise<void> {
+  const audio = sharedPlayer();
+  audio.pause();
+  audio.src = speechUrl(text, lang);
+  audio.playbackRate = rate;
+  return new Promise((resolve, reject) => {
+    audio.onended = () => resolve();
+    audio.onerror = () => reject(new Error("audio"));
+    void audio.play().catch(reject);
+  });
+}
+
+export function speakAloud(text: string, lang: string, rate = 1): Promise<void> {
+  const clean = (text || "").trim();
+  if (!clean) return Promise.resolve();
+  const playback = rate > 0 && rate < 1 ? rate : 1;
+  return playNeural(clean, lang, playback).catch(() => speakDevice(clean, lang, playback === 1 ? 0.9 : playback));
 }
 
 function pickMime(): string {

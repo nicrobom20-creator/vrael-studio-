@@ -383,6 +383,24 @@ def create_app() -> FastAPI:
     def health():
         return {"ok": True, "service": "yappo"}
 
+    @app.get("/api/tts")
+    async def tts_audio(text: str = "", lang: str = "en"):
+        from app.tts import ensure_audio
+
+        clean = " ".join((text or "").split())
+        if not clean:
+            raise HTTPException(status_code=400, detail="Пустая фраза")
+        try:
+            path = await ensure_audio(clean, lang)
+        except Exception as error:
+            logger.info("tts unavailable: %s", error)
+            raise HTTPException(status_code=503, detail="Озвучка недоступна") from error
+        return FileResponse(
+            path,
+            media_type="audio/mpeg",
+            headers={"Cache-Control": "public, max-age=31536000, immutable"},
+        )
+
     @app.api_route("/support", methods=["GET", "HEAD"], include_in_schema=False)
     def support_redirect():
         return RedirectResponse("https://t.me/vraelstudio", status_code=307)

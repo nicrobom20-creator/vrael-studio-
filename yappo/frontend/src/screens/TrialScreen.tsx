@@ -11,7 +11,7 @@ import { GoldButton, StarBurst } from "../components/World";
 import { ConsentLine, openLegal } from "./LegalScreen";
 import { markUnlock, prefersReducedMotion } from "../lib/motion";
 import { gentleLine, praiseLine, resultLine } from "../lib/praise";
-import { chime, phraseHit, speakAloud } from "../lib/speech";
+import { chime, phraseHit, preloadSpeech, speakAloud } from "../lib/speech";
 import { useApp } from "../state";
 import type { Lesson, MascotId, Step, User } from "../types";
 
@@ -79,7 +79,10 @@ export function TrialScreen() {
       setPool(shuffle([...(step.answer as string[]), ...(step.extra || [])]));
     }
     if (step?.type === "vocab" || step?.type === "listen" || step?.type === "dictate") {
-      speakAloud(step.tts || step.word || step.phrase || "", lesson?.tts || "en-GB");
+      const spoken = step.tts || step.word || step.phrase || "";
+      void speakAloud(spoken, lesson?.tts || "en-US");
+      const upcoming = lesson?.steps[index + 1];
+      if (upcoming) preloadSpeech(upcoming.tts || upcoming.word || upcoming.phrase || "", lesson?.tts || "en-US");
     }
     if (step?.type === "speed") {
       const total = step.seconds || 8;
@@ -212,7 +215,7 @@ export function TrialScreen() {
       setHintStage((value) => Math.min(3, value + 1));
       setHintText(result.text);
       setHintsLeft(result.remaining);
-      if (result.slow && result.phrase) void speakAloud(result.phrase, lesson.tts, 0.62);
+      if (result.slow && result.phrase) void speakAloud(result.phrase, lesson.tts, 0.75);
     } catch (error) {
       if (error instanceof ApiError && error.status === 429) {
         setHintText("Подсказки на сегодня закончились.");
@@ -339,14 +342,16 @@ export function TrialScreen() {
                   }}
                   heard={heard}
                   onPlay={() => speakAloud(step.tts || step.word || step.phrase || "", lesson.tts)}
+                  onSlow={() => speakAloud(step.tts || step.word || step.phrase || "", lesson.tts, 0.75)}
                 />
               </div>
             ) : step.type === "dictate" ? (
               <div>
                 <div className="font-display text-2xl leading-tight">{step.prompt}</div>
-                <button type="button" className="mt-2 text-xs text-gold2" onClick={() => void speakAloud(step.phrase || "", lesson.tts)}>
-                  ▶ ещё раз
-                </button>
+                <div className="mt-2 flex gap-3">
+                  <button type="button" className="text-xs text-gold2" onClick={() => void speakAloud(step.phrase || "", lesson.tts)}>▶ ещё раз</button>
+                  <button type="button" className="text-xs text-gold2" onClick={() => void speakAloud(step.phrase || "", lesson.tts, 0.75)}>медленно</button>
+                </div>
                 <input
                   className="field mt-3"
                   value={typed}
@@ -416,6 +421,7 @@ export function TrialScreen() {
                 }}
                 heard={heard}
                 onPlay={() => speakAloud(step.tts || step.word || step.phrase || "", lesson.tts)}
+                onSlow={() => speakAloud(step.tts || step.word || step.phrase || "", lesson.tts, 0.75)}
               />
             )}
           </motion.div>
@@ -506,12 +512,16 @@ function StepBody(props: {
   onDrop: (token: string) => void;
   heard: string;
   onPlay: () => void;
+  onSlow?: () => void;
 }) {
   const { step } = props;
   if (step.type === "vocab") {
     return (
       <div className="text-center">
-        <button onClick={props.onPlay} className="text-xs text-gold2">▶ послушать</button>
+        <div className="flex justify-center gap-3">
+          <button onClick={props.onPlay} className="text-xs text-gold2">▶ послушать</button>
+          {props.onSlow && <button onClick={props.onSlow} className="text-xs text-gold2">медленно</button>}
+        </div>
         <div className="break-words px-1 font-display text-4xl leading-tight">{step.word}</div>
         {step.reading && <div className="text-gold2">{step.reading}</div>}
         <div className="mt-1 text-cream/80">{step.translation}</div>
@@ -528,7 +538,10 @@ function StepBody(props: {
             <div className="text-xs text-cream/60">{step.sub || (step.type === "listen" ? "Сначала послушай" : "")}</div>
           </div>
           {step.type === "listen" && (
-            <button onClick={props.onPlay} className="glass rounded-full px-3 py-2 text-xs text-gold2">▶</button>
+            <div className="flex gap-1">
+              <button onClick={props.onPlay} className="glass rounded-full px-3 py-2 text-xs text-gold2">▶</button>
+              {props.onSlow && <button onClick={props.onSlow} className="glass rounded-full px-3 py-2 text-xs text-gold2">0.75</button>}
+            </div>
           )}
         </div>
         <div className="mt-3 grid gap-2">

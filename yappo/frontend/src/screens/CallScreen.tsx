@@ -174,11 +174,14 @@ export function CallScreen() {
         <CallFace mascot={mascot} talking={listening || busy} happy={!busy && last?.role === "assistant"} />
       </div>
       {last && (
-        <button type="button" className="glass mt-4 w-full p-4 text-left" onClick={() => void speakAloud(last.text, voice)}>
-          <div className="text-[11px] text-gold2">{last.role === "assistant" ? "▶ спутник" : "ты"}</div>
-          <div className="mt-1 font-display text-2xl leading-tight">{last.text}</div>
+        <div className="glass mt-4 w-full p-4 text-left">
+          <button type="button" className="text-left" onClick={() => void speakAloud(last.text, voice)}>
+            <div className="text-[11px] text-gold2">{last.role === "assistant" ? "▶ спутник" : "ты"}</div>
+            <div className="mt-1 font-display text-2xl leading-tight">{last.text}</div>
+          </button>
+          <button type="button" className="mt-2 text-xs text-gold2" onClick={() => void speakAloud(last.text, voice, 0.75)}>медленно</button>
           {hint && last.role === "assistant" && <div className="mt-2 text-sm text-cream/70">{hint}</div>}
-        </button>
+        </div>
       )}
       <div className="mt-4 flex flex-col items-center">
         <MicButton live={listening} onClick={() => void talk()} />

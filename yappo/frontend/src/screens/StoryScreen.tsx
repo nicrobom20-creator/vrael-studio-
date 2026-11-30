@@ -8,7 +8,7 @@ import { TopStats } from "../components/Shell";
 import { SpeakGate } from "../components/SpeakGate";
 import { StarBurst } from "../components/World";
 import { markUnlock } from "../lib/motion";
-import { chime, speakAloud } from "../lib/speech";
+import { chime, speakAloud, stopSpeech } from "../lib/speech";
 import { useApp } from "../state";
 import type { MascotId, Story, User } from "../types";
 
@@ -32,7 +32,7 @@ export function StoryScreen() {
     if (!line || line.speaker === "npc") return;
     setHeardReady(false);
     void speakAloud(line.text, "ru-RU").then(() => setHeardReady(true));
-    return () => window.speechSynthesis?.cancel();
+    return () => stopSpeech();
   }, [index, line?.text, line?.speaker]);
 
   if (!user) return null;

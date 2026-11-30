@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, haptic } from "../api";
-import { speakAloud } from "../lib/speech";
+import { preloadSpeech, speakAloud } from "../lib/speech";
 import { useApp } from "../state";
 import type { User } from "../types";
 
@@ -252,7 +252,9 @@ function QuestGame({ scenes, onBack }: { scenes: SceneCard[]; onBack: () => void
     setShuffled(copy);
     setReply("");
     void speakAloud(beat.npc, voice);
-  }, [beat, voice]);
+    const upcoming = beats[step + 1];
+    if (upcoming) preloadSpeech(upcoming.npc, voice);
+  }, [beat, voice, beats, step]);
 
   async function openScene(scene: SceneCard) {
     if (scene.locked) {
@@ -322,10 +324,13 @@ function QuestGame({ scenes, onBack }: { scenes: SceneCard[]; onBack: () => void
       )}
       {sceneId && beat && !ending && (
         <div className="mt-4 grid gap-3">
-          <button type="button" className="glass p-4 text-left" onClick={() => void speakAloud(beat.npc, voice)}>
-            <div className="text-[11px] text-gold2">▶ {step + 1} / {beats.length}</div>
-            <div className="mt-1 font-display text-2xl leading-tight">{beat.npc}</div>
-          </button>
+          <div className="glass p-4 text-left">
+            <button type="button" className="text-left" onClick={() => void speakAloud(beat.npc, voice)}>
+              <div className="text-[11px] text-gold2">▶ {step + 1} / {beats.length}</div>
+              <div className="mt-1 font-display text-2xl leading-tight">{beat.npc}</div>
+            </button>
+            <button type="button" className="mt-2 text-xs text-gold2" onClick={() => void speakAloud(beat.npc, voice, 0.75)}>медленно</button>
+          </div>
           {shuffled.map((choice) => (
             <button key={choice} type="button" className="choice-btn px-3 py-3 text-left text-sm" disabled={Boolean(reply)} onClick={() => void choose(choice)}>
               {choice}

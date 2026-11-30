@@ -6,3 +6,4 @@
 **/*.db
 frontend/node_modules
 frontend/dist
+backend/var

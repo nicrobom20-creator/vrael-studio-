@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { capturePhrase, phraseHit, speakAloud } from "../lib/speech";
+import { capturePhrase, phraseHit, speakAloud, stopSpeech } from "../lib/speech";
 import { MicButton } from "./World";
 
 export function SpeakGate({
@@ -31,7 +31,7 @@ export function SpeakGate({
     });
     return () => {
       live = false;
-      window.speechSynthesis?.cancel();
+      stopSpeech();
     };
   }, [phrase, lang]);
 
@@ -60,6 +60,10 @@ export function SpeakGate({
 
   return (
     <div className="mb-2 flex flex-col items-center">
+      <div className="mb-2 flex gap-3">
+        <button type="button" className="text-xs text-gold2" onClick={() => void speakAloud(phrase, lang)}>▶ ещё раз</button>
+        <button type="button" className="text-xs text-gold2" onClick={() => void speakAloud(phrase, lang, 0.75)}>медленно</button>
+      </div>
       <MicButton live={phase === "listen"} onClick={() => void go()} />
       <div className="mt-2 max-w-xs text-center text-xs text-cream/80">{note}</div>
       {heard && phase === "miss" && <div className="mt-1 max-w-xs text-center text-xs text-gold2">{heard}</div>}
