@@ -6,7 +6,7 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
@@ -720,12 +720,16 @@ def create_app() -> FastAPI:
             _raise(error)
 
     @app.post("/api/speech")
-    async def speech(audio: UploadFile = File(...), user: User = Depends(current_user)):
+    async def speech(
+        audio: UploadFile = File(...),
+        lang: str = Form(""),
+        user: User = Depends(current_user),
+    ):
         raw = await audio.read()
         if len(raw) < 200 or len(raw) > 4_000_000:
             raise HTTPException(status_code=400, detail="Запись слишком короткая или длинная")
         try:
-            text = await transcribe(raw, audio.filename or "phrase.webm", audio.content_type or "")
+            text = await transcribe(raw, audio.filename or "phrase.webm", audio.content_type or "", lang)
         except ServiceError as error:
             _raise(error)
         return {"text": text}

@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { capturePhrase, phraseHit, speakAloud, stopSpeech } from "../lib/speech";
+import { useEffect, useRef, useState } from "react";
+import { clock, phraseHit, speakAloud, startCapture, stopSpeech, type Capture } from "../lib/speech";
 import { MicButton } from "./World";
 
 export function SpeakGate({
@@ -17,6 +17,7 @@ export function SpeakGate({
   const [heard, setHeard] = useState("");
   const [tries, setTries] = useState(0);
   const [note, setNote] = useState("Слушай фразу до конца");
+  const liveCapture = useRef<Capture | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -31,16 +32,27 @@ export function SpeakGate({
     });
     return () => {
       live = false;
+      liveCapture.current?.stop();
+      liveCapture.current = null;
       stopSpeech();
     };
   }, [phrase, lang]);
 
   async function go() {
-    if (phase === "hear" || phase === "listen") return;
+    if (phase === "hear") return;
+    if (phase === "listen" && liveCapture.current) {
+      liveCapture.current.stop();
+      return;
+    }
     setPhase("listen");
-    setNote("Слушаю…");
+    setNote("Запись 0:00. Нажми ещё раз, чтобы остановить.");
+    const capture = startCapture(lang, (ms) => {
+      setNote(`Запись ${clock(ms)}. Нажми ещё раз, чтобы остановить.`);
+    });
+    liveCapture.current = capture;
     try {
-      const text = await capturePhrase(lang);
+      const text = await capture.result;
+      liveCapture.current = null;
       setHeard(text);
       if (text && phraseHit(text, phrase)) {
         setNote("Есть. Идём дальше.");
@@ -52,9 +64,11 @@ export function SpeakGate({
       setPhase("miss");
       setNote(text ? `Слышу: «${text}». Ещё раз.` : "Не разобрал. Ещё раз.");
     } catch (error) {
+      liveCapture.current = null;
+      if (error instanceof Error && error.message === "abort") return;
       setTries((value) => value + 1);
       setPhase("miss");
-      setNote(error instanceof Error ? error.message : "Микрофон не ответил");
+      setNote(error instanceof Error ? error.message : "Микрофон не ответил. Попробуй ещё раз.");
     }
   }
 

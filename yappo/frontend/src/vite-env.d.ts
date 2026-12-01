@@ -8,6 +8,7 @@ interface TelegramWebApp {
   ready: () => void;
   expand: () => void;
   initData: string;
+  platform?: string;
   initDataUnsafe?: { start_param?: string };
   openLink?: (url: string) => void;
   onEvent?: (event: string, callback: () => void) => void;

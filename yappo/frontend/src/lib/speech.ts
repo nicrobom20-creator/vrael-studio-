@@ -1,24 +1,8 @@
 import { showNotice } from "../api";
+import { phraseHit, normalizePhrase } from "./phrase";
 import { sfx } from "./sound";
 
-const PUNCT = /[^\p{L}\p{N}\s]/gu;
-
-export function normalizePhrase(value: string): string {
-  return (value || "").toLowerCase().replace(PUNCT, " ").replace(/\s+/g, " ").trim();
-}
-
-export function phraseHit(heard: string, target: string): boolean {
-  const a = normalizePhrase(heard);
-  const b = normalizePhrase(target);
-  if (!a || !b) return false;
-  const compact = (s: string) => s.replace(/\s/g, "");
-  if (a.includes(b) || b.includes(a) || compact(a).includes(compact(b))) return true;
-  const heardTokens = new Set(a.split(" ").filter(Boolean));
-  const need = b.split(" ").filter(Boolean);
-  if (!need.length) return false;
-  const hits = need.filter((token) => heardTokens.has(token)).length;
-  return hits / need.length >= 0.6;
-}
+export { phraseHit, normalizePhrase };
 
 const VOICE_LANG: Record<string, string> = {
   en: "en-US",
@@ -193,87 +177,103 @@ export function speakAloud(text: string, lang: string, rate = 1): Promise<void> 
   return playNeural(clean, lang, playback).catch(() => speakDevice(clean, lang, playback === 1 ? 0.9 : playback));
 }
 
+const RECORD_MS = 4000;
+
+export function inTelegram(): boolean {
+  const app = window.Telegram?.WebApp;
+  if (!app) return false;
+  if ((app.initData || "").trim()) return true;
+  const platform = (app.platform || "").toLowerCase();
+  return platform !== "" && platform !== "unknown";
+}
+
 function pickMime(): string {
-  const types = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/aac"];
+  const types = ["audio/mp4", "audio/aac", "audio/webm;codecs=opus", "audio/webm"];
   return types.find((type) => window.MediaRecorder?.isTypeSupported?.(type)) || "";
 }
 
-export function recordPhrase(ms = 3200): Promise<Blob> {
-  return new Promise((resolve, reject) => {
+function fileExt(type: string): string {
+  if (type.includes("mp4") || type.includes("m4a") || type.includes("aac")) return "m4a";
+  if (type.includes("wav")) return "wav";
+  return "webm";
+}
+
+export function clock(ms: number): string {
+  const seconds = Math.min(4, Math.max(0, Math.round(ms / 1000)));
+  return `0:0${seconds}`;
+}
+
+type Recorder = { stop: () => void; blob: Promise<Blob> };
+
+function recordClip(onTick: (ms: number) => void): Recorder {
+  let halt = false;
+  let stopRec = () => {
+    halt = true;
+  };
+  const blob = new Promise<Blob>((resolve, reject) => {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      reject(new Error("В этом окне Telegram нет записи с микрофона."));
+      reject(new Error("В этом окне нет записи с микрофона. Разреши доступ в Telegram или открой Yappo в Chrome."));
       return;
     }
     navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => {
+      if (halt) {
+        stream.getTracks().forEach((track) => track.stop());
+        reject(new Error("abort"));
+        return;
+      }
       const mime = pickMime();
-      const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      let rec: MediaRecorder;
+      try {
+        rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      } catch {
+        stream.getTracks().forEach((track) => track.stop());
+        reject(new Error("Это окно не умеет записывать звук. Открой Yappo в Chrome."));
+        return;
+      }
       const chunks: Blob[] = [];
       rec.ondataavailable = (event) => {
         if (event.data.size) chunks.push(event.data);
       };
-      rec.onerror = () => {
+      const finish = () => {
         stream.getTracks().forEach((track) => track.stop());
+      };
+      rec.onerror = () => {
+        finish();
         reject(new Error("Запись оборвалась. Попробуй ещё раз."));
       };
       rec.onstop = () => {
-        stream.getTracks().forEach((track) => track.stop());
-        resolve(new Blob(chunks, { type: rec.mimeType || mime || "audio/webm" }));
+        finish();
+        const type = rec.mimeType || mime || "audio/webm";
+        const out = new Blob(chunks, { type });
+        if (out.size < 200) reject(new Error("Запись слишком тихая. Скажи чуть громче и ещё раз."));
+        else resolve(out);
       };
-      rec.start();
-      window.setTimeout(() => {
+      const started = Date.now();
+      onTick(0);
+      const tick = window.setInterval(() => onTick(Date.now() - started), 200);
+      const cap = window.setTimeout(() => {
         if (rec.state !== "inactive") rec.stop();
-      }, ms);
+      }, RECORD_MS);
+      stopRec = () => {
+        halt = true;
+        window.clearInterval(tick);
+        window.clearTimeout(cap);
+        if (rec.state !== "inactive") rec.stop();
+      };
+      rec.start(250);
     }).catch(() => reject(new Error("Нет доступа к микрофону. Разреши его в Telegram.")));
   });
+  return {
+    stop: () => stopRec(),
+    blob,
+  };
 }
 
-async function recognizeOnce(lang: string): Promise<string> {
-  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Recognition) return "";
-  return new Promise((resolve, reject) => {
-    const rec = new Recognition();
-    rec.lang = lang || "en-GB";
-    rec.interimResults = false;
-    rec.continuous = false;
-    let text = "";
-    const timer = window.setTimeout(() => {
-      try { rec.stop(); } catch { /* already stopped */ }
-      resolve(text);
-    }, 4000);
-    rec.onresult = (event) => {
-      text = event.results?.[0]?.[0]?.transcript || "";
-    };
-    rec.onerror = () => {
-      window.clearTimeout(timer);
-      reject(new Error("listen"));
-    };
-    rec.onend = () => {
-      window.clearTimeout(timer);
-      resolve(text);
-    };
-    try {
-      rec.start();
-    } catch {
-      window.clearTimeout(timer);
-      reject(new Error("listen"));
-    }
-  });
-}
-
-export async function capturePhrase(lang: string): Promise<string> {
-  if (window.SpeechRecognition || window.webkitSpeechRecognition) {
-    try {
-      const text = await recognizeOnce(lang);
-      if (text.trim()) return text.trim();
-    } catch {
-      /* iOS Telegram has no SpeechRecognition. Record and send the audio. */
-    }
-  }
-  const blob = await recordPhrase();
+async function uploadClip(blob: Blob, lang: string): Promise<string> {
   const type = blob.type || "audio/webm";
-  const ext = type.includes("mp4") || type.includes("m4a") ? "m4a" : type.includes("aac") ? "aac" : "webm";
   const body = new FormData();
-  body.append("audio", blob, `phrase.${ext}`);
+  body.append("audio", blob, `phrase.${fileExt(type)}`);
+  body.append("lang", languageTag(lang));
   const token = localStorage.getItem("yappo_token");
   const headers = new Headers();
   if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -282,9 +282,83 @@ export async function capturePhrase(lang: string): Promise<string> {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = data?.detail;
-    throw new Error(typeof detail === "string" ? detail : "Не получилось распознать фразу.");
+    throw new Error(typeof detail === "string" ? detail : "Не получилось распознать фразу. Проверь интернет и скажи ещё раз.");
   }
   return String(data.text || "").trim();
+}
+
+export type Capture = { stop: () => void; result: Promise<string> };
+
+function uploadRecording(lang: string, onTick: (ms: number) => void): Capture {
+  const clip = recordClip(onTick);
+  return {
+    stop: () => clip.stop(),
+    result: clip.blob.then((blob) => uploadClip(blob, lang)),
+  };
+}
+
+/** Telegram records immediately. A normal Chrome tab may use the browser speech engine. */
+export function startCapture(lang: string, onTick: (ms: number) => void = () => undefined): Capture {
+  const tag = languageTag(lang);
+  if (!inTelegram() && (window.SpeechRecognition || window.webkitSpeechRecognition)) {
+    let halt = false;
+    let stopRec = () => {
+      halt = true;
+    };
+    const result = new Promise<string>((resolve, reject) => {
+      const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!Recognition) {
+        reject(new Error("listen"));
+        return;
+      }
+      const rec = new Recognition();
+      rec.lang = tag || "en-GB";
+      rec.interimResults = false;
+      rec.continuous = false;
+      let text = "";
+      const started = Date.now();
+      onTick(0);
+      const tick = window.setInterval(() => onTick(Date.now() - started), 200);
+      const timer = window.setTimeout(() => {
+        try { rec.stop(); } catch { /* already stopped */ }
+      }, RECORD_MS);
+      const clear = () => {
+        window.clearInterval(tick);
+        window.clearTimeout(timer);
+      };
+      stopRec = () => {
+        halt = true;
+        clear();
+        try { rec.stop(); } catch { /* already stopped */ }
+      };
+      rec.onresult = (event) => {
+        text = event.results?.[0]?.[0]?.transcript || "";
+      };
+      rec.onerror = () => {
+        clear();
+        reject(new Error("Не получилось распознать фразу. Скажи ещё раз."));
+      };
+      rec.onend = () => {
+        clear();
+        if (halt && !text.trim()) reject(new Error("abort"));
+        else resolve(text.trim());
+      };
+      try {
+        rec.start();
+      } catch {
+        clear();
+        reject(new Error("Не получилось включить распознавание. Скажи ещё раз."));
+      }
+    });
+    return { stop: () => stopRec(), result };
+  }
+  return uploadRecording(tag, onTick);
+}
+
+export function capturePhrase(lang: string): Promise<string> {
+  const capture = startCapture(lang);
+  const timer = window.setTimeout(() => capture.stop(), RECORD_MS);
+  return capture.result.finally(() => window.clearTimeout(timer));
 }
 
 type Rec = {

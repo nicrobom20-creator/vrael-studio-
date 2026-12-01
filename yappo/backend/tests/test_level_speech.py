@@ -142,6 +142,48 @@ def test_transcribe_uses_gemini_when_openai_key_is_absent(monkeypatch):
     assert seen["url"].endswith("/models/gemini-3.1-flash-lite:generateContent")
     assert seen["headers"]["x-goog-api-key"] == "gem-key"
     assert seen["json"]["contents"][0]["parts"][1]["inlineData"]["mimeType"] == "audio/mp4"
+    chinese = asyncio.run(transcribe(b"123456", "phrase.m4a", "audio/mp4", "zh-CN"))
+    assert chinese == "A coffee, please"
+    assert "Mandarin Chinese" in seen["json"]["contents"][0]["parts"][0]["text"]
+    get_settings.cache_clear()
+
+
+def test_whisper_receives_the_language(monkeypatch):
+    import httpx
+
+    from app.config import get_settings
+
+    monkeypatch.setenv("STT_API_KEY", "stt-key")
+    monkeypatch.setenv("GEMINI_API_KEY", "gem-key")
+    get_settings.cache_clear()
+    seen = {}
+
+    class Response:
+        status_code = 200
+
+        def json(self):
+            return {"text": "Bonjour"}
+
+    class Client:
+        def __init__(self, timeout=30):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, data=None, headers=None, files=None, **kwargs):
+            seen["data"] = data
+            seen["headers"] = headers
+            return Response()
+
+    monkeypatch.setattr(httpx, "AsyncClient", Client)
+    text = asyncio.run(transcribe(b"123456", "phrase.m4a", "audio/mp4", "fr-FR"))
+    assert text == "Bonjour"
+    assert seen["data"]["language"] == "fr"
+    assert seen["headers"]["Authorization"] == "Bearer stt-key"
     get_settings.cache_clear()
 
 

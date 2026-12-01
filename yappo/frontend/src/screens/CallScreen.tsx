@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { ApiError, api } from "../api";
 import { CallFace } from "../components/CallFace";
 import { GoldButton, MicButton } from "../components/World";
-import { capturePhrase, speakAloud } from "../lib/speech";
+import { clock, speakAloud, startCapture, type Capture } from "../lib/speech";
 import { useApp } from "../state";
 import type { MascotId, Scene, User } from "../types";
 
@@ -44,6 +44,8 @@ export function CallScreen() {
   const [lines, setLines] = useState<Line[]>([]);
   const [draft, setDraft] = useState("");
   const [listening, setListening] = useState(false);
+  const [micNote, setMicNote] = useState("");
+  const liveCapture = useRef<Capture | null>(null);
   const [busy, setBusy] = useState(false);
   const [left, setLeft] = useState<number | null>(null);
   const [hint, setHint] = useState("");
@@ -114,19 +116,33 @@ export function CallScreen() {
   }
 
   async function talk() {
-    if (busy || listening) return;
+    if (busy) return;
+    if (listening && liveCapture.current) {
+      liveCapture.current.stop();
+      return;
+    }
     setListening(true);
+    setMicNote("Запись 0:00. Нажми ещё раз, чтобы остановить.");
+    const capture = startCapture(voice, (ms) => {
+      setMicNote(`Запись ${clock(ms)}. Нажми ещё раз, чтобы остановить.`);
+    });
+    liveCapture.current = capture;
     try {
-      const text = await capturePhrase(voice);
+      const text = await capture.result;
+      liveCapture.current = null;
       setListening(false);
+      setMicNote("");
       if (!text.trim()) {
         notify("Не разобрал. Скажи ещё раз.");
         return;
       }
       await replyTo(text);
     } catch (error) {
+      liveCapture.current = null;
       setListening(false);
-      notify(error instanceof Error ? error.message : "Микрофон не ответил");
+      setMicNote("");
+      if (error instanceof Error && error.message === "abort") return;
+      notify(error instanceof Error ? error.message : "Микрофон не ответил. Попробуй ещё раз.");
     }
   }
 
@@ -186,7 +202,7 @@ export function CallScreen() {
       <div className="mt-4 flex flex-col items-center">
         <MicButton live={listening} onClick={() => void talk()} />
         <p className="mt-2 text-center text-xs text-cream/60">
-          {listening ? "Слушаю…" : busy ? "Отвечает…" : "Скажи фразу на языке урока"}
+          {listening ? micNote : busy ? "Отвечает…" : "Скажи фразу на языке урока"}
         </p>
       </div>
       <form className="mt-4 grid gap-2" onSubmit={(event) => { event.preventDefault(); void replyTo(draft); }}>
