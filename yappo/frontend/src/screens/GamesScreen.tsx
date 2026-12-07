@@ -1,350 +1,388 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, haptic } from "../api";
-import { preloadSpeech, speakAloud } from "../lib/speech";
+import { ApiError, api, haptic } from "../api";
+import { Parrot } from "../components/Parrot";
+import { ArrowClockwise, ArrowLeft, Cards, Check, Coins, Lightning, Timer, Trophy } from "../components/icons";
+import { prefersReducedMotion } from "../lib/motion";
 import { useApp } from "../state";
 import type { User } from "../types";
 
-interface Pair {
-  front: string;
-  back: string;
+type GameId = "phrase_rush" | "parrot_mistake" | "pairs";
+
+interface GameCard {
+  id: GameId;
+  name: string;
+  reward: number;
+  best: number;
+  plays_today: number;
 }
+interface RushItem { id: string; prompt: string; tokens: string[] }
+interface MistakeItem { id: string; prompt: string; words: string[]; options: string[] }
+interface PairCard { id: string; kind: "word" | "translation"; text: string }
+interface Round<T> { round_id: string; items: T[]; time_limit_s: number }
+interface Result { score: number; correct: number; total: number; coins_earned: number; streak: number; best: number; new_best: boolean; user?: User }
 
-interface Card {
-  key: string;
-  text: string;
-  pair: number;
-}
-
-interface MemoryPayload {
-  pairs: Pair[];
-  best_score: number;
-  best_moves: number;
-}
-
-function MemoryGame({ onBack }: { onBack: () => void }) {
-  const { setUser, notify } = useApp();
-  const wide = typeof window !== "undefined" && window.matchMedia("(min-width: 700px)").matches;
-  const [memory, setMemory] = useState<MemoryPayload | null>(null);
-  const [cards, setCards] = useState<Card[]>([]);
-  const [open, setOpen] = useState<number[]>([]);
-  const [done, setDone] = useState<number[]>([]);
-  const [moves, setMoves] = useState(0);
-  const [seconds, setSeconds] = useState(0);
-  const [lock, setLock] = useState(false);
-  const [edge, setEdge] = useState<number[]>([]);
-  const [combo, setCombo] = useState(0);
-  const [note, setNote] = useState("");
-  const started = useRef(false);
-  const [live, setLive] = useState(false);
-  const pairs = memory?.pairs.length || 0;
-
-  useEffect(() => {
-    api<{ memory: MemoryPayload }>(`/api/games?wide=${wide ? 1 : 0}`)
-      .then((data) => {
-        setMemory(data.memory);
-        setCards(shuffle(deal(data.memory.pairs)));
-      })
-      .catch((error: Error) => notify(error.message));
-  }, [notify, wide]);
-
-  useEffect(() => {
-    if (!live) return;
-    const timer = window.setInterval(() => setSeconds((value) => value + 1), 1000);
-    return () => window.clearInterval(timer);
-  }, [live]);
-
-  const finished = pairs > 0 && done.length === pairs;
-
-  async function finish(nextMoves: number, nextSeconds: number) {
-    if (!memory) return;
-    try {
-      const result = await api<{ xp: number; score: number; best_moves: number; user?: User }>(
-        "/api/games/memory",
-        {
-          method: "POST",
-          body: JSON.stringify({ moves: nextMoves, seconds: nextSeconds, pairs: memory.pairs.length }),
-        },
-      );
-      if (result.user) setUser(result.user);
-      setNote(result.xp ? `+${result.xp} XP · счёт ${result.score}` : `Счёт ${result.score}. Лучший ход уже сохранён.`);
-      haptic("success");
-    } catch (error) {
-      notify(error instanceof Error ? error.message : "Не сохранилось");
-    }
-  }
-
-  function flip(index: number) {
-    if (!memory || lock || finished) return;
-    const card = cards[index];
-    if (!card || done.includes(card.pair) || open.includes(index)) return;
-    if (!started.current) {
-      started.current = true;
-      setLive(true);
-    }
-    setEdge([index]);
-    window.setTimeout(() => {
-      const next = [...open, index];
-      setOpen(next);
-      setEdge([]);
-      if (next.length < 2) return;
-      const [a, b] = next;
-      const first = cards[a];
-      const second = cards[b];
-      const nextMoves = moves + 1;
-      setMoves(nextMoves);
-      setLock(true);
-      if (first.pair === second.pair) {
-        const nextDone = [...done, first.pair];
-        setDone(nextDone);
-        setCombo((value) => value + 1);
-        setOpen([]);
-        setLock(false);
-        haptic("success");
-        if (nextDone.length === pairs) void finish(nextMoves, seconds);
-        return;
-      }
-      setCombo(0);
-      haptic("error");
-      window.setTimeout(() => {
-        setEdge(next);
-        window.setTimeout(() => {
-          setOpen([]);
-          setEdge([]);
-          setLock(false);
-        }, 150);
-      }, 500);
-    }, 150);
-  }
-
-  const title = useMemo(() => (combo > 1 ? `Серия ${combo}` : "Найди пару"), [combo]);
-
-  return (
-    <div className="min-h-dvh bg-ink px-4 pb-28 pt-[max(16px,env(safe-area-inset-top))]">
-      <button type="button" className="text-sm text-cream/70" onClick={onBack}>← игры</button>
-      <div className="mt-2 flex items-end justify-between gap-3">
-        <h1 className="font-display text-4xl">{title}</h1>
-        <div className="text-right text-xs text-cream/70">
-          <div>{moves} ходов</div>
-          <div>{seconds} с</div>
-        </div>
-      </div>
-      {memory && memory.best_moves > 0 && (
-        <p className="mt-1 text-xs text-gold2">Лучшее: {memory.best_moves} ходов</p>
-      )}
-      <div className={`mem-grid mt-4 ${wide ? "wide" : ""}`}>
-        {cards.map((card, index) => {
-          const up = open.includes(index) || done.includes(card.pair);
-          return (
-            <div
-              key={card.key}
-              role="button"
-              tabIndex={0}
-              className={`mem-card ${edge.includes(index) ? "is-edge" : ""}`}
-              onClick={() => flip(index)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") flip(index);
-              }}
-            >
-              <span className={`mem-face ${up ? "mem-back" : "mem-front"}`}>{up ? card.text : "?"}</span>
-            </div>
-          );
-        })}
-      </div>
-      {note && <p className="mt-4 text-center text-sm text-gold2">{note}</p>}
-    </div>
-  );
-}
-
-function deal(pairs: Pair[]): Card[] {
-  return pairs.flatMap((pair, index) => [
-    { key: `${index}-a`, text: pair.front, pair: index },
-    { key: `${index}-b`, text: pair.back, pair: index },
-  ]);
-}
-
-function shuffle(cards: Card[]) {
-  const copy = [...cards];
-  for (let index = copy.length - 1; index > 0; index -= 1) {
-    const swap = Math.floor(Math.random() * (index + 1));
-    [copy[index], copy[swap]] = [copy[swap], copy[index]];
-  }
-  return copy;
-}
-
-interface SceneCard {
-  id: string;
-  title: string;
-  blurb: string;
-  free: boolean;
-  locked: boolean;
-  best_score: number;
-}
-
-interface Beat {
-  npc: string;
-  choices: string[];
-  ok: string;
-  nudge: string;
-}
-
-const VOICE: Record<string, string> = {
-  en: "en-GB",
-  fr: "fr-FR",
-  es: "es-ES",
-  de: "de-DE",
-  zh: "zh-CN",
+const META: Record<GameId, { blurb: string; tone: string; icon: typeof Lightning }> = {
+  phrase_rush: { blurb: "Собирай фразы из слов, пока идёт таймер.", tone: "is-sun", icon: Lightning },
+  parrot_mistake: { blurb: "Яппо вставил не то слово. Найди и поправь.", tone: "is-coral", icon: ArrowClockwise },
+  pairs: { blurb: "Соедини слова с переводом.", tone: "is-lime", icon: Cards },
 };
+const PAIR_COLORS = ["#FFC22E", "#4FA3FF", "#FF6159", "#79D13C", "#9B6CF0", "#FF9BC2"];
 
 export function GamesScreen() {
   const navigate = useNavigate();
-  const { notify } = useApp();
-  const [mode, setMode] = useState<"hub" | "memory" | "quest">("hub");
-  const [scenes, setScenes] = useState<SceneCard[]>([]);
+  const { user, notify } = useApp();
+  const [games, setGames] = useState<GameCard[] | null>(null);
+  const [playing, setPlaying] = useState<GameCard | null>(null);
 
-  useEffect(() => {
-    api<{ scenes?: SceneCard[] }>("/api/games")
-      .then((data) => setScenes(data.scenes || []))
+  function load() {
+    api<GameCard[]>("/api/games")
+      .then((data) => setGames(Array.isArray(data) ? data : []))
       .catch((error: Error) => notify(error.message));
-  }, [notify]);
+  }
+  useEffect(load, [notify]);
 
-  if (mode === "memory") return <MemoryGame onBack={() => setMode("hub")} />;
-  if (mode === "quest") return <QuestGame scenes={scenes} onBack={() => setMode("hub")} />;
+  if (playing) {
+    return (
+      <GameRun
+        game={playing}
+        onExit={() => {
+          setPlaying(null);
+          load();
+        }}
+      />
+    );
+  }
 
   return (
-    <div className="min-h-dvh bg-ink px-4 pb-28 pt-[max(16px,env(safe-area-inset-top))]">
-      <button type="button" className="text-sm text-cream/70" onClick={() => navigate("/")}>← карта</button>
-      <h1 className="mt-2 font-display text-5xl">Игры</h1>
-      <p className="mt-2 text-sm text-cream/70">Коротко, на словах сегодняшнего урока.</p>
-      <button type="button" className="glass mt-5 w-full p-4 text-left" onClick={() => setMode("memory")}>
-        <div className="font-display text-3xl">Найди пару</div>
-        <p className="mt-1 text-sm text-cream/75">Слово и перевод. Чем меньше ходов, тем лучше.</p>
-      </button>
-      <button type="button" className="glass mt-3 w-full p-4 text-left" onClick={() => setMode("quest")}>
-        <div className="font-display text-3xl">Диалог-квест</div>
-        <p className="mt-1 text-sm text-cream/75">Кафе, аэропорт, отель. Ответ меняет, чем всё кончится.</p>
+    <div className="gm-screen">
+      <header className="wr-head">
+        <button type="button" className="flat-pill is-icon" onClick={() => navigate("/")} aria-label="На карту">
+          <ArrowLeft size={20} weight="bold" />
+        </button>
+        <h1>Игры</h1>
+        <span className="flat-pill is-sun" aria-label="Монеты"><Coins size={16} weight="fill" />{user?.coins ?? 0}</span>
+      </header>
+      <section className="gm-hero">
+        <Parrot pose="point" className="gm-hero-parrot" still={prefersReducedMotion()} />
+        <p className="world-bubble">Повторим слова из пройденных уроков? За раунд от 50% — монеты.</p>
+      </section>
+      <div className="gm-list">
+        {!games && Array.from({ length: 3 }, (_, index) => <div key={index} className="gm-card is-ghost" />)}
+        {games?.map((game) => {
+          const meta = META[game.id] || META.pairs;
+          const Icon = meta.icon;
+          return (
+            <button key={game.id} type="button" className={`gm-card ${meta.tone}`} onClick={() => { haptic("light"); setPlaying(game); }}>
+              <span className="gm-card-ic"><Icon size={26} weight="fill" /></span>
+              <span className="gm-card-copy">
+                <b>{game.name}</b>
+                <span>{meta.blurb}</span>
+                <span className="gm-card-meta">
+                  <i><Coins size={13} weight="fill" />+{game.reward}</i>
+                  <i><Trophy size={13} weight="fill" />{game.best}%</i>
+                  {game.plays_today > 0 && <i>сегодня {game.plays_today}</i>}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+        {games && games.length === 0 && <p className="text-center font-bold text-cream/70">Игры откроются после первого урока.</p>}
+      </div>
+    </div>
+  );
+}
+
+function GameRun({ game, onExit }: { game: GameCard; onExit: () => void }) {
+  const { setUser, notify } = useApp();
+  const [round, setRound] = useState<Round<RushItem | MistakeItem | PairCard> | null>(null);
+  const [left, setLeft] = useState(0);
+  const [result, setResult] = useState<Result | null>(null);
+  const [error, setError] = useState("");
+  const started = useRef(0);
+  const answers = useRef<Record<string, unknown>>({});
+  const sent = useRef(false);
+
+  async function start() {
+    setRound(null);
+    setResult(null);
+    setError("");
+    sent.current = false;
+    answers.current = {};
+    try {
+      const next = await api<Round<RushItem | MistakeItem | PairCard>>(`/api/games/${game.id}/start`, { method: "POST", body: "{}" });
+      setRound(next);
+      setLeft(next.time_limit_s);
+      started.current = Date.now();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Не получилось начать");
+    }
+  }
+  useEffect(() => {
+    void start();
+  }, [game.id]);
+
+  useEffect(() => {
+    if (!round || result) return;
+    const timer = window.setInterval(() => {
+      const rest = round.time_limit_s - Math.floor((Date.now() - started.current) / 1000);
+      setLeft(Math.max(0, rest));
+      if (rest <= 0) void finish();
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [round, result]);
+
+  async function finish() {
+    if (!round || sent.current) return;
+    sent.current = true;
+    try {
+      const res = await api<Result>(`/api/games/${game.id}/finish`, {
+        method: "POST",
+        body: JSON.stringify({ round_id: round.round_id, answers: answers.current, elapsed_ms: Date.now() - started.current }),
+      });
+      if (res.user) setUser(res.user);
+      haptic(res.score >= 50 ? "success" : "light");
+      setResult(res);
+    } catch (reason) {
+      const message = reason instanceof ApiError || reason instanceof Error ? reason.message : "Раунд не засчитан";
+      notify(message);
+      setError(message);
+    }
+  }
+
+  const answer = (id: string, value: unknown) => {
+    answers.current[id] = value;
+  };
+
+  return (
+    <div className="gm-screen">
+      <header className="wr-head">
+        <button type="button" className="flat-pill is-icon" onClick={onExit} aria-label="К играм">
+          <ArrowLeft size={20} weight="bold" />
+        </button>
+        <h1 className="gm-title">{game.name}</h1>
+        <span className={`flat-pill ${left <= 10 && round && !result ? "is-coral" : "is-sun"}`} aria-label="Осталось секунд">
+          <Timer size={16} weight="bold" />{round ? left : "…"}
+        </span>
+      </header>
+      {round && !result && (
+        <div className="lesson-progress gm-time" aria-hidden>
+          <div className="lesson-progress-fill" style={{ width: `${(left / round.time_limit_s) * 100}%` }} />
+        </div>
+      )}
+      {error && !result && (
+        <div className="flat-card gm-panel text-center">
+          <p className="font-bold">{error}</p>
+          <button type="button" className="flat-btn mt-3 w-full" onClick={() => void start()}>Ещё раз</button>
+        </div>
+      )}
+      {result ? (
+        <ResultCard result={result} onAgain={() => void start()} onExit={onExit} />
+      ) : round && !error ? (
+        game.id === "phrase_rush" ? (
+          <PhraseRush items={round.items as RushItem[]} onAnswer={answer} onDone={() => void finish()} />
+        ) : game.id === "parrot_mistake" ? (
+          <Mistake items={round.items as MistakeItem[]} onAnswer={answer} onDone={() => void finish()} />
+        ) : (
+          <Pairs cards={round.items as PairCard[]} onAnswer={answer} onDone={() => void finish()} />
+        )
+      ) : (
+        !error && <div className="gm-panel flat-card is-ghost" />
+      )}
+    </div>
+  );
+}
+
+function Step({ index, total }: { index: number; total: number }) {
+  return <p className="flat-kicker gm-step">Задание {Math.min(index + 1, total)} из {total}</p>;
+}
+
+function PhraseRush({ items, onAnswer, onDone }: { items: RushItem[]; onAnswer: (id: string, value: unknown) => void; onDone: () => void }) {
+  const [index, setIndex] = useState(0);
+  const [built, setBuilt] = useState<number[]>([]);
+  const item = items[index];
+  if (!item) return null;
+  const next = () => {
+    onAnswer(item.id, built.map((tokenIndex) => item.tokens[tokenIndex]));
+    setBuilt([]);
+    haptic("light");
+    if (index + 1 >= items.length) onDone();
+    else setIndex(index + 1);
+  };
+  return (
+    <div className="flat-card gm-panel">
+      <Step index={index} total={items.length} />
+      <h2 className="gm-prompt">{item.prompt}</h2>
+      <div className="build-slot mt-3 flex flex-wrap gap-2">
+        {built.map((tokenIndex) => (
+          <button key={tokenIndex} type="button" className="tile-token tile-token-lit" onClick={() => setBuilt(built.filter((value) => value !== tokenIndex))}>
+            {item.tokens[tokenIndex]}
+          </button>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {item.tokens.map((token, tokenIndex) =>
+          built.includes(tokenIndex) ? (
+            <span key={tokenIndex} className="tile-token gm-token-gone">{token}</span>
+          ) : (
+            <button key={tokenIndex} type="button" className="tile-token" onClick={() => setBuilt([...built, tokenIndex])}>
+              {token}
+            </button>
+          ),
+        )}
+      </div>
+      <button type="button" className="flat-btn mt-4 w-full" disabled={built.length === 0} onClick={next}>
+        <Check size={18} weight="bold" />
+        {index + 1 >= items.length ? "Готово" : "Дальше"}
       </button>
     </div>
   );
 }
 
-function QuestGame({ scenes, onBack }: { scenes: SceneCard[]; onBack: () => void }) {
-  const navigate = useNavigate();
-  const { user, setUser, notify } = useApp();
-  const [sceneId, setSceneId] = useState("");
-  const [beats, setBeats] = useState<Beat[]>([]);
-  const [step, setStep] = useState(0);
-  const [picks, setPicks] = useState<string[]>([]);
-  const [shuffled, setShuffled] = useState<string[]>([]);
-  const [reply, setReply] = useState("");
-  const [ending, setEnding] = useState("");
-  const [locked, setLocked] = useState<SceneCard | null>(null);
-  const voice = VOICE[user?.language || "en"] || "en-GB";
-  const beat = beats[step];
-
-  useEffect(() => {
-    if (!beat) return;
-    const copy = [...beat.choices];
-    for (let index = copy.length - 1; index > 0; index -= 1) {
-      const swap = Math.floor(Math.random() * (index + 1));
-      [copy[index], copy[swap]] = [copy[swap], copy[index]];
-    }
-    setShuffled(copy);
-    setReply("");
-    void speakAloud(beat.npc, voice);
-    const upcoming = beats[step + 1];
-    if (upcoming) preloadSpeech(upcoming.npc, voice);
-  }, [beat, voice, beats, step]);
-
-  async function openScene(scene: SceneCard) {
-    if (scene.locked) {
-      setLocked(scene);
-      setSceneId("");
-      return;
-    }
-    setLocked(null);
-    try {
-      const data = await api<{ beats: Beat[] }>(`/api/games/dialogue/${scene.id}`);
-      setSceneId(scene.id);
-      setBeats(data.beats);
-      setStep(0);
-      setPicks([]);
-      setEnding("");
-    } catch (error) {
-      notify(error instanceof Error ? error.message : "Сцена не открылась");
-    }
-  }
-
-  async function choose(text: string) {
-    if (!beat || reply) return;
-    const good = text === beat.choices[0];
-    setReply(good ? beat.ok : beat.nudge);
-    haptic(good ? "success" : "error");
-    const nextPicks = [...picks, text];
-    setPicks(nextPicks);
-    if (step + 1 < beats.length) {
-      window.setTimeout(() => setStep((value) => value + 1), 700);
-      return;
-    }
-    try {
-      const result = await api<{ score: number; out_of: number; ending: string; xp: number; user?: User }>(
-        "/api/games/dialogue",
-        { method: "POST", body: JSON.stringify({ scene_id: sceneId, picks: nextPicks }) },
-      );
-      if (result.user) setUser(result.user);
-      setEnding(`${result.ending} ${result.score} из ${result.out_of}.${result.xp ? ` +${result.xp} XP` : ""}`);
-    } catch (error) {
-      notify(error instanceof Error ? error.message : "Не сохранилось");
-    }
-  }
-
+function Mistake({ items, onAnswer, onDone }: { items: MistakeItem[]; onAnswer: (id: string, value: unknown) => void; onDone: () => void }) {
+  const [index, setIndex] = useState(0);
+  const [wrong, setWrong] = useState<number | null>(null);
+  const [fix, setFix] = useState("");
+  const item = items[index];
+  if (!item) return null;
+  const next = () => {
+    onAnswer(item.id, { index: wrong, word: fix });
+    setWrong(null);
+    setFix("");
+    haptic("light");
+    if (index + 1 >= items.length) onDone();
+    else setIndex(index + 1);
+  };
   return (
-    <div className="min-h-dvh bg-ink px-4 pb-28 pt-[max(16px,env(safe-area-inset-top))]">
-      <button type="button" className="text-sm text-cream/70" onClick={onBack}>← игры</button>
-      <h1 className="mt-2 font-display text-4xl">Диалог-квест</h1>
-      {!sceneId && (
-        <div className="mt-4 grid gap-3">
-          {locked && (
-            <div className="glass border border-[#e7c98a] p-4">
-              <div className="font-display text-3xl">Купить Premium</div>
-              <p className="mt-2 text-sm text-cream/75">«{locked.title}» и ещё две сцены — без дневного лимита, 199 ₽/мес или 1999 ₽/год.</p>
-              <button type="button" className="gold-btn mt-3 h-11 px-4" onClick={() => navigate("/premium")}>Открыть Premium</button>
-            </div>
-          )}
-          {scenes.map((scene) => (
-            <button key={scene.id} type="button" className="glass p-4 text-left" onClick={() => void openScene(scene)}>
-              <div className="flex items-center justify-between gap-2">
-                <div className="font-display text-2xl">{scene.title}</div>
-                <span className="text-xs text-gold2">{scene.locked ? "Premium" : scene.best_score ? `${scene.best_score}` : "свободно"}</span>
-              </div>
-              <p className="mt-1 text-sm text-cream/70">{scene.blurb}</p>
+    <div className="flat-card gm-panel">
+      <Step index={index} total={items.length} />
+      <div className="gm-parrot-says">
+        <Parrot pose="idle" className="gm-mini-parrot" still />
+        <div className="gm-says">
+          {item.words.map((word, wordIndex) => (
+            <button
+              key={`${word}-${wordIndex}`}
+              type="button"
+              className={`gm-word ${wrong === wordIndex ? "is-wrong" : ""}`}
+              onClick={() => { setWrong(wordIndex); setFix(""); }}
+            >
+              {wrong === wordIndex && fix ? fix : word}
             </button>
           ))}
         </div>
-      )}
-      {sceneId && beat && !ending && (
-        <div className="mt-4 grid gap-3">
-          <div className="glass p-4 text-left">
-            <button type="button" className="text-left" onClick={() => void speakAloud(beat.npc, voice)}>
-              <div className="text-[11px] text-gold2">▶ {step + 1} / {beats.length}</div>
-              <div className="mt-1 font-display text-2xl leading-tight">{beat.npc}</div>
+      </div>
+      <p className="gm-hint">{item.prompt}</p>
+      <p className="flat-kicker mt-3">{wrong === null ? "Тапни слово, которое не на месте" : "Чем заменить?"}</p>
+      <div className="mt-2 grid grid-cols-3 gap-2">
+        {item.options.map((option) => (
+          <button key={option} type="button" className={`choice-btn px-2 py-3 text-sm ${fix === option ? "choice-on" : ""}`} disabled={wrong === null} onClick={() => setFix(option)}>
+            {option}
+          </button>
+        ))}
+      </div>
+      <button type="button" className="flat-btn mt-4 w-full" disabled={wrong === null || !fix} onClick={next}>
+        <Check size={18} weight="bold" />
+        {index + 1 >= items.length ? "Готово" : "Дальше"}
+      </button>
+    </div>
+  );
+}
+
+function Pairs({ cards, onAnswer, onDone }: { cards: PairCard[]; onAnswer: (id: string, value: unknown) => void; onDone: () => void }) {
+  const words = useMemo(() => cards.filter((card) => card.kind === "word"), [cards]);
+  const translations = useMemo(() => cards.filter((card) => card.kind === "translation"), [cards]);
+  const [links, setLinks] = useState<Record<string, string>>({});
+  const [pick, setPick] = useState("");
+  const color = (wordId: string) => PAIR_COLORS[words.findIndex((word) => word.id === wordId) % PAIR_COLORS.length];
+  const linkedBy = (translationId: string) => Object.keys(links).find((wordId) => links[wordId] === translationId);
+  const done = words.length > 0 && Object.keys(links).length === words.length;
+  const chooseTranslation = (translationId: string) => {
+    if (!pick) return;
+    const next = { ...links };
+    const previous = linkedBy(translationId);
+    if (previous) delete next[previous];
+    next[pick] = translationId;
+    setLinks(next);
+    setPick("");
+    haptic("light");
+  };
+  return (
+    <div className="flat-card gm-panel">
+      <p className="flat-kicker gm-step">Пары: {Object.keys(links).length} из {words.length}</p>
+      <div className="gm-pairs">
+        <div className="grid gap-2">
+          {words.map((word) => (
+            <button
+              key={word.id}
+              type="button"
+              className={`choice-btn gm-pair ${pick === word.id ? "choice-on" : ""}`}
+              style={links[word.id] ? { background: color(word.id) } : undefined}
+              onClick={() => setPick(pick === word.id ? "" : word.id)}
+            >
+              {word.text}
             </button>
-            <button type="button" className="mt-2 text-xs text-gold2" onClick={() => void speakAloud(beat.npc, voice, 0.75)}>медленно</button>
+          ))}
+        </div>
+        <div className="grid gap-2">
+          {translations.map((card) => {
+            const owner = linkedBy(card.id);
+            return (
+              <button
+                key={card.id}
+                type="button"
+                className="choice-btn gm-pair"
+                style={owner ? { background: color(owner) } : undefined}
+                disabled={!pick}
+                onClick={() => chooseTranslation(card.id)}
+              >
+                {card.text}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <button
+        type="button"
+        className="flat-btn mt-4 w-full"
+        disabled={!done}
+        onClick={() => {
+          Object.entries(links).forEach(([wordId, translationId]) => onAnswer(wordId, translationId));
+          onDone();
+        }}
+      >
+        <Check size={18} weight="bold" /> Проверить
+      </button>
+    </div>
+  );
+}
+
+function ResultCard({ result, onAgain, onExit }: { result: Result; onAgain: () => void; onExit: () => void }) {
+  const good = result.score >= 50;
+  return (
+    <div className="gm-result">
+      <Parrot pose={good ? "celebrate" : "idle"} className="gm-result-parrot" still={prefersReducedMotion()} />
+      <p className="complete-bubble">{good ? (result.new_best ? "Новый рекорд! Так держать." : "Отлично, слова на месте.") : "Почти! Ещё раунд — и запомнится."}</p>
+      <div className="flat-card complete-card">
+        <div className="flat-kicker">Раунд окончен</div>
+        <div className="complete-xp">{result.score}%</div>
+        <div className="complete-tiles">
+          <div className="complete-tile">
+            <strong><Check size={18} weight="bold" /> {result.correct}/{result.total}</strong>
+            <span>верно</span>
           </div>
-          {shuffled.map((choice) => (
-            <button key={choice} type="button" className="choice-btn px-3 py-3 text-left text-sm" disabled={Boolean(reply)} onClick={() => void choose(choice)}>
-              {choice}
-            </button>
-          ))}
-          {reply && <p className="text-center text-sm text-gold2">{reply}</p>}
+          <div className="complete-tile complete-tile-goal">
+            <Coins size={26} weight="fill" className="text-sun-d" />
+            <div>
+              <strong>+{result.coins_earned}</strong>
+              <span>{result.coins_earned ? "монет" : "без монет"} · рекорд {result.best}%</span>
+            </div>
+          </div>
         </div>
-      )}
-      {ending && (
-        <div className="glass mt-4 p-4 text-center">
-          <p className="font-display text-3xl leading-tight">{ending}</p>
-          <button type="button" className="gold-btn mt-4 h-11 px-4" onClick={() => { setSceneId(""); setEnding(""); }}>К сценам</button>
-        </div>
-      )}
+        <button type="button" className="flat-btn w-full" onClick={onAgain}>
+          <ArrowClockwise size={18} weight="bold" /> Ещё раунд
+        </button>
+        <button type="button" className="street-back mt-1" onClick={onExit}>К играм</button>
+      </div>
     </div>
   );
 }
