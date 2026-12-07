@@ -1,12 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Coffee, Fire, GameController, Globe, Lock, Moon, Play, SealCheck, Star, Sun } from "../components/icons";
 import { useNavigate } from "react-router-dom";
 import { api, haptic } from "../api";
 import { prefersReducedMotion, takeUnlock } from "../lib/motion";
 import { sfx, startAmbient } from "../lib/sound";
 import { finishedCount, lessonHref, mascotBubble, pickSectionId, viewSection, type WorldStop } from "../lib/world";
-import { DailyGoalChip } from "../components/Shell";
+import { GoalStrip } from "../components/Shell";
+import { LondonMap, type MapStop } from "../components/LondonMap";
+import { StreetScene } from "../components/StreetScene";
+import { Parrot } from "../components/Parrot";
+import { LONDON_CHAPTER, PLACES, londonClock } from "../art/london";
 import { useApp } from "../state";
-import type { PathData } from "../types";
+import type { Chapter, PathData } from "../types";
 
 export function MapScreen() {
   const { user, notify } = useApp();
@@ -39,6 +44,23 @@ export function MapScreen() {
     return viewSection(chapter, user.language, index);
   }, [path, sectionId, user]);
 
+  const chapter: Chapter | undefined = path?.chapters.find((item) => item.id === section?.id);
+  const stops = useMemo<MapStop[]>(() => {
+    if (!chapter || chapter.id !== LONDON_CHAPTER || user?.language !== "en") return [];
+    const byId = new Map(chapter.nodes.map((node) => [node.id, node]));
+    return PLACES.flatMap((place) => {
+      const node = byId.get(place.id);
+      return node ? [{ place, node }] : [];
+    });
+  }, [chapter, user?.language]);
+  const [clock, setClock] = useState(() => londonClock());
+  const [scene, setScene] = useState<MapStop | null>(null);
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(londonClock()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const closeScene = useCallback(() => setScene(null), []);
+
   if (!user) {
     return <div className="grid min-h-dvh place-items-center text-cream/70">Собираем мир…</div>;
   }
@@ -46,56 +68,132 @@ export function MapScreen() {
   const bubble = mascotBubble(user.streak, finishedCount(path));
   const ratio = section && section.total > 0 ? Math.min(1, section.done / section.total) : 0;
   const still = prefersReducedMotion();
+  const header = (
+    <header className="flat-head">
+      <div className="flat-head-row">
+        <span className="flat-brand">
+          <Parrot pose="idle" className="flat-brand-logo" still />
+          <span>Yappo</span>
+        </span>
+        <button type="button" className="flat-pill is-icon" onClick={() => navigate("/games")} aria-label="Игры">
+          <GameController size={22} weight="bold" />
+        </button>
+        <span className="flat-pill is-sun" aria-label={`Опыт ${user.xp}`}><Star size={16} weight="fill" />{user.xp}</span>
+        <span className="flat-pill is-coral" aria-label={`Серия ${user.streak}`}><Fire size={16} weight="fill" />{user.streak}</span>
+      </div>
+      <GoalStrip minutes={user.usage?.studied_minutes || 0} goal={user.daily_goal || 0} />
+    </header>
+  );
+  const sectionSelect = section && (path?.chapters.length || 0) > 1 && (
+    <label className="flat-select">
+      <span>Раздел {section.index}</span>
+      <select aria-label="Раздел" value={section.id} onChange={(event) => setSectionId(event.target.value)}>
+        {(path?.chapters || []).map((item) => (
+          <option key={item.id} value={item.id}>
+            Раздел {item.index}{item.unlocked ? "" : " · закрыт"}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
+  if (stops.length >= 5 && section) {
+    const current = stops.find((stop) => stop.node.status === "current") || null;
+    const stamps = stops.filter((stop) => stop.node.status === "done").length;
+    const open = (stop: MapStop) => {
+      if (stop.node.status === "locked") {
+        haptic("error");
+        notify(section.unlocked ? "Сначала предыдущий урок." : "Этот раздел ещё закрыт.");
+        return;
+      }
+      haptic("light");
+      setScene(stop);
+    };
+    return (
+      <div className="lworld" onPointerDown={() => startAmbient()}>
+        <LondonMap
+          stops={stops}
+          night={clock.night}
+          bubble={bubble}
+          onOpen={open}
+          onFind={(what) => {
+            haptic("success");
+            notify(what === "cat" ? "Нашёл кота с Мэрилебона! Он греется у трубы." : "Нашёл марку! Положим её в паспорт.");
+          }}
+        />
+        {header}
+        <div className="lworld-chips">
+          <span className="flat-pill is-ink lworld-clock">
+            {clock.night ? <Moon size={16} weight="fill" color="#FFC22E" /> : <Sun size={16} weight="fill" color="#FFC22E" />}
+            <b>Лондон</b>
+            <span>{clock.label}</span>
+          </span>
+          {sectionSelect}
+        </div>
+        <div className="passport" aria-label={`Паспорт: ${stamps} из ${stops.length} штампов`}>
+          <span className="passport-seal"><Globe size={17} weight="bold" /></span>
+          <span className="passport-word">PASSPORT</span>
+          <span className="passport-stamps">
+            {[0, 1, 2].map((index) => (
+              <i key={index} className={index < Math.min(3, stamps) ? "on" : ""} style={{ transform: `rotate(${index * 14 - 12}deg)` }}>
+                <SealCheck size={11} weight="fill" />
+              </i>
+            ))}
+          </span>
+          <span className="passport-count">{stamps} / {stops.length}</span>
+        </div>
+        <section className="lworld-card" aria-live="polite">
+          {current ? (
+            <>
+              <div className="lworld-card-row">
+                <span className="lworld-card-ic"><Coffee size={24} weight="bold" /></span>
+                <div className="min-w-0 flex-1">
+                  <p className="flat-kicker">Урок {current.place.n} из {stops.length} · {current.place.name.replace(/^Кафе · /, "")}</p>
+                  <h2 className="truncate">{current.node.title}</h2>
+                </div>
+                <span className="lworld-xp">+{current.node.xp}<Star size={15} weight="fill" color="#D18E00" /></span>
+              </div>
+              <button type="button" className="flat-btn w-full" onClick={() => open(current)}>
+                <Play size={17} weight="fill" />
+                Начать урок
+              </button>
+            </>
+          ) : (
+            <div className="lworld-card-row">
+              <span className="lworld-card-ic"><SealCheck size={24} weight="bold" /></span>
+              <div className="flex-1">
+                <p className="flat-kicker">{section.complete ? "Глава пройдена" : "Глава закрыта"}</p>
+                <h2>{section.complete ? "Все 9 штампов в паспорте" : section.title}</h2>
+              </div>
+            </div>
+          )}
+        </section>
+        {scene && (
+          <StreetScene
+            place={scene.place}
+            node={scene.node}
+            xp={user.xp}
+            night={clock.night}
+            onBack={closeScene}
+            onStart={() => onStartLesson({ id: scene.node.id, kind: scene.node.kind, status: scene.node.status }, navigate)}
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className={`world-screen ${still ? "world-still" : ""}`} data-world="2d" onPointerDown={() => startAmbient()}>
-      <header className="world-top">
-        <span className="world-brand">
-          <img src="/mascots/parrot-idle.webp" alt="" className="world-logo" />
-          <span>Yappo</span>
-        </span>
-        <button type="button" className="world-pill" onClick={() => navigate("/games")}>
-          <GameIcon />
-          Игры
-        </button>
-        <span className="world-pill world-star">★ {user.xp}</span>
-        <span className="world-pill">🔥 {user.streak}</span>
-      </header>
+      {header}
 
       <main className="world-main">
         {section && (
           <article className="world-banner">
-            {section.cityKey === "london" ? (
-              <img
-                src="/world/london-720.webp"
-                srcSet="/world/london-480.webp 480w, /world/london-720.webp 720w"
-                sizes="(max-width: 480px) 92vw, 440px"
-                alt=""
-                width={720}
-                height={406}
-                className="world-banner-art"
-              />
-            ) : (
-              <div className={`world-banner-art world-banner-${section.cityKey}`} />
-            )}
-            <DailyGoalChip minutes={user.usage?.studied_minutes || 0} goal={user.daily_goal || 0} />
+            <div className={`world-banner-art world-banner-${section.cityKey}`} />
             <div className="world-banner-copy">
               <h1>{section.cityName}</h1>
               <div className="world-banner-row">
-                <label className="world-select">
-                  <span>Раздел {section.index}</span>
-                  <select
-                    aria-label="Раздел"
-                    value={section.id}
-                    onChange={(event) => setSectionId(event.target.value)}
-                  >
-                    {(path?.chapters || []).map((chapter) => (
-                      <option key={chapter.id} value={chapter.id}>
-                        Раздел {chapter.index}{chapter.unlocked ? "" : " · закрыт"}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                {sectionSelect || <span className="flat-select"><span>Раздел {section.index}</span></span>}
                 <span className="world-meter" aria-hidden>
                   <span style={{ width: `${ratio * 100}%` }} />
                 </span>
@@ -112,7 +210,7 @@ export function MapScreen() {
                 {section.doneStops.map((stop) => (
                   <li key={stop.id}>
                     <button type="button" className="world-check" onClick={() => onStartLesson(stop, navigate)}>
-                      <span className="world-tick" aria-hidden>✓</span>
+                      <span className="world-tick" aria-hidden><SealCheck size={16} weight="fill" /></span>
                       <span>{stop.title}</span>
                     </button>
                   </li>
@@ -124,7 +222,8 @@ export function MapScreen() {
               {section.current && (
                 <article className="world-lesson">
                   <p>Урок {section.current.lessonNumber} · {section.current.title}</p>
-                  <button type="button" className="world-cta" onClick={() => onStartLesson(section.current as WorldStop, navigate)}>
+                  <button type="button" className="flat-btn w-full" onClick={() => onStartLesson(section.current as WorldStop, navigate)}>
+                    <Play size={16} weight="fill" />
                     Начать урок
                   </button>
                 </article>
@@ -134,13 +233,13 @@ export function MapScreen() {
               )}
               <div className="world-buddy">
                 <p className="world-bubble">{bubble}</p>
-                <img src="/mascots/parrot-point.webp" alt="" className="world-parrot" />
+                <Parrot pose="point" className="world-parrot" still={still} />
               </div>
             </div>
 
             <div className="world-boss">
-              <span className="world-boss-face" aria-hidden>😟</span>
-              <span>Босс: {section.rewardTitle} · +{section.rewardXp} ★</span>
+              <Star size={18} weight="fill" color="#D18E00" />
+              <span>Босс: {section.rewardTitle} · +{section.rewardXp}</span>
             </div>
 
             {section.locked.map((stop) => (
@@ -153,7 +252,7 @@ export function MapScreen() {
                   notify(section.unlocked ? "Сначала предыдущий урок." : "Этот раздел ещё закрыт.");
                 }}
               >
-                <LockIcon />
+                <Lock size={16} weight="bold" />
                 <span>{stop.title}</span>
               </button>
             ))}
@@ -170,20 +269,3 @@ function onStartLesson(stop: Pick<WorldStop, "id" | "kind" | "status">, navigate
   navigate(lessonHref(stop));
 }
 
-function GameIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
-      <rect x="3" y="8" width="18" height="10" rx="5" stroke="currentColor" strokeWidth="1.7" />
-      <path d="M8 13h3M9.5 11.5v3M16 12.5h.01M18 14.5h.01" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function LockIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
-      <rect x="6" y="11" width="12" height="9" rx="2" stroke="currentColor" strokeWidth="1.7" />
-      <path d="M8.5 11V8.5a3.5 3.5 0 0 1 7 0V11" stroke="currentColor" strokeWidth="1.7" />
-    </svg>
-  );
-}
