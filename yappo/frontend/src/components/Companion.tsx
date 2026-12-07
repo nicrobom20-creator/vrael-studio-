@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import type { MascotId, Pose } from "../types";
+import { Parrot } from "./Parrot";
+import { prefersReducedMotion } from "../lib/motion";
 
 const RiveCompanion = lazy(() => import("./RiveCompanion").then((module) => ({ default: module.RiveCompanion })));
 
@@ -93,7 +95,18 @@ function Painted({ mascot, pose, className, outfit = "", pet = "sprout", tint = 
   const leading = pose === "point" || pose === "run";
   return (
     <div className={`relative h-full w-full ${className}`} style={{ transform: `scale(${PET_SCALE[pet] || 1})`, transformOrigin: "center bottom" }}>
-    <motion.img
+    {mascot === "parrot" ? (
+      <motion.div
+        className="h-full w-full"
+        style={tint && TINT[tint] ? { filter: TINT[tint] } : undefined}
+        initial={prefersReducedMotion() ? false : leading ? { x: 28, opacity: 0 } : celebrate ? { y: 16, scale: 0.92 } : false}
+        animate={{ x: 0, y: 0, scale: 1, opacity: 1 }}
+        transition={{ duration: celebrate ? 0.5 : 0.4, ease: "easeOut" }}
+      >
+        <Parrot pose={shot} className="block h-full w-full" />
+      </motion.div>
+    ) : (
+      <motion.img
       src={`/mascots/${mascot}-${shot}.webp`}
       alt=""
       draggable={false}
@@ -115,6 +128,7 @@ function Painted({ mascot, pose, className, outfit = "", pet = "sprout", tint = 
             : { duration: 3.2, repeat: Infinity, ease: "easeInOut" }
       }
     />
+    )}
     <Outfit id={outfit} />
     </div>
   );
