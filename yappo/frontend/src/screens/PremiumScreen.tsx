@@ -1,7 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { motion } from "framer-motion";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, followCheckout, readInitData, syncBilling } from "../api";
+import { Companion } from "../components/Companion";
+import { TopStats } from "../components/Shell";
 import { Atmosphere, GoldButton } from "../components/World";
+import { prefersReducedMotion } from "../lib/motion";
 import { botLink, premiumStatusLine } from "../lib/premium";
 import {
   CARD_SBP_HINT,
@@ -11,8 +15,9 @@ import {
   type StarsPrices,
 } from "../lib/stars";
 import { useApp } from "../state";
-import type { User } from "../types";
+import type { MascotId, User } from "../types";
 import { ConsentLine } from "./LegalScreen";
+
 type PayState = "idle" | "waiting" | "paid" | "failed";
 
 const COPY: Record<Exclude<PayState, "idle">, string> = {
@@ -20,6 +25,8 @@ const COPY: Record<Exclude<PayState, "idle">, string> = {
   paid: "Оплачено",
   failed: "Не прошло",
 };
+
+const PARROT_LINE = "Сниму дневной лимит? Пойдём дальше по тропе.";
 
 export function PremiumScreen() {
   const { config, user, notify, setUser } = useApp();
@@ -37,6 +44,8 @@ export function PremiumScreen() {
   const year = rub(config?.prices.year);
   const outside = (paidFlag === "1" || paidFlag === "0") && !readInitData();
   const saving = starsSavingPercent(starsPrices?.month, starsPrices?.year);
+  const mascot = (user?.mascot || "parrot") as MascotId;
+  const still = prefersReducedMotion();
 
   useEffect(() => {
     let stopped = false;
@@ -178,86 +187,108 @@ export function PremiumScreen() {
   }
 
   const checking = Boolean(starsNote);
+  const yearMonths = starsPrices?.month && starsPrices?.year
+    ? Math.round(starsPrices.year / starsPrices.month)
+    : 0;
 
   return (
     <Atmosphere language={user?.language || "world"} padNav={false}>
-      <div className="min-h-dvh px-4 pb-8 pt-[max(18px,env(safe-area-inset-top))]">
-        <button className="text-sm text-cream/75" onClick={() => navigate(-1)}>← назад</button>
-        <div className="mt-6 text-[11px] uppercase tracking-[0.2em] text-gold2">Yappo Premium</div>
-        <h1 className="max-w-sm font-display text-5xl leading-none">Без дневного лимита.</h1>
-        <p className="mt-3 max-w-sm text-sm leading-relaxed text-cream/75">
-          Сейчас {config?.limits.lessons ?? 3} испытания в день и {config?.limits.chat ?? 5} сообщений собеседнику. Premium снимает оба предела.
-        </p>
-        {payState !== "idle" && (
-          <div
-            className={`mt-4 glass p-3 text-sm ${payState === "paid" ? "text-gold2" : payState === "failed" ? "text-rose-200" : "text-cream"}`}
-            role="status"
+      <div className="premium-screen">
+        <TopStats
+          title="Yappo Premium"
+          subtitle={`${user?.city || "Путь"} · без лимита`}
+          xp={user?.xp || 0}
+          streak={user?.streak || 0}
+          onBack={() => navigate(-1)}
+        />
+        <div className="premium-stage">
+          {!still && (
+            <div className="premium-sparkles" aria-hidden>
+              <span style={{ left: "18%", top: "8%", fontSize: 14 }}>✦</span>
+              <span style={{ left: "78%", top: "14%", fontSize: 11 }}>✧</span>
+              <span style={{ left: "70%", top: "4%", fontSize: 13 }}>✦</span>
+            </div>
+          )}
+          <motion.div
+            className="premium-parrot"
+            initial={still ? false : { x: -160, y: 30 }}
+            animate={{ x: 0, y: 0 }}
+            transition={still ? { duration: 0 } : { type: "spring", stiffness: 70, damping: 14 }}
           >
-            <div className="font-display text-2xl">{COPY[payState]}</div>
-            {payNote && <p className="mt-1 text-cream/75">{payNote}</p>}
-          </div>
-        )}
-        {starsNote && (
-          <div className="mt-4 glass p-3 text-sm text-cream" role="status">
-            {starsNote}
-          </div>
-        )}
-        {user?.premium && (
-          <div className="mt-4 glass p-3 text-sm text-gold2">
-            {premiumStatusLine(user)}
-          </div>
-        )}
-        <div className="mt-5 grid gap-3">
-          <Plan
-            active={plan === "month"}
-            title="Месяц"
-            price={<StarsAmount state={starsPricesState} value={starsPrices?.month} />}
-            note="автопродление, отмена в любой момент"
-            sub="Подписка Telegram Stars"
-            onClick={() => setPlan("month")}
-          />
-          <Plan
-            active={plan === "year"}
-            title="Год"
-            price={<StarsAmount state={starsPricesState} value={starsPrices?.year} />}
-            note="разовая оплата, без автопродления"
-            sub={starsPrices?.month && starsPrices?.year ? `Как ${Math.round(starsPrices.year / starsPrices.month)} месяцев вместо 12` : undefined}
-            badge={saving > 0 ? `Выгоднее на ${saving}%` : undefined}
-            onClick={() => setPlan("year")}
-          />
-        </div>
-        <div className="glass mt-5 p-4">
-          <ul className="space-y-2 text-sm text-cream">
-            <li>Все испытания текущих глав, без счётчика на день.</li>
-            <li>Живой разговор в кафе, аэропорту и на собеседовании.</li>
-            <li>Спутник, серия и сюжет остаются с тобой.</li>
-            <li>Наряды Premium в гардеробе: плащ, корона, фонарь.</li>
-          </ul>
-          <div className="mt-6">
-            <GoldButton onClick={() => void payStars()} disabled={busy}>
-              {checking ? "Проверяем оплату…" : "★  Оплатить звёздами"}
-            </GoldButton>
-          </div>
-          <div className="mt-4 text-center">
-            <button
-              type="button"
-              className="text-[13px] text-cream/85 underline underline-offset-2"
-              onClick={() => void pay()}
-              disabled={busy}
-            >
-              Оплатить картой или СБП · {month} ₽
-            </button>
-            {year !== "—" && (
-              <p className="mt-1 text-[11px] text-cream/75">{month} ₽/мес · {year} ₽/год</p>
+            <Companion mascot={mascot} pose="celebrate" className="h-full w-full" />
+          </motion.div>
+          <p className="complete-bubble">{PARROT_LINE}</p>
+          <div className="glass premium-card">
+            {payState !== "idle" && (
+              <div
+                className={`mb-3 text-sm ${payState === "paid" ? "text-gold2" : payState === "failed" ? "text-rose-200" : "text-cream"}`}
+                role="status"
+              >
+                <div className="font-display text-2xl">{COPY[payState]}</div>
+                {payNote && <p className="mt-1 text-cream/75">{payNote}</p>}
+              </div>
             )}
-            <p className="mt-2 text-[11px] leading-relaxed text-cream/75">{CARD_SBP_HINT}</p>
+            {starsNote && (
+              <div className="mb-3 text-sm text-cream" role="status">
+                {starsNote}
+              </div>
+            )}
+            {user?.premium && (
+              <div className="mb-3 text-sm text-gold2">
+                {premiumStatusLine(user)}
+              </div>
+            )}
+            <div className="pay-tiles">
+              <Plan
+                active={plan === "month"}
+                title="Месяц"
+                price={<StarsAmount state={starsPricesState} value={starsPrices?.month} />}
+                note={"автопродление, отмена в любой момент"}
+                sub="подписка · Stars"
+                onClick={() => setPlan("month")}
+              />
+              <Plan
+                active={plan === "year"}
+                title="Год"
+                price={<StarsAmount state={starsPricesState} value={starsPrices?.year} />}
+                note={"разовая оплата, без автопродления"}
+                sub={yearMonths > 0 ? `Как ${yearMonths} месяцев вместо 12` : undefined}
+                badge={saving > 0 ? `Выгоднее на ${saving}%` : undefined}
+                onClick={() => setPlan("year")}
+              />
+            </div>
+            <ul className="premium-benefits">
+              <li>Все испытания текущих глав, без счётчика на день.</li>
+              <li>Живой разговор в кафе, аэропорту и на собеседовании.</li>
+              <li>Спутник, серия и сюжет остаются с тобой.</li>
+              <li>Наряды Premium в гардеробе: плащ, корона, фонарь.</li>
+            </ul>
+            <div className="mt-3">
+              <GoldButton onClick={() => void payStars()} disabled={busy}>
+                {checking ? "Проверяем оплату…" : "★  Оплатить звёздами"}
+              </GoldButton>
+            </div>
+            <div className="mt-3 text-center">
+              <button
+                type="button"
+                className="text-[13px] text-cream/85 underline underline-offset-2"
+                onClick={() => void pay()}
+                disabled={busy}
+              >
+                Оплатить картой или СБП · {month} ₽
+              </button>
+              {year !== "—" && (
+                <p className="mt-1 text-[11px] text-cream/75">{month} ₽/мес · {year} ₽/год</p>
+              )}
+              <p className="mt-2 text-[11px] leading-relaxed text-cream/75">{CARD_SBP_HINT}</p>
+            </div>
+            <ConsentLine />
+            <p className="mt-2 text-center text-[11px] text-cream/80">
+              <button type="button" className="underline" onClick={() => openBotCommand(config?.bot_username, "terms")}>Условия</button>
+              {" · "}
+              <button type="button" className="underline" onClick={() => openBotCommand(config?.bot_username, "paysupport")}>Поддержка оплаты</button>
+            </p>
           </div>
-          <ConsentLine />
-          <p className="mt-3 text-center text-[11px] text-cream/80">
-            <button type="button" className="underline" onClick={() => openBotCommand(config?.bot_username, "terms")}>Условия</button>
-            {" · "}
-            <button type="button" className="underline" onClick={() => openBotCommand(config?.bot_username, "paysupport")}>Поддержка оплаты</button>
-          </p>
         </div>
       </div>
     </Atmosphere>
@@ -312,24 +343,12 @@ function Plan({
   onClick: () => void;
 }) {
   return (
-    <button onClick={onClick} className={`glass relative p-4 text-left ${active ? "border-gold" : "opacity-80"}`}>
-      {badge && (
-        <span className="absolute -top-2.5 right-3 rounded-full bg-gold px-2.5 py-0.5 text-[11px] font-extrabold text-ink">
-          {badge}
-        </span>
-      )}
-      <div className="flex items-center gap-3">
-        <span
-          className={`grid h-5 w-5 shrink-0 place-items-center rounded-full ${active ? "shadow-[inset_0_0_0_2px_#e7c98a]" : "shadow-[inset_0_0_0_2px_rgba(246,239,226,0.35)]"}`}
-          aria-hidden
-        >
-          {active && <span className="h-2.5 w-2.5 rounded-full bg-gold" />}
-        </span>
-        <div className="min-w-0 flex-1 font-display text-3xl leading-none">{title}</div>
-        <div className="font-display text-3xl leading-none text-gold2">{price}</div>
-      </div>
-      <div className="mt-1 pl-8 text-xs text-cream/65">{note}</div>
-      {sub && <div className="mt-0.5 pl-8 text-xs font-semibold text-gold2">{sub}</div>}
+    <button type="button" onClick={onClick} aria-pressed={active} className={`pay-tile ${active ? "pay-tile-on" : ""}`}>
+      {badge && <span className="pay-tile-badge">{badge}</span>}
+      <div className="pay-tile-name">{title}</div>
+      <div className="pay-tile-price">{price}</div>
+      <div className="pay-tile-note">{note}</div>
+      {sub && <div className="pay-tile-sub">{sub}</div>}
     </button>
   );
 }
