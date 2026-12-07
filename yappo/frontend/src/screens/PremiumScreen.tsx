@@ -1,10 +1,23 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { motion } from "framer-motion";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { followCheckout, readInitData, syncBilling } from "../api";
-import { botLink, premiumStatusLine } from "../lib/premium";
-import { ConsentLine, openLegal } from "./LegalScreen";
+import { api, followCheckout, readInitData, syncBilling } from "../api";
+import { Companion } from "../components/Companion";
+import { TopStats } from "../components/Shell";
 import { Atmosphere, GoldButton } from "../components/World";
+import { prefersReducedMotion } from "../lib/motion";
+import { botLink, premiumStatusLine } from "../lib/premium";
+import {
+  CARD_SBP_HINT,
+  createStarsInvoice,
+  fetchStarsPrices,
+  starsSavingPercent,
+  type StarsPrices,
+} from "../lib/stars";
 import { useApp } from "../state";
+import type { MascotId, User } from "../types";
+import { ConsentLine } from "./LegalScreen";
+
 type PayState = "idle" | "waiting" | "paid" | "failed";
 
 const COPY: Record<Exclude<PayState, "idle">, string> = {
@@ -12,6 +25,8 @@ const COPY: Record<Exclude<PayState, "idle">, string> = {
   paid: "Оплачено",
   failed: "Не прошло",
 };
+
+const PARROT_LINE = "Сниму дневной лимит? Пойдём дальше по тропе.";
 
 export function PremiumScreen() {
   const { config, user, notify, setUser } = useApp();
@@ -22,9 +37,33 @@ export function PremiumScreen() {
   const [busy, setBusy] = useState(false);
   const [payState, setPayState] = useState<PayState>(paidFlag === "1" ? "waiting" : paidFlag === "0" ? "failed" : "idle");
   const [payNote, setPayNote] = useState("");
+  const [starsNote, setStarsNote] = useState("");
+  const [starsPrices, setStarsPrices] = useState<StarsPrices | null>(null);
+  const [starsPricesState, setStarsPricesState] = useState<"loading" | "ready" | "error">("loading");
   const month = rub(config?.prices.month);
   const year = rub(config?.prices.year);
   const outside = (paidFlag === "1" || paidFlag === "0") && !readInitData();
+  const saving = starsSavingPercent(starsPrices?.month, starsPrices?.year);
+  const mascot = (user?.mascot || "parrot") as MascotId;
+  const still = prefersReducedMotion();
+
+  useEffect(() => {
+    let stopped = false;
+    fetchStarsPrices()
+      .then((prices) => {
+        if (stopped) return;
+        setStarsPrices(prices);
+        setStarsPricesState("ready");
+      })
+      .catch(() => {
+        if (stopped) return;
+        setStarsPrices(null);
+        setStarsPricesState("error");
+      });
+    return () => {
+      stopped = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (outside || (paidFlag !== "1" && paidFlag !== "0")) return;
@@ -98,64 +137,176 @@ export function PremiumScreen() {
     }
   }
 
+  async function pollPremium() {
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, 2000));
+      try {
+        const me = await api<User>("/api/me");
+        setUser(me);
+        if (me.premium) return true;
+      } catch {
+        // keep polling
+      }
+    }
+    return false;
+  }
+
+  async function payStars() {
+    const openInvoice = window.Telegram?.WebApp?.openInvoice;
+    if (!openInvoice) {
+      notify("Оплата звёздами доступна в приложении Telegram.");
+      return;
+    }
+    setBusy(true);
+    setStarsNote("");
+    try {
+      const { invoice_link } = await createStarsInvoice(plan);
+      openInvoice(invoice_link, (status) => {
+        void (async () => {
+          if (status === "cancelled" || status === "failed") {
+            setStarsNote("");
+            setBusy(false);
+            return;
+          }
+          setStarsNote("Проверяем оплату…");
+          try {
+            const me = await api<User>("/api/me");
+            setUser(me);
+            if (!me.premium) await pollPremium();
+          } catch {
+            await pollPremium();
+          }
+          setStarsNote("");
+          setBusy(false);
+        })();
+      });
+    } catch (reason) {
+      notify(reason instanceof Error ? reason.message : "Не удалось открыть счёт в Stars");
+      setBusy(false);
+    }
+  }
+
+  const checking = Boolean(starsNote);
+  const yearMonths = starsPrices?.month && starsPrices?.year
+    ? Math.round(starsPrices.year / starsPrices.month)
+    : 0;
+
   return (
     <Atmosphere language={user?.language || "world"} padNav={false}>
-      <div className="min-h-dvh px-4 pb-8 pt-[max(18px,env(safe-area-inset-top))]">
-        <button className="text-sm text-cream/75" onClick={() => navigate(-1)}>← назад</button>
-        <div className="mt-6 text-[11px] uppercase tracking-[0.2em] text-gold2">Yappo Premium</div>
-        <h1 className="max-w-sm font-display text-5xl leading-none">Без дневного лимита.</h1>
-        <p className="mt-3 max-w-sm text-sm leading-relaxed text-cream/75">
-          Свободный путь — {config?.limits.lessons ?? 3} испытания в день и {config?.limits.chat ?? 5} сообщений собеседнику. Premium снимает оба предела и открывает плащ, корону и фонарь в гардеробе. Это разовая оплата периода, без автопродления. Карта или СБП через RollyPay. Доступ открывается сразу после подтверждённого платежа.
-        </p>
-        {payState !== "idle" && (
-          <div
-            className={`mt-4 glass p-3 text-sm ${payState === "paid" ? "text-gold2" : payState === "failed" ? "text-rose-200" : "text-cream"}`}
-            role="status"
+      <div className="premium-screen">
+        <TopStats
+          title="Yappo Premium"
+          subtitle={`${user?.city || "Путь"} · без лимита`}
+          xp={user?.xp || 0}
+          streak={user?.streak || 0}
+          onBack={() => navigate(-1)}
+        />
+        <div className="premium-stage">
+          {!still && (
+            <div className="premium-sparkles" aria-hidden>
+              <span style={{ left: "18%", top: "8%", fontSize: 14 }}>✦</span>
+              <span style={{ left: "78%", top: "14%", fontSize: 11 }}>✧</span>
+              <span style={{ left: "70%", top: "4%", fontSize: 13 }}>✦</span>
+            </div>
+          )}
+          <motion.div
+            className="premium-parrot"
+            initial={still ? false : { x: -160, y: 30 }}
+            animate={{ x: 0, y: 0 }}
+            transition={still ? { duration: 0 } : { type: "spring", stiffness: 70, damping: 14 }}
           >
-            <div className="font-display text-2xl">{COPY[payState]}</div>
-            {payNote && <p className="mt-1 text-cream/75">{payNote}</p>}
+            <Companion mascot={mascot} pose="celebrate" className="h-full w-full" />
+          </motion.div>
+          <p className="complete-bubble">{PARROT_LINE}</p>
+          <div className="glass premium-card">
+            {payState !== "idle" && (
+              <div
+                className={`mb-3 text-sm ${payState === "paid" ? "text-gold2" : payState === "failed" ? "text-rose-200" : "text-cream"}`}
+                role="status"
+              >
+                <div className="font-display text-2xl">{COPY[payState]}</div>
+                {payNote && <p className="mt-1 text-cream/75">{payNote}</p>}
+              </div>
+            )}
+            {starsNote && (
+              <div className="mb-3 text-sm text-cream" role="status">
+                {starsNote}
+              </div>
+            )}
+            {user?.premium && (
+              <div className="mb-3 text-sm text-gold2">
+                {premiumStatusLine(user)}
+              </div>
+            )}
+            <div className="pay-tiles">
+              <Plan
+                active={plan === "month"}
+                title="Месяц"
+                price={<StarsAmount state={starsPricesState} value={starsPrices?.month} />}
+                note={"автопродление, отмена в любой момент"}
+                sub="подписка · Stars"
+                onClick={() => setPlan("month")}
+              />
+              <Plan
+                active={plan === "year"}
+                title="Год"
+                price={<StarsAmount state={starsPricesState} value={starsPrices?.year} />}
+                note={"разовая оплата, без автопродления"}
+                sub={yearMonths > 0 ? `Как ${yearMonths} месяцев вместо 12` : undefined}
+                badge={saving > 0 ? `Выгоднее на ${saving}%` : undefined}
+                onClick={() => setPlan("year")}
+              />
+            </div>
+            <ul className="premium-benefits">
+              <li>Все испытания текущих глав, без счётчика на день.</li>
+              <li>Живой разговор в кафе, аэропорту и на собеседовании.</li>
+              <li>Спутник, серия и сюжет остаются с тобой.</li>
+              <li>Наряды Premium в гардеробе: плащ, корона, фонарь.</li>
+            </ul>
+            <div className="mt-3">
+              <GoldButton onClick={() => void payStars()} disabled={busy}>
+                {checking ? "Проверяем оплату…" : "★  Оплатить звёздами"}
+              </GoldButton>
+            </div>
+            <div className="mt-3 text-center">
+              <button
+                type="button"
+                className="text-[13px] text-cream/85 underline underline-offset-2"
+                onClick={() => void pay()}
+                disabled={busy}
+              >
+                Оплатить картой или СБП · {month} ₽
+              </button>
+              {year !== "—" && (
+                <p className="mt-1 text-[11px] text-cream/75">{month} ₽/мес · {year} ₽/год</p>
+              )}
+              <p className="mt-2 text-[11px] leading-relaxed text-cream/75">{CARD_SBP_HINT}</p>
+            </div>
+            <ConsentLine />
+            <p className="mt-2 text-center text-[11px] text-cream/80">
+              <button type="button" className="underline" onClick={() => openBotCommand(config?.bot_username, "terms")}>Условия</button>
+              {" · "}
+              <button type="button" className="underline" onClick={() => openBotCommand(config?.bot_username, "paysupport")}>Поддержка оплаты</button>
+            </p>
           </div>
-        )}
-        {user?.premium && (
-          <div className="mt-4 glass p-3 text-sm text-gold2">
-            {premiumStatusLine(user)}
-          </div>
-        )}
-        <div className="mt-5 grid gap-3">
-          <Plan
-            active={plan === "month"}
-            title="Месяц"
-            price={`${month} ₽`}
-            note="30 дней"
-            onClick={() => setPlan("month")}
-          />
-          <Plan
-            active={plan === "year"}
-            title="Год"
-            price={`${year} ₽`}
-            note="365 дней · спокойнее, чем двенадцать месяцев"
-            onClick={() => setPlan("year")}
-          />
         </div>
-        <ul className="mt-5 space-y-2 text-sm text-cream/80">
-          <li>Все испытания текущих глав, без счётчика на день.</li>
-          <li>Живой разговор в кафе, аэропорту и на собеседовании.</li>
-          <li>Спутник, серия и сюжет остаются с тобой.</li>
-          <li>Наряды Premium в гардеробе: плащ, корона, фонарь.</li>
-          <li>Карту обрабатывает RollyPay. Yappo её не хранит.</li>
-        </ul>
-        <div className="mt-6">
-          <GoldButton onClick={pay} disabled={busy}>{busy ? "Создаём счёт…" : "Оплатить"}</GoldButton>
-        </div>
-        <ConsentLine />
-        <p className="mt-3 text-center text-[11px] text-cream/55">
-          <button type="button" className="underline" onClick={() => openLegal("/pricing")}>Тарифы</button>
-          {" · "}
-          <button type="button" className="underline" onClick={() => openLegal("/support")}>Поддержка</button>
-        </p>
       </div>
     </Atmosphere>
   );
+}
+
+function openBotCommand(username: string | undefined, command: string) {
+  const url = `${botLink(username)}?start=${command}`;
+  const webApp = window.Telegram?.WebApp;
+  if (webApp?.openTelegramLink) {
+    webApp.openTelegramLink(url);
+    return;
+  }
+  if (webApp?.openLink) {
+    webApp.openLink(url);
+    return;
+  }
+  window.open(url, "_blank", "noopener");
 }
 
 function rub(value?: string) {
@@ -164,26 +315,40 @@ function rub(value?: string) {
   return Number.isFinite(number) ? String(Math.round(number)) : value;
 }
 
+function StarsAmount({ state, value }: { state: "loading" | "ready" | "error"; value?: number }) {
+  if (state === "loading") return <span className="stars-skeleton" aria-hidden />;
+  if (state !== "ready" || value == null || !Number.isFinite(value)) return null;
+  return (
+    <span className="whitespace-nowrap">
+      {value} <span className="text-[#f5c451]">★</span>
+    </span>
+  );
+}
+
 function Plan({
   active,
   title,
   price,
   note,
+  sub,
+  badge,
   onClick,
 }: {
   active: boolean;
   title: string;
-  price: string;
+  price: ReactNode;
   note: string;
+  sub?: string;
+  badge?: string;
   onClick: () => void;
 }) {
   return (
-    <button onClick={onClick} className={`glass p-4 text-left ${active ? "border-gold" : "opacity-80"}`}>
-      <div className="flex items-end justify-between">
-        <div className="font-display text-3xl">{title}</div>
-        <div className="font-display text-3xl text-gold2">{price}</div>
-      </div>
-      <div className="mt-1 text-xs text-cream/65">{note}</div>
+    <button type="button" onClick={onClick} aria-pressed={active} className={`pay-tile ${active ? "pay-tile-on" : ""}`}>
+      {badge && <span className="pay-tile-badge">{badge}</span>}
+      <div className="pay-tile-name">{title}</div>
+      <div className="pay-tile-price">{price}</div>
+      <div className="pay-tile-note">{note}</div>
+      {sub && <div className="pay-tile-sub">{sub}</div>}
     </button>
   );
 }
