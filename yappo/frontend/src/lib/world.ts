@@ -54,12 +54,37 @@ export function lessonHref(stop: Pick<WorldStop, "id" | "kind">): string {
   return stop.kind === "story" ? `/story/${stop.id}` : `/trial/${stop.id}`;
 }
 
-function daysWord(count: number): string {
+export function daysWord(count: number): string {
   const mod10 = count % 10;
   const mod100 = count % 100;
   if (mod10 === 1 && mod100 !== 11) return "день";
   if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "дня";
   return "дней";
+}
+
+
+const NEXT_DAY: Record<number, string> = {
+  1: "один",
+  2: "два",
+  3: "три",
+  4: "четыре",
+  5: "пять",
+  6: "шесть",
+  7: "семь",
+  8: "восемь",
+  9: "девять",
+  10: "десять",
+};
+
+/** Parrot line on the lesson-complete screen. */
+export function completeBubble(streak: number): string {
+  const next = Math.max(1, streak + 1);
+  const label = NEXT_DAY[next] || String(next);
+  if (streak <= 0) return `Продолжим завтра. Завтра — ${label}.`;
+  if (streak === 1) return `Первый день! Завтра — ${label}.`;
+  if (streak === 2) return `Второй день подряд! Завтра — ${label}.`;
+  if (streak === 3) return `Три дня подряд! Завтра — ${label}.`;
+  return `${streak} ${daysWord(streak)} подряд! Завтра — ${label}.`;
 }
 
 /** What the parrot says. Streak 3 uses the line from the approved screen. */

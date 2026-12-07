@@ -137,9 +137,13 @@ export function readStartParam(): string {
   return hash.get("tgWebAppStartParam") || query.get("startapp") || query.get("tgWebAppStartParam") || "";
 }
 
-export function haptic(kind: "light" | "medium" | "success" | "error") {
+export function haptic(kind: "light" | "medium" | "success" | "error" | "select") {
   const hapticFeedback = window.Telegram?.WebApp?.HapticFeedback;
   if (!hapticFeedback) return;
+  if (kind === "select") {
+    hapticFeedback.selectionChanged?.();
+    return;
+  }
   if (kind === "light" || kind === "medium") hapticFeedback.impactOccurred(kind);
   else hapticFeedback.notificationOccurred(kind);
 }
