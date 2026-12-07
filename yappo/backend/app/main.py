@@ -42,13 +42,14 @@ from app.security import (
     verify_rollypay_signature,
     verify_telegram_init_data,
 )
-from app.wardrobe import buy_boost, buy_item, equip_item, shop_payload
+from app.wardrobe import buy_boost, buy_item, claim_set, equip_item, shop_payload, unequip_slot
 from app.certificate import certificate_payload
 from app.chest import chest_status, open_chest
 from app.duels import create_duel, join_duel, questions as duel_questions, shadow_duel, submit_duel
 from app.league import league_payload
 from app.words import due_words, grade_word, save_word
-from app.games import finish_dialogue, finish_memory, games_home, scene_script
+from app.games import finish_dialogue, finish_memory, scene_script
+from app.review_games import finish_round, leaderboard as review_leaderboard, list_games, start_round
 from app.services import (
     ServiceError,
     complete_lesson,
@@ -121,6 +122,16 @@ class PlacementIn(BaseModel):
 
 class ShopIn(BaseModel):
     item_id: str = ""
+
+
+class SlotIn(BaseModel):
+    slot: str = ""
+
+
+class GameFinishIn(BaseModel):
+    round_id: str
+    answers: dict = Field(default_factory=dict)
+    elapsed_ms: int = 0
 
 
 class WordIn(BaseModel):
@@ -688,6 +699,26 @@ def create_app() -> FastAPI:
         payload["user"] = serialize_user(session, user)
         return payload
 
+    @app.post("/api/shop/unequip")
+    def shop_unequip(body: SlotIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        try:
+            payload = unequip_slot(session, user, body.slot)
+            session.commit()
+        except ServiceError as error:
+            _raise(error)
+        payload["user"] = serialize_user(session, user)
+        return payload
+
+    @app.post("/api/shop/sets/{set_id}/claim")
+    def shop_claim_set(set_id: str, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        try:
+            payload = claim_set(session, user, set_id)
+            session.commit()
+        except ServiceError as error:
+            _raise(error)
+        payload["user"] = serialize_user(session, user)
+        return payload
+
     @app.get("/api/me")
     def me(user: User = Depends(current_user), session: Session = Depends(get_session)):
         from app.services import grant_weekly_freeze
@@ -828,8 +859,26 @@ def create_app() -> FastAPI:
         picks: list[str] = Field(default_factory=list)
 
     @app.get("/api/games")
-    def games(wide: int = 0, user: User = Depends(current_user), session: Session = Depends(get_session)):
-        return games_home(session, user, wide=bool(wide))
+    def games(user: User = Depends(current_user), session: Session = Depends(get_session)):
+        return list_games(session, user)
+
+    @app.get("/api/games/leaderboard")
+    def games_leaderboard(user: User = Depends(current_user), session: Session = Depends(get_session)):
+        return review_leaderboard(session, user)
+
+    @app.post("/api/games/{game_id}/start")
+    def games_start(game_id: str, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        try:
+            return start_round(session, user, game_id)
+        except ServiceError as error:
+            _raise(error)
+
+    @app.post("/api/games/{game_id}/finish")
+    def games_finish(game_id: str, body: GameFinishIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        try:
+            return finish_round(session, user, game_id, body.round_id, body.answers, body.elapsed_ms)
+        except ServiceError as error:
+            _raise(error)
 
     @app.post("/api/games/memory")
     def games_memory(body: MemoryIn, user: User = Depends(current_user), session: Session = Depends(get_session)):

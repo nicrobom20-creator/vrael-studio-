@@ -35,8 +35,11 @@ def test_wardrobe_spends_coins_and_locks_premium(client, monkeypatch):
     assert bought.json()["coins"] == 30
     worn = client.post("/api/shop/equip", headers=headers, json={"item_id": "scarf"})
     assert worn.status_code == 200
-    assert worn.json()["equipped"] == "scarf"
+    assert worn.json()["equipped"]["neck"] == "scarf"
     assert worn.json()["user"]["outfit"] == "scarf"
+    scarf = next(item for item in worn.json()["items"] if item["id"] == "scarf")
+    assert scarf["slot"] == "neck"
+    assert scarf["equipped"] is True
 
     poor = client.post("/api/shop/buy", headers=headers, json={"item_id": "cape"})
     assert poor.status_code == 403

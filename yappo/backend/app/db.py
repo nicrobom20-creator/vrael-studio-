@@ -57,7 +57,9 @@ def init_db() -> None:
     _migrate_users(engine)
     _migrate_usage(engine)
     _migrate_payments(engine)
+    _migrate_game_results(engine)
     _backfill_public_ids()
+    _backfill_wardrobe()
 
 
 def _migrate_users(engine) -> None:
@@ -91,6 +93,8 @@ def _migrate_users(engine) -> None:
         "last_league": "VARCHAR(16) DEFAULT ''",
         "reminders_on": "BOOLEAN NOT NULL DEFAULT TRUE" if dialect == "postgresql" else "INTEGER NOT NULL DEFAULT 1",
         "streak_freeze_week": "VARCHAR(12) DEFAULT ''",
+        "equipped_slots": "TEXT DEFAULT ''",
+        "claimed_sets": "TEXT DEFAULT ''",
     }
     with engine.begin() as conn:
         for name, ddl in columns.items():
@@ -134,6 +138,35 @@ def _migrate_payments(engine) -> None:
             if name not in have:
                 conn.execute(text(f"ALTER TABLE payments ADD COLUMN {name} {ddl}"))
         conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_charge_id ON payments (charge_id)"))
+
+
+def _migrate_game_results(engine) -> None:
+    inspector = inspect(engine)
+    if "game_results" not in inspector.get_table_names():
+        return
+    have = {column["name"] for column in inspector.get_columns("game_results")}
+    columns = {
+        "plays_on": "DATE",
+        "day_plays": "INTEGER NOT NULL DEFAULT 0",
+        "day_coins": "INTEGER NOT NULL DEFAULT 0",
+    }
+    with engine.begin() as conn:
+        for name, ddl in columns.items():
+            if name not in have:
+                conn.execute(text(f"ALTER TABLE game_results ADD COLUMN {name} {ddl}"))
+
+
+def _backfill_wardrobe() -> None:
+    from app.wardrobe import backfill_equipped
+
+    if SessionLocal is None:
+        return
+    session = SessionLocal()
+    try:
+        backfill_equipped(session)
+        session.commit()
+    finally:
+        session.close()
 
 
 def _backfill_public_ids() -> None:

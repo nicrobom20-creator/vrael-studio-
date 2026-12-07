@@ -54,6 +54,8 @@ class User(Base):
     trial_used: Mapped[bool] = mapped_column(Boolean, default=False)
     coins: Mapped[int] = mapped_column(Integer, default=0)
     equipped: Mapped[str] = mapped_column(String(32), default="")
+    equipped_slots: Mapped[str] = mapped_column(Text, default="")
+    claimed_sets: Mapped[str] = mapped_column(Text, default="")
     last_chest_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     kids_mode: Mapped[bool] = mapped_column(Boolean, default=False)
     boost_freeze: Mapped[int] = mapped_column(Integer, default=0)
@@ -194,7 +196,24 @@ class GameResult(Base):
     xp_total: Mapped[int] = mapped_column(Integer, default=0)
     played: Mapped[int] = mapped_column(Integer, default=0)
     last_xp_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    plays_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    day_plays: Mapped[int] = mapped_column(Integer, default=0)
+    day_coins: Mapped[int] = mapped_column(Integer, default=0)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class GameRound(Base):
+    """One server-scored mini-game. The answer key never goes to the client."""
+
+    __tablename__ = "game_rounds"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    game: Mapped[str] = mapped_column(String(32), index=True)
+    answer_key: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    score: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class PremiumReminder(Base):
