@@ -32,25 +32,65 @@ export function MuteButton() {
   );
 }
 
-export function GoalRing({ value, goal }: { value: number; goal: number }) {
+export function GoalRing({
+  value,
+  goal,
+  size = 36,
+  tone = "gold",
+  complete = false,
+}: {
+  value: number;
+  goal: number;
+  size?: number;
+  tone?: "gold" | "green";
+  complete?: boolean;
+}) {
   const ratio = goal > 0 ? Math.min(1, value / goal) : 0;
   const radius = 14;
   const length = 2 * Math.PI * radius;
+  const color = complete || tone === "gold" ? "#e7c98a" : "#3ddc84";
+  const label = complete
+    ? `Цель дня выполнена, ${value} из ${goal} минут`
+    : `Цель дня ${value} из ${goal} минут`;
   return (
-    <svg width="36" height="36" viewBox="0 0 36 36" aria-label={`Цель дня ${value} из ${goal} минут`}>
+    <svg width={size} height={size} viewBox="0 0 36 36" aria-label={label}>
       <circle cx="18" cy="18" r={radius} stroke="rgba(255,255,255,0.16)" strokeWidth="3" fill="none" />
       <circle
         cx="18"
         cy="18"
         r={radius}
-        stroke="#e7c98a"
+        stroke={color}
         strokeWidth="3"
         fill="none"
         strokeDasharray={`${length * ratio} ${length}`}
         strokeLinecap="round"
         transform="rotate(-90 18 18)"
       />
+      {complete && (
+        <path
+          d="M12.2 18.1l3.2 3.2 8-8.2"
+          stroke={color}
+          strokeWidth="2.2"
+          fill="none"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
     </svg>
+  );
+}
+
+export function DailyGoalChip({ minutes, goal }: { minutes: number; goal: number }) {
+  if (goal <= 0) return null;
+  const done = minutes >= goal;
+  return (
+    <div className="world-goal">
+      <GoalRing value={minutes} goal={goal} size={28} tone={done ? "gold" : "green"} complete={done} />
+      <span className="world-goal-copy">
+        <span className="world-goal-label">Цель дня</span>
+        <span className={done ? "world-goal-done" : undefined}>{done ? "Выполнена" : `${minutes} / ${goal} мин`}</span>
+      </span>
+    </div>
   );
 }
 

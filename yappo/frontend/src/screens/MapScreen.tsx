@@ -4,6 +4,7 @@ import { api, haptic } from "../api";
 import { prefersReducedMotion, takeUnlock } from "../lib/motion";
 import { sfx, startAmbient } from "../lib/sound";
 import { finishedCount, lessonHref, mascotBubble, pickSectionId, viewSection, type WorldStop } from "../lib/world";
+import { DailyGoalChip } from "../components/Shell";
 import { useApp } from "../state";
 import type { PathData } from "../types";
 
@@ -77,6 +78,7 @@ export function MapScreen() {
             ) : (
               <div className={`world-banner-art world-banner-${section.cityKey}`} />
             )}
+            <DailyGoalChip minutes={user.usage?.studied_minutes || 0} goal={user.daily_goal || 0} />
             <div className="world-banner-copy">
               <h1>{section.cityName}</h1>
               <div className="world-banner-row">

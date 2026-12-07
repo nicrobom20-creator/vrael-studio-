@@ -4,14 +4,15 @@ import { useNavigate, useParams } from "react-router-dom";
 import { ApiError, api, followCheckout, haptic } from "../api";
 import { CityScene } from "../components/CityScene";
 import { Companion } from "../components/Companion";
-import { TopStats } from "../components/Shell";
+import { GoalRing, TopStats } from "../components/Shell";
 import { SentenceGame } from "../components/SentenceGame";
 import { SpeakGate } from "../components/SpeakGate";
 import { GoldButton, StarBurst } from "../components/World";
 import { ConsentLine, openLegal } from "./LegalScreen";
 import { markUnlock, prefersReducedMotion } from "../lib/motion";
-import { gentleLine, praiseLine, resultLine } from "../lib/praise";
+import { gentleLine, praiseLine } from "../lib/praise";
 import { chime, phraseHit, preloadSpeech, speakAloud } from "../lib/speech";
+import { completeBubble, daysWord } from "../lib/world";
 import { useApp } from "../state";
 import type { Lesson, MascotId, Step, User } from "../types";
 
@@ -163,6 +164,16 @@ export function TrialScreen() {
     haptic("success");
   }
 
+  function pickOption(index: number) {
+    haptic("select");
+    setPicked(index);
+  }
+
+  function goNext() {
+    haptic("light");
+    advance();
+  }
+
   function checkChoice() {
     if (!step || picked == null) return;
     setChecked(true);
@@ -264,27 +275,48 @@ export function TrialScreen() {
           {!prefersReducedMotion() && <Confetti />}
           <motion.div
             className="mb-3 h-48 w-48"
-            initial={{ x: -160, y: 30 }}
+            initial={prefersReducedMotion() ? false : { x: -160, y: 30 }}
             animate={{ x: 0, y: 0 }}
             transition={{ type: "spring", stiffness: 70, damping: 14 }}
           >
             <Companion mascot={mascot} pose="celebrate" />
           </motion.div>
+          <p className="complete-bubble">{completeBubble(learner.streak)}</p>
           <div className="glass w-full p-5 text-center">
             <div className="text-[11px] uppercase tracking-[0.18em] text-gold2">Урок пройден</div>
-            <div className="font-display text-5xl">+{done.xp} XP</div>
-            <p className="mt-2 text-sm text-cream/75">{resultLine(learner.name)}</p>
-            <div className="mt-4">
-              <GoldButton
-                onClick={() => {
-                  haptic("light");
-                  if (!done.next) navigate("/");
-                  else navigate(done.next.kind === "story" ? `/story/${done.next.id}` : `/trial/${done.next.id}`);
-                }}
-              >
-                {done.next ? "Дальше по тропе" : "На карту"}
-              </GoldButton>
+            <div className="font-display text-5xl">+{done.xp} <span className="text-[#f5c451]">★</span></div>
+            <div className="complete-tiles">
+              <div className="complete-tile">
+                <strong>🔥 {learner.streak}</strong>
+                <span>{daysWord(learner.streak)} подряд</span>
+              </div>
+              <div className="complete-tile complete-tile-goal">
+                <GoalRing
+                  value={learner.usage?.studied_minutes || 0}
+                  goal={learner.daily_goal || 0}
+                  size={28}
+                  tone={(learner.usage?.studied_minutes || 0) >= (learner.daily_goal || 0) ? "gold" : "green"}
+                  complete={(learner.daily_goal || 0) > 0 && (learner.usage?.studied_minutes || 0) >= learner.daily_goal}
+                />
+                <div>
+                  <strong>Цель дня</strong>
+                  <span>
+                    {(learner.daily_goal || 0) > 0 && (learner.usage?.studied_minutes || 0) >= learner.daily_goal
+                      ? `${learner.usage.studied_minutes} из ${learner.daily_goal} мин`
+                      : `${learner.usage?.studied_minutes || 0} из ${learner.daily_goal || 0} мин`}
+                  </span>
+                </div>
+              </div>
             </div>
+            <GoldButton
+              onClick={() => {
+                haptic("light");
+                if (!done.next) navigate("/");
+                else navigate(done.next.kind === "story" ? `/story/${done.next.id}` : `/trial/${done.next.id}`);
+              }}
+            >
+              {done.next ? "Дальше по тропе" : "На карту"}
+            </GoldButton>
           </div>
         </motion.div>
       )}
@@ -324,7 +356,7 @@ export function TrialScreen() {
                   step={step}
                   picked={picked}
                   checked={checked}
-                  onPick={setPicked}
+                  onPick={pickOption}
                   matched={matched}
                   leftPick={leftPick}
                   onLeft={setLeftPick}
@@ -403,7 +435,7 @@ export function TrialScreen() {
                 step={step}
                 picked={picked}
                 checked={checked}
-                onPick={setPicked}
+                onPick={pickOption}
                 matched={matched}
                 leftPick={leftPick}
                 onLeft={setLeftPick}
@@ -452,17 +484,17 @@ export function TrialScreen() {
             {(step.type === "choice" || step.type === "gap" || step.type === "speed") && !checked && (
               <GoldButton disabled={picked == null} onClick={checkChoice}>Проверить</GoldButton>
             )}
-            {(step.type === "choice" || step.type === "gap" || step.type === "speed") && checked && <GoldButton onClick={advance}>Дальше</GoldButton>}
+            {(step.type === "choice" || step.type === "gap" || step.type === "speed") && checked && <GoldButton onClick={goNext}>Дальше</GoldButton>}
             {step.type === "vocab" && <GoldButton onClick={advance}>Запомнил</GoldButton>}
             {step.type === "listen" && !checked && (
               <GoldButton disabled={picked == null} onClick={checkChoice}>Проверить</GoldButton>
             )}
-            {step.type === "listen" && checked && <GoldButton onClick={advance}>Дальше</GoldButton>}
+            {step.type === "listen" && checked && <GoldButton onClick={goNext}>Дальше</GoldButton>}
             {step.type === "dictate" && !checked && (
               <GoldButton disabled={!typed.trim()} onClick={checkTyped}>Проверить</GoldButton>
             )}
-            {step.type === "dictate" && checked && <GoldButton onClick={advance}>Дальше</GoldButton>}
-            {step.type === "talk" && checked && <GoldButton onClick={advance}>Дальше</GoldButton>}
+            {step.type === "dictate" && checked && <GoldButton onClick={goNext}>Дальше</GoldButton>}
+            {step.type === "talk" && checked && <GoldButton onClick={goNext}>Дальше</GoldButton>}
             {!checked && (
               <button type="button" className="mt-2 w-full text-center text-xs text-gold2" onClick={() => void askHint()}>
                 Подсказка · осталось {hintsRemain}
