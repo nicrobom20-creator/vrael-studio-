@@ -1,17 +1,27 @@
 """Telegram bot: /start, admin stats, and mascot reminders."""
 
+import asyncio
 import logging
 
-from aiogram import Bot, Dispatcher, Router
-from aiogram.exceptions import TelegramForbiddenError
+from aiogram import Bot, Dispatcher, F, Router
+from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
 from aiogram.filters import Command, CommandObject, CommandStart
-from aiogram.types import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
+from aiogram.types import (
+    BotCommand,
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+    PreCheckoutQuery,
+    WebAppInfo,
+)
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import SessionLocal
-from app.reminders import is_reminder_due, local_today, reminder_text, streak_is_at_risk, streak_ping_text
-from app.services import DEMO_ID_BASE, admin_stats, get_or_create_user, render_stats
+from app.reminders import is_reminder_due, local_today, parrot_daily_text
+from app.services import DEMO_ID_BASE, ServiceError, admin_stats, get_or_create_user, render_stats
+from app.stars import apply_stars_success, create_stars_invoice, raw_update, stars_prices, validate_stars_pre_checkout
 
 logger = logging.getLogger("yappo.bot")
 router = Router()
@@ -48,12 +58,16 @@ def menu_button(url: str):
 SUPPORT_URL = "https://t.me/vraelstudio"
 PUBLIC_COMMANDS = [
     BotCommand(command="start", description="Открыть Yappo"),
+    BotCommand(command="premium", description="Оплатить Premium"),
     BotCommand(command="pricing", description="Тарифы"),
+    BotCommand(command="reminders", description="Напоминания"),
     BotCommand(command="privacy", description="Политика конфиденциальности"),
     BotCommand(command="terms", description="Пользовательское соглашение"),
+    BotCommand(command="paysupport", description="Вопросы по оплате"),
     BotCommand(command="support", description="Поддержка"),
     BotCommand(command="help", description="Как пользоваться"),
 ]
+SBP_NOTE = "💡 Удобнее всего оплатить по СБП: быстро и без комиссии Telegram"
 BOT_DESCRIPTION = "Язык в Telegram: сцены, испытания и разговор. Поддержка: @vraelstudio"
 
 
@@ -184,9 +198,12 @@ async def cmd_help(message: Message) -> None:
     await message.answer(
         "Yappo учит язык маленькими шагами.\n"
         "/start — открыть приложение\n"
+        "/premium — оплатить Premium\n"
         "/pricing — тарифы\n"
+        "/reminders on или off — напоминания\n"
         "/privacy — политика конфиденциальности\n"
         "/terms — пользовательское соглашение\n"
+        "/paysupport — вопросы по оплате\n"
         "/support — поддержка @vraelstudio\n"
         "Напоминание придёт в выбранное время, если за день не было занятия.\n"
         "Ссылку для друга найдёшь в приложении, в разделе «Друзья».",
@@ -200,6 +217,7 @@ def pricing_text() -> str:
     year = int(float(settings.premium_year_rub))
     full = float(settings.premium_month_rub) * 12
     saving = round((1 - float(settings.premium_year_rub) / full) * 100) if full else 0
+    stars = stars_prices(settings)
     base = _public_base()
     link = f"{base}/pricing" if base.startswith("http") else "/pricing"
     return (
@@ -207,20 +225,66 @@ def pricing_text() -> str:
         f"Бесплатно — 0 ₽: {settings.free_lessons_per_day} урока в день, "
         f"{settings.free_chat_messages_per_day} сообщений AI-собеседнику в день, "
         "все 5 языков, карта и персонажи.\n\n"
-        f"Yappo Premium на месяц — {month} ₽ за {settings.premium_month_days} дней: "
-        "безлимитные уроки и AI-собеседник, все квесты и сюжет, без ограничений.\n\n"
-        f"Yappo Premium на год — {year} ₽ за {settings.premium_year_days} дней "
+        f"Месяц — {stars['month']} Stars или {month} ₽ за {settings.premium_month_days} дней.\n"
+        f"Год — {stars['year']} Stars или {year} ₽ за {settings.premium_year_days} дней "
         f"(выгоднее ~{saving}%).\n\n"
-        "Разовая оплата за период, без автопродления. "
-        "Оплата картой или СБП через RollyPay. Доступ открывается сразу после оплаты.\n"
+        "Stars, месяц — подписка, сама продлевается каждые 30 дней.\n"
+        "Stars, год — разовый платёж.\n"
+        "Карта или СБП через RollyPay — разовый платёж за выбранный срок, без автопродления.\n\n"
+        f"{SBP_NOTE}\n"
         f"Подробно: {link}\n"
-        "Возврат и вопросы: @vraelstudio"
+        "Возврат и вопросы: /paysupport"
     )
 
 
+def offer_keyboard() -> InlineKeyboardMarkup:
+    """Stars invoices and the card/SBP checkout. The note sits in the message above these buttons."""
+    settings = get_settings()
+    stars = stars_prices(settings)
+    rows = [
+        [InlineKeyboardButton(text=f"Месяц · {stars['month']} Stars", callback_data="stars:month")],
+        [InlineKeyboardButton(text=f"Год · {stars['year']} Stars", callback_data="stars:year")],
+    ]
+    url = settings.webapp_url.strip().rstrip("/")
+    if url.startswith("https://"):
+        rows.append([InlineKeyboardButton(text="Карта или СБП", web_app=WebAppInfo(url=f"{url}/premium"))])
+    elif url.startswith("http://"):
+        rows.append([InlineKeyboardButton(text="Карта или СБП", url=f"{url}/premium")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 @router.message(Command("pricing"))
+@router.message(Command("premium"))
 async def cmd_pricing(message: Message) -> None:
-    await message.answer(pricing_text(), reply_markup=info_keyboard())
+    await message.answer(pricing_text(), reply_markup=offer_keyboard())
+
+
+@router.callback_query(F.data.in_({"stars:month", "stars:year"}))
+async def stars_invoice_click(query: CallbackQuery) -> None:
+    if query.from_user is None or query.data is None:
+        await query.answer()
+        return
+    plan = query.data.split(":", 1)[1]
+    session = _session()
+    try:
+        user, _ = get_or_create_user(
+            session,
+            query.from_user.id,
+            query.from_user.username or "",
+            query.from_user.first_name or "",
+            "",
+        )
+        session.commit()
+        try:
+            link = await create_stars_invoice(session, user, plan)
+        except ServiceError as error:
+            await query.answer(str(error.detail)[:180], show_alert=True)
+            return
+        await query.answer()
+        if query.message is not None:
+            await query.message.answer(f"Счёт Stars готов:\n{link}\n\n{SBP_NOTE}")
+    finally:
+        session.close()
 
 
 @router.message(Command("privacy"))
@@ -228,9 +292,67 @@ async def cmd_privacy(message: Message) -> None:
     await message.answer("Политика конфиденциальности.", reply_markup=info_keyboard())
 
 
+TERMS_TEXT = (
+    "Пользовательское соглашение Yappo.\n\n"
+    "Yappo Premium — цифровой доступ в приложении: уроки и собеседник без дневного лимита.\n"
+    "Месяц в Telegram Stars — подписка на 30 дней. Она продлевается сама, пока ты не отменишь её "
+    "в настройках Telegram, в разделе Stars. Оплаченный срок не сгорает в момент отмены.\n"
+    "Год в Stars — один платёж, без автопродления.\n"
+    "Карта и СБП через RollyPay — тоже разовый платёж за месяц или год, без автопродления.\n"
+    "Возврат Stars делает поддержка через /paysupport. Доступ за этот платёж закрывается после возврата.\n"
+    "Вопросы: @vraelstudio"
+)
+
+
 @router.message(Command("terms"))
 async def cmd_terms(message: Message) -> None:
-    await message.answer("Пользовательское соглашение.", reply_markup=info_keyboard())
+    await message.answer(TERMS_TEXT, reply_markup=info_keyboard())
+
+
+PAYSUPPORT_TEXT = (
+    "Оплата и возвраты.\n\n"
+    "Если Stars списались, а Premium не открылся, напиши сюда: что покупал и когда. "
+    "Мы сверим telegram_payment_charge_id и вернём Stars через Telegram, если платёж подтвердится.\n"
+    "Подписку на месяц можно остановить в Telegram: Настройки → Stars → подписки. "
+    "До конца оплаченных 30 дней доступ остаётся.\n"
+    "Карта и СБП — отдельный разовый счёт, его тоже можно разобрать здесь.\n"
+    "Поддержка: @vraelstudio"
+)
+
+
+@router.message(Command("paysupport"))
+async def cmd_paysupport(message: Message) -> None:
+    await message.answer(PAYSUPPORT_TEXT, reply_markup=info_keyboard())
+
+
+@router.message(Command("reminders"))
+async def cmd_reminders(message: Message, command: CommandObject) -> None:
+    if message.from_user is None:
+        return
+    arg = (command.args or "").strip().lower()
+    session = _session()
+    try:
+        user, _ = get_or_create_user(
+            session,
+            message.from_user.id,
+            message.from_user.username or "",
+            message.from_user.first_name or "",
+            "",
+        )
+        if arg in {"off", "выкл", "0"}:
+            user.reminders_on = False
+            text = "Напоминания выключены. Вернуть: /reminders on"
+        elif arg in {"on", "вкл", "1"}:
+            user.reminders_on = True
+            when = (user.reminder_time or "").strip() or "19:00"
+            text = f"Напоминания включены. Яппо напишет в {when} по твоему времени."
+        else:
+            state = "включены" if user.reminders_on is not False else "выключены"
+            text = f"Напоминания {state}. Команды: /reminders on и /reminders off"
+        session.commit()
+        await message.answer(text)
+    finally:
+        session.close()
 
 
 @router.message(Command("support"))
@@ -252,7 +374,11 @@ async def cmd_stats(message: Message) -> None:
 
 
 async def dispatch_reminders(bot: Bot, session: Session, now=None) -> list[int]:
-    """Send one mascot reminder per user who is due. Returns telegram ids notified."""
+    """One parrot note per user per local day.
+
+    Runs on the process loop, including the first tick after a Render wake, so a
+    missed 19:00 still goes out later the same day. Empty study time means 19:00.
+    """
     from datetime import datetime, timezone
 
     from sqlalchemy import select
@@ -260,51 +386,102 @@ async def dispatch_reminders(bot: Bot, session: Session, now=None) -> list[int]:
     from app.models import User
 
     moment = now or datetime.now(timezone.utc)
-    users = session.scalars(select(User).where(User.onboarded.is_(True), User.reminder_time != "")).all()
+    users = session.scalars(select(User).where(User.onboarded.is_(True))).all()
     sent: list[int] = []
     for user in users:
-        if user.telegram_id >= DEMO_ID_BASE:
+        if not user.telegram_id or user.telegram_id <= 0 or user.telegram_id >= DEMO_ID_BASE:
             continue
+        if user.reminders_on is False:
+            continue
+        when = (user.reminder_time or "").strip() or "19:00"
         if not is_reminder_due(
-            reminder_time=user.reminder_time,
-            timezone=user.timezone,
+            reminder_time=when,
+            timezone=user.timezone or "Europe/Moscow",
             last_study_date=user.last_study_date,
             last_reminder_date=user.last_reminder_date,
             now=moment,
         ):
             continue
-        text = reminder_text(user.mascot or "parrot", user.daily_goal or 15)
+        today = local_today(user.timezone or "Europe/Moscow", moment)
+        text = parrot_daily_text(user.streak or 0, today)
         try:
             await bot.send_message(user.telegram_id, text, reply_markup=open_keyboard())
+        except TelegramRetryAfter as error:
+            await asyncio.sleep(float(getattr(error, "retry_after", 1)) + 0.2)
+            try:
+                await bot.send_message(user.telegram_id, text, reply_markup=open_keyboard())
+            except Exception:
+                logger.exception("reminder retry failed for %s", user.id)
+                continue
         except TelegramForbiddenError:
             logger.info("reminder blocked telegram_id=%s", user.telegram_id)
-            user.last_reminder_date = local_today(user.timezone, moment)
+            user.last_reminder_date = today
             continue
         except Exception:
             logger.exception("reminder failed for %s", user.id)
             continue
-        user.last_reminder_date = local_today(user.timezone, moment)
+        user.last_reminder_date = today
         sent.append(user.telegram_id)
-    at_risk = session.scalars(select(User).where(User.onboarded.is_(True), User.streak > 0)).all()
-    for user in at_risk:
-        if not user.telegram_id or user.telegram_id <= 0 or user.telegram_id >= DEMO_ID_BASE:
-            continue
-        if not streak_is_at_risk(
-            streak=user.streak or 0,
-            last_study_date=user.last_study_date,
-            last_ping=user.streak_ping_date,
-            timezone=user.timezone,
-            now=moment,
-        ):
-            continue
-        try:
-            await bot.send_message(user.telegram_id, streak_ping_text(user.streak or 0), reply_markup=open_keyboard())
-        except TelegramForbiddenError:
-            logger.info("streak ping blocked telegram_id=%s", user.telegram_id)
-        except Exception:
-            logger.exception("streak ping failed for %s", user.id)
-            continue
-        user.streak_ping_date = local_today(user.timezone, moment)
-        sent.append(user.telegram_id)
+        await asyncio.sleep(0.05)
     session.commit()
     return sent
+
+
+def _payment_extra(message: Message) -> dict:
+    raw = ((raw_update().get("message") or {}).get("successful_payment")) or {}
+    payment = message.successful_payment
+    expiration = raw.get("subscription_expiration_date")
+    if expiration is None:
+        expiration = getattr(payment, "subscription_expiration_date", None)
+    return {
+        "is_recurring": bool(raw.get("is_recurring") or getattr(payment, "is_recurring", False)),
+        "is_first_recurring": bool(raw.get("is_first_recurring") or getattr(payment, "is_first_recurring", False)),
+        "expiration": int(expiration) if expiration else None,
+    }
+
+
+@router.pre_checkout_query()
+async def on_pre_checkout(query: PreCheckoutQuery) -> None:
+    session = _session()
+    try:
+        ok, error = validate_stars_pre_checkout(
+            session,
+            telegram_id=query.from_user.id,
+            currency=query.currency,
+            total_amount=query.total_amount,
+            payload=query.invoice_payload,
+        )
+        await query.answer(ok=ok, error_message=None if ok else error[:200])
+    finally:
+        session.close()
+
+
+@router.message(F.successful_payment)
+async def on_stars_paid(message: Message) -> None:
+    """Premium is committed before this handler returns, ahead of the /api/me poll."""
+    if message.from_user is None or message.successful_payment is None:
+        return
+    payment = message.successful_payment
+    extra = _payment_extra(message)
+    session = _session()
+    try:
+        status = apply_stars_success(
+            session,
+            telegram_id=message.from_user.id,
+            charge_id=payment.telegram_payment_charge_id,
+            payload=payment.invoice_payload,
+            total_amount=payment.total_amount,
+            currency=payment.currency,
+            is_recurring=extra["is_recurring"],
+            is_first_recurring=extra["is_first_recurring"],
+            expiration=extra["expiration"],
+        )
+        if status == "ok":
+            from app.models import User
+            from sqlalchemy import select
+
+            owner = session.scalar(select(User).where(User.telegram_id == message.from_user.id))
+            if owner is not None:
+                await notify_premium_activated(owner)
+    finally:
+        session.close()

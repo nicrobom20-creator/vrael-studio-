@@ -254,6 +254,7 @@ def serialize_user(session: Session, user: User, now: datetime | None = None) ->
         "is_guest": is_demo_guest(user),
         "timezone": user.timezone or "Europe/Moscow",
         "reminder_time": user.reminder_time or "",
+        "reminders": bool(user.reminders_on) if user.reminders_on is not None else True,
         "daily_goal": user.daily_goal or 15,
         "onboarded": bool(user.onboarded and user.language and user.mascot),
         "referral_code": user.referral_code,
@@ -527,6 +528,7 @@ def public_payload() -> dict:
     return {
         "bot_username": settings.bot_username.lstrip("@"),
         "prices": {"month": settings.premium_month_rub, "year": settings.premium_year_rub},
+        "stars": {"month": int(settings.stars_price_month), "year": int(settings.stars_price_year)},
         "limits": {
             "lessons": settings.free_lessons_per_day,
             "chat": settings.free_chat_messages_per_day,
@@ -732,9 +734,20 @@ def _claim_daily(session: Session, user: User, today, now: datetime) -> list[dic
     return notes
 
 
+def _iso_week(day) -> str:
+    iso = day.isocalendar()
+    return f"{iso.year}-W{iso.week:02d}"
+
+
 def _mark_studied(user: User, now: datetime, today) -> None:
-    missed = user.last_study_date is not None and (today - user.last_study_date).days == 2
-    if missed and (user.boost_freeze or 0) > 0:
+    """One free freeze a week covers exactly one missed day. A bought freeze is the spare."""
+    gap = (today - user.last_study_date).days if user.last_study_date is not None else 0
+    missed_one = gap == 2
+    week = _iso_week(today)
+    if missed_one and (user.streak_freeze_week or "") != week:
+        user.streak_freeze_week = week
+        user.streak = (user.streak or 0) + 1
+    elif missed_one and (user.boost_freeze or 0) > 0:
         user.boost_freeze -= 1
         user.streak = (user.streak or 0) + 1
     else:

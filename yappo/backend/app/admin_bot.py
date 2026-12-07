@@ -92,6 +92,7 @@ def _help(access: Access) -> str:
         "/stats — сводка",
         "/find <id, почта, @username или YP-номер>",
         "/premium <id> <дни> — выдать или продлить Premium",
+        "/refund <charge_id> — вернуть Stars",
         "/subs — подписки",
         "/payments — платежи",
         "/admins — кто имеет доступ",
@@ -169,6 +170,27 @@ async def cmd_premium(message: Message, command: CommandObject, session) -> None
     await message.answer(f"Premium до {card['premium_until']}.\n" + _card_text(card))
 
 
+@router.message(Command("refund"))
+async def cmd_refund(message: Message, command: CommandObject, session) -> None:
+    charge = (command.args or "").strip()
+    if not charge:
+        await message.answer("Формат: /refund <telegram_payment_charge_id>")
+        return
+    from app.stars import refund_stars_charge
+
+    try:
+        result = await refund_stars_charge(session, charge)
+    except ServiceError as error:
+        await message.answer(str(error.detail))
+        return
+    if result == "ok":
+        await message.answer("Stars возвращены, срок Premium пересчитан.")
+    elif result == "duplicate":
+        await message.answer("Этот платёж уже возвращён.")
+    else:
+        await message.answer("Не удалось закрыть платёж.")
+
+
 @router.message(Command("subs"))
 async def cmd_subs(message: Message, session) -> None:
     rows = list_subscriptions(session)
@@ -192,7 +214,8 @@ async def cmd_payments(message: Message, session) -> None:
     lines = ["Платежи"]
     for row in rows[:25]:
         who = row["email"] or row["username"] or row["public_id"]
-        lines.append(f"{row['amount']} ₽ · {row['plan']} · {row['status']} · {who}")
+        price = f"{row['amount']} ⭐" if row.get("currency") == "XTR" else f"{row['amount']} ₽"
+        lines.append(f"{price} · {row['plan']} · {row['status']} · {who}")
     await message.answer("\n".join(lines))
 
 

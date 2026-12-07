@@ -158,6 +158,8 @@ def list_payments(session: Session, limit: int = 40) -> list[dict]:
             "username": user.username or "",
             "plan": payment.plan,
             "amount": payment.amount,
+            "currency": payment.currency,
+            "method": payment.method or "rollypay",
             "status": payment.status,
             "test": bool(payment.is_test),
             "created_at": payment.created_at.isoformat() if payment.created_at else "",

@@ -335,4 +335,10 @@ def pending_to_reconcile(session: Session, now: datetime, minutes: int = 30) -> 
     rows = session.scalars(
         select(Payment).where(Payment.status == "pending", Payment.created_at >= since)
     ).all()
-    return [row for row in rows if row.payment_id and not row.payment_id.startswith("demo_")]
+    return [
+        row
+        for row in rows
+        if row.payment_id
+        and not row.payment_id.startswith("demo_")
+        and (row.method or "rollypay") != "stars"
+    ]

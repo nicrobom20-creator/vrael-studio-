@@ -56,6 +56,7 @@ def init_db() -> None:
     Base.metadata.create_all(engine)
     _migrate_users(engine)
     _migrate_usage(engine)
+    _migrate_payments(engine)
     _backfill_public_ids()
 
 
@@ -88,6 +89,8 @@ def _migrate_users(engine) -> None:
         "streak_ping_date": "DATE",
         "freeze_week": "VARCHAR(12) DEFAULT ''",
         "last_league": "VARCHAR(16) DEFAULT ''",
+        "reminders_on": "BOOLEAN NOT NULL DEFAULT TRUE" if dialect == "postgresql" else "INTEGER NOT NULL DEFAULT 1",
+        "streak_freeze_week": "VARCHAR(12) DEFAULT ''",
     }
     with engine.begin() as conn:
         for name, ddl in columns.items():
@@ -110,6 +113,27 @@ def _migrate_usage(engine) -> None:
         for name, ddl in columns.items():
             if name not in have:
                 conn.execute(text(f"ALTER TABLE usage_days ADD COLUMN {name} {ddl}"))
+
+
+def _migrate_payments(engine) -> None:
+    inspector = inspect(engine)
+    if "payments" not in inspector.get_table_names():
+        return
+    have = {column["name"] for column in inspector.get_columns("payments")}
+    dialect = engine.dialect.name
+    flag = "BOOLEAN NOT NULL DEFAULT FALSE" if dialect == "postgresql" else "INTEGER NOT NULL DEFAULT 0"
+    when = "TIMESTAMP" if dialect == "postgresql" else "DATETIME"
+    columns = {
+        "method": "VARCHAR(16) DEFAULT 'rollypay'",
+        "charge_id": "VARCHAR(128)",
+        "recurring": flag,
+        "subscription_until": when,
+    }
+    with engine.begin() as conn:
+        for name, ddl in columns.items():
+            if name not in have:
+                conn.execute(text(f"ALTER TABLE payments ADD COLUMN {name} {ddl}"))
+        conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_charge_id ON payments (charge_id)"))
 
 
 def _backfill_public_ids() -> None:

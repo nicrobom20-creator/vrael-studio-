@@ -60,6 +60,8 @@ class User(Base):
     boost_double: Mapped[int] = mapped_column(Integer, default=0)
     look_name: Mapped[str] = mapped_column(String(32), default="")
     look_tint: Mapped[str] = mapped_column(String(16), default="")
+    reminders_on: Mapped[bool] = mapped_column(Boolean, default=True)
+    streak_freeze_week: Mapped[str] = mapped_column(String(12), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
@@ -168,6 +170,10 @@ class Payment(Base):
     is_test: Mapped[bool] = mapped_column(Boolean, default=False)
     days: Mapped[int] = mapped_column(Integer, default=30)
     premium_applied: Mapped[bool] = mapped_column(Boolean, default=False)
+    method: Mapped[str] = mapped_column(String(16), default="rollypay")
+    charge_id: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
+    recurring: Mapped[bool] = mapped_column(Boolean, default=False)
+    subscription_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 

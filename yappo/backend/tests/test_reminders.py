@@ -123,6 +123,28 @@ def test_scheduler_sends_once_and_skips_studied_users(session):
     first = asyncio.run(dispatch_reminders(bot, session, moment))
     assert first == [due.telegram_id]
     assert "Яппо" in bot.sent[0][1]
+    assert "ерия" in bot.sent[0][1]
     second = asyncio.run(dispatch_reminders(bot, session, moment))
     assert second == []
     assert len(bot.sent) == 1
+
+
+def test_empty_study_time_falls_back_to_nineteen_and_can_be_turned_off(session):
+    from datetime import date
+
+    from app.bot import dispatch_reminders
+    from app.reminders import parrot_daily_text
+
+    moment = datetime(2026, 6, 1, 16, 5, tzinfo=timezone.utc)  # 19:05 Moscow, after the fallback
+    early = datetime(2026, 6, 1, 15, 40, tzinfo=timezone.utc)  # 18:40 Moscow
+    user = _user(session, 503, reminder_time="", mascot="parrot")
+    bot = _Bot()
+    assert asyncio.run(dispatch_reminders(bot, session, early)) == []
+    sent = asyncio.run(dispatch_reminders(bot, session, moment))
+    assert sent == [user.telegram_id]
+    assert "Яппо" in bot.sent[0][1]
+    user.reminders_on = False
+    user.last_reminder_date = None
+    session.commit()
+    assert asyncio.run(dispatch_reminders(_Bot(), session, moment)) == []
+    assert parrot_daily_text(2, date(2026, 6, 1)) != parrot_daily_text(2, date(2026, 6, 2))

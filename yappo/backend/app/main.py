@@ -168,6 +168,14 @@ class CheckoutIn(BaseModel):
     plan: str
 
 
+class StarsIn(BaseModel):
+    plan: str
+
+
+class DailyIn(BaseModel):
+    answers: dict[str, str] = Field(default_factory=dict)
+
+
 class PremiumGrantIn(BaseModel):
     days: int
 
@@ -280,6 +288,7 @@ async def _configure_admin_bot() -> None:
 
 
 async def _reminder_loop(stop: asyncio.Event) -> None:
+    """Send due reminders. The loop starts immediately, so a cold start still catches today's note."""
     from app.bot import dispatch_reminders, get_bot
 
     settings = get_settings()
@@ -857,6 +866,40 @@ def create_app() -> FastAPI:
         except ServiceError as error:
             _raise(error)
 
+    @app.get("/api/payments/stars/prices")
+    def stars_price_list():
+        from app.stars import stars_prices
+
+        return stars_prices()
+
+    @app.post("/api/payments/stars/invoice")
+    async def stars_invoice(body: StarsIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.stars import create_stars_invoice
+
+        try:
+            link = await create_stars_invoice(session, user, body.plan)
+        except ServiceError as error:
+            _raise(error)
+        return {"invoice_link": link}
+
+    @app.get("/api/daily")
+    def daily_get(user: User = Depends(current_user)):
+        from app.daily import daily_payload
+
+        try:
+            return daily_payload(user)
+        except ServiceError as error:
+            _raise(error)
+
+    @app.post("/api/daily/complete")
+    def daily_complete(body: DailyIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.daily import finish_daily
+
+        try:
+            return finish_daily(session, user, body.answers)
+        except ServiceError as error:
+            _raise(error)
+
     @app.post("/webhooks/rollypay")
     async def rollypay_webhook(request: Request, session: Session = Depends(get_session)):
         raw = await request.body()
@@ -905,9 +948,29 @@ def create_app() -> FastAPI:
         from app.bot import get_bot, get_dispatcher
 
         data = await request.json()
+        refunded = ((data.get("message") or {}).get("refunded_payment")) or None
+        if isinstance(refunded, dict) and refunded.get("telegram_payment_charge_id"):
+            payer = ((data.get("message") or {}).get("from") or {}).get("id")
+            if payer and SessionLocal is not None:
+                refund_session = SessionLocal()
+                try:
+                    from app.stars import apply_stars_refund
+
+                    apply_stars_refund(
+                        refund_session,
+                        charge_id=str(refunded["telegram_payment_charge_id"]),
+                        telegram_id=int(payer),
+                    )
+                except Exception:
+                    logger.exception("stars refund")
+                finally:
+                    refund_session.close()
         bot = get_bot()
         update = Update.model_validate(data, context={"bot": bot})
-        await get_dispatcher().feed_update(bot, update)
+        from app.stars import bind_raw_update
+
+        with bind_raw_update(data):
+            await get_dispatcher().feed_update(bot, update)
         return {"ok": True}
 
     @app.get("/api/admin/stats")

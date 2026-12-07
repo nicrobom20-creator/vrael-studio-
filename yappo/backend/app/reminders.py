@@ -103,6 +103,29 @@ def streak_ping_text(streak: int) -> str:
     return f"Серия {streak} {word} оборвётся к полуночи, если сегодня не зайти. Один короткий урок её удержит."
 
 
+def parrot_daily_text(streak: int, today) -> str:
+    """One playful line for the day. The date picks it, so a retry stays the same."""
+    n = max(0, int(streak or 0))
+    if n <= 0:
+        streak_line = "Серия ещё не началась — сегодня её легко открыть."
+    else:
+        word = "день" if n % 10 == 1 and n % 100 != 11 else "дня" if n % 10 in {2, 3, 4} and n % 100 not in {12, 13, 14} else "дней"
+        streak_line = f"Серия {n} {word}. Жалко ронять из-за пары минут."
+    line = PARROT_DAILY[today.toordinal() % len(PARROT_DAILY)]
+    return f"Яппо: {line} {streak_line}"
+
+
+PARROT_DAILY = (
+    "Я уже на подоконнике и делаю вид, что не жду.",
+    "Крыло размял. Осталось два слова, не подвиг.",
+    "Если зайти сейчас, город не успеет соскучиться.",
+    "Я тут придумал шутку. Она работает, только если ты зайдёшь.",
+    "Никакой зубрёжки. Одна живая фраза, и я отстаю.",
+    "Час пик у Оливера. Без тебя он несёт не тот напиток.",
+    "Я могу подождать. Серия — нет, она обидчивая.",
+)
+
+
 def reminder_text(mascot: str, goal: int) -> str:
     template = REMINDER_LINES.get(mascot) or REMINDER_LINES["parrot"]
     name = MASCOTS.get(mascot, MASCOTS["parrot"])["name"]

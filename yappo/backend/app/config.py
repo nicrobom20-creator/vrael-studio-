@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     premium_year_rub: str = "1999.00"
     premium_month_days: int = 30
     premium_year_days: int = 365
+    stars_price_month: int = 150
+    stars_price_year: int = 1500
 
     referral_join_xp: int = 50
     referral_premium_days: int = 7
