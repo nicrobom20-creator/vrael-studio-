@@ -1114,3 +1114,56 @@ button.flat-pill:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--
   border-color: #c6f54a;
   color: #c6f54a;
 }
+
+/* ---------- Wardrobe ---------- */
+.wr-screen { min-height: 100dvh; padding: max(10px, env(safe-area-inset-top)) 12px calc(100px + env(safe-area-inset-bottom)); background: var(--milk); color: var(--ink); }
+.wr-head { display: flex; align-items: center; gap: 8px; }
+.wr-head h1 { flex: 1; font-family: var(--font-display); font-weight: 800; font-size: 22px; text-align: center; }
+.wr-stage { position: relative; display: grid; grid-template-columns: 1fr 132px; gap: 10px; margin-top: 12px; padding: 10px; border-radius: var(--radius); border: var(--line) solid var(--ink); background: var(--sky-l); box-shadow: 0 var(--edge) 0 var(--ink); }
+.wr-mirror { position: relative; display: grid; place-items: end center; min-height: 228px; border-radius: 14px; border: var(--line) solid var(--ink); background: var(--paper); overflow: hidden; }
+.wr-mirror::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 28px; background: var(--lime); border-top: var(--line) solid var(--ink); }
+.wr-parrot { position: relative; z-index: 1; width: 170px !important; height: 190px !important; margin-bottom: 14px; }
+.wr-slots { display: grid; gap: 6px; }
+.wr-slots li { position: relative; }
+.wr-slot { display: flex; width: 100%; flex-direction: column; align-items: flex-start; padding: 5px 9px; border-radius: 12px; border: 2.5px dashed var(--ink-3); background: rgba(255, 255, 255, 0.6); text-align: left; line-height: 1.15; }
+.wr-slot.is-on { border-style: solid; border-color: var(--ink); background: var(--paper); }
+.wr-slot.is-picked { box-shadow: 0 0 0 3px var(--sun); }
+.wr-slot-name { font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-3); }
+.wr-slot b { font-size: 12.5px; font-weight: 800; }
+.wr-slot-off { position: absolute; right: -6px; top: -6px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 99px; border: 2px solid var(--ink); background: var(--coral); color: #fff; }
+.wr-tabs { display: flex; gap: 6px; margin: 16px -12px 0; padding: 2px 12px 6px; overflow-x: auto; scrollbar-width: none; }
+.wr-tab { flex: none; height: 34px; padding: 0 13px; border-radius: 99px; border: 2.5px solid var(--ink); background: var(--paper); font-size: 13px; font-weight: 800; }
+.wr-tab.is-on { background: var(--ink); color: #fff; }
+.wr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
+.wr-card { --rar: #c9c2aa; position: relative; display: flex; flex-direction: column; padding: 8px 8px 9px; border-radius: 16px; border: var(--line) solid var(--ink); background: var(--paper); box-shadow: 0 4px 0 var(--ink); }
+.wr-card.is-ghost { min-height: 190px; background: var(--milk-2); box-shadow: none; }
+.wr-card.rarity-rare { --rar: var(--sky); }
+.wr-card.rarity-epic { --rar: #9b6cf0; }
+.wr-card.rarity-legendary { --rar: var(--sun); }
+.wr-card.is-worn { background: var(--lime-l); }
+.wr-rarity { align-self: flex-start; padding: 1px 7px; border-radius: 99px; border: 2px solid var(--ink); background: var(--rar); font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; }
+.wr-card.rarity-rare .wr-rarity, .wr-card.rarity-epic .wr-rarity { color: #fff; }
+.wr-thumb { height: 92px; margin: 4px auto 2px; width: 84px; border-bottom: 3px solid var(--rar); }
+.wr-name { font-family: var(--font-display); font-weight: 800; font-size: 14px; }
+.wr-blurb { flex: 1; margin: 2px 0 8px; font-size: 11.5px; font-weight: 600; line-height: 1.3; color: var(--ink-2); }
+.wr-act { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 34px; border-radius: 11px; border: 2.5px solid var(--ink); background: var(--lime); font-weight: 800; font-size: 13px; box-shadow: 0 3px 0 var(--ink); }
+.wr-act:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+.wr-act.is-buy { background: var(--sun); }
+.wr-act.is-worn { background: var(--paper); }
+.wr-act.is-locked { background: #e6eaff; color: #3b4799; }
+.wr-act:disabled { opacity: 0.55; }
+.wr-sets { display: grid; gap: 10px; margin-top: 8px; }
+.wr-set { padding: 12px; }
+.wr-set-head { display: flex; justify-content: space-between; align-items: flex-start; }
+.wr-set-head h2 { font-family: var(--font-display); font-weight: 800; font-size: 18px; }
+.wr-set-bonus { display: inline-flex; align-items: center; gap: 3px; padding: 3px 9px; border-radius: 99px; border: 2.5px solid var(--ink); background: var(--sun); font-weight: 800; font-size: 13px; }
+.wr-set-items { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.wr-set-piece { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 99px; border: 2px dashed var(--ink-3); font-size: 12px; font-weight: 800; color: var(--ink-3); }
+.wr-set-piece.is-owned { border: 2px solid var(--ink); background: var(--lime-l); color: var(--ink); }
+.wr-meter { height: 12px; margin-bottom: 10px; overflow: hidden; border-radius: 99px; border: 2.5px solid var(--ink); background: var(--milk-2); }
+.wr-meter span { display: block; height: 100%; background: var(--lime); }
+.wr-set-note { font-weight: 800; color: var(--lime-d); text-align: center; }
+.wr-sub { margin-top: 6px; font-family: var(--font-display); font-weight: 800; font-size: 18px; }
+.wr-boost { display: flex; align-items: center; gap: 10px; padding: 10px; }
+.wr-boost-ic { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; border: 2.5px solid var(--ink); background: var(--coral-l); color: var(--coral-d); }
+.wr-boost p { font-size: 12px; font-weight: 600; color: var(--ink-2); }
