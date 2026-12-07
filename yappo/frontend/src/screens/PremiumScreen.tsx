@@ -226,37 +226,39 @@ export function PremiumScreen() {
             onClick={() => setPlan("year")}
           />
         </div>
-        <ul className="mt-5 space-y-2 text-sm text-cream/80">
-          <li>Все испытания текущих глав, без счётчика на день.</li>
-          <li>Живой разговор в кафе, аэропорту и на собеседовании.</li>
-          <li>Спутник, серия и сюжет остаются с тобой.</li>
-          <li>Наряды Premium в гардеробе: плащ, корона, фонарь.</li>
-        </ul>
-        <div className="mt-6">
-          <GoldButton onClick={() => void payStars()} disabled={busy}>
-            {checking ? "Проверяем оплату…" : "★  Оплатить звёздами"}
-          </GoldButton>
+        <div className="glass mt-5 p-4">
+          <ul className="space-y-2 text-sm text-cream">
+            <li>Все испытания текущих глав, без счётчика на день.</li>
+            <li>Живой разговор в кафе, аэропорту и на собеседовании.</li>
+            <li>Спутник, серия и сюжет остаются с тобой.</li>
+            <li>Наряды Premium в гардеробе: плащ, корона, фонарь.</li>
+          </ul>
+          <div className="mt-6">
+            <GoldButton onClick={() => void payStars()} disabled={busy}>
+              {checking ? "Проверяем оплату…" : "★  Оплатить звёздами"}
+            </GoldButton>
+          </div>
+          <div className="mt-4 text-center">
+            <button
+              type="button"
+              className="text-[13px] text-cream/85 underline underline-offset-2"
+              onClick={() => void pay()}
+              disabled={busy}
+            >
+              Оплатить картой или СБП · {month} ₽
+            </button>
+            {year !== "—" && (
+              <p className="mt-1 text-[11px] text-cream/75">{month} ₽/мес · {year} ₽/год</p>
+            )}
+            <p className="mt-2 text-[11px] leading-relaxed text-cream/75">{CARD_SBP_HINT}</p>
+          </div>
+          <ConsentLine />
+          <p className="mt-3 text-center text-[11px] text-cream/80">
+            <button type="button" className="underline" onClick={() => openBotCommand(config?.bot_username, "terms")}>Условия</button>
+            {" · "}
+            <button type="button" className="underline" onClick={() => openBotCommand(config?.bot_username, "paysupport")}>Поддержка оплаты</button>
+          </p>
         </div>
-        <div className="mt-4 text-center">
-          <button
-            type="button"
-            className="text-[13px] text-cream/70 underline underline-offset-2"
-            onClick={() => void pay()}
-            disabled={busy}
-          >
-            Оплатить картой или СБП · {month} ₽
-          </button>
-          {year !== "—" && (
-            <p className="mt-1 text-[11px] text-cream/45">{month} ₽/мес · {year} ₽/год</p>
-          )}
-          <p className="mt-2 text-[11px] leading-relaxed text-cream/50">{CARD_SBP_HINT}</p>
-        </div>
-        <ConsentLine />
-        <p className="mt-3 text-center text-[11px] text-cream/55">
-          <button type="button" className="underline" onClick={() => openBotCommand(config?.bot_username, "terms")}>Условия</button>
-          {" · "}
-          <button type="button" className="underline" onClick={() => openBotCommand(config?.bot_username, "paysupport")}>Поддержка оплаты</button>
-        </p>
       </div>
     </Atmosphere>
   );
