@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { ApiError, api } from "../api";
 import { CallFace } from "../components/CallFace";
 import { GoldButton, MicButton } from "../components/World";
-import { clock, speakAloud, startCapture, type Capture } from "../lib/speech";
+import { clock, speakAloud, startCapture, stopSpeech, type Capture } from "../lib/speech";
 import { useApp } from "../state";
 import type { MascotId, Scene, User } from "../types";
 
@@ -77,7 +77,9 @@ export function CallScreen() {
     }).catch(() => {});
     return () => {
       live = false;
-      window.speechSynthesis?.cancel();
+      liveCapture.current?.stop();
+      liveCapture.current = null;
+      stopSpeech();
     };
   }, [language, voice, setUser]);
 

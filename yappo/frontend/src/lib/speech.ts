@@ -52,8 +52,65 @@ export function primeLessonAudio() {
   }).catch(() => undefined);
 }
 
+let sharedCtx: AudioContext | null = null;
+
+function sharedAudio(): AudioContext | null {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!sharedCtx || sharedCtx.state === "closed") sharedCtx = new Ctx();
+  return sharedCtx;
+}
+
+/** iOS Telegram unlocks sound only inside a tap. Keep one context and resume it there. */
+export function resumeSharedAudio() {
+  const ctx = sharedAudio();
+  if (!ctx) return;
+  if (ctx.state === "suspended") void ctx.resume();
+  try {
+    const buffer = ctx.createBuffer(1, 1, 22050);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.start(0);
+  } catch {
+    /* already running */
+  }
+}
+
+function holdMic(stream: MediaStream): () => void {
+  const ctx = sharedAudio();
+  if (!ctx) return () => undefined;
+  try {
+    const source = ctx.createMediaStreamSource(stream);
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    return () => {
+      try { source.disconnect(); } catch { /* already disconnected */ }
+      try { gain.disconnect(); } catch { /* already disconnected */ }
+    };
+  } catch {
+    return () => undefined;
+  }
+}
+
+function openMic(): Promise<MediaStream> {
+  const audio: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true };
+  return navigator.mediaDevices.getUserMedia({ audio }).catch((error: unknown) => {
+    const name = error instanceof DOMException ? error.name : "";
+    if (name === "OverconstrainedError" || name === "ConstraintNotSatisfiedError") {
+      return navigator.mediaDevices.getUserMedia({ audio: true });
+    }
+    throw error;
+  });
+}
+
 if (typeof window !== "undefined") {
-  window.addEventListener("pointerdown", () => primeLessonAudio(), { capture: true });
+  window.addEventListener("pointerdown", () => {
+    primeLessonAudio();
+    resumeSharedAudio();
+  }, { capture: true });
 }
 
 export function stopSpeech() {
@@ -187,8 +244,20 @@ export function inTelegram(): boolean {
   return platform !== "" && platform !== "unknown";
 }
 
+function prefersAac(): boolean {
+  const platform = (window.Telegram?.WebApp?.platform || "").toLowerCase();
+  if (platform === "ios") return true;
+  if (platform === "android") return false;
+  const ua = navigator.userAgent || "";
+  if (/android/i.test(ua)) return false;
+  const touch = navigator.maxTouchPoints || 0;
+  return /iPad|iPhone|iPod/i.test(ua) || ((navigator.platform || "") === "MacIntel" && touch > 1);
+}
+
 function pickMime(): string {
-  const types = ["audio/mp4", "audio/aac", "audio/webm;codecs=opus", "audio/webm"];
+  const ios = ["audio/mp4", "audio/aac", "audio/webm;codecs=opus", "audio/webm"];
+  const android = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/aac"];
+  const types = prefersAac() ? ios : android;
   return types.find((type) => window.MediaRecorder?.isTypeSupported?.(type)) || "";
 }
 
@@ -210,14 +279,20 @@ function recordClip(onTick: (ms: number) => void): Recorder {
   let stopRec = () => {
     halt = true;
   };
+  resumeSharedAudio();
   const blob = new Promise<Blob>((resolve, reject) => {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       reject(new Error("В этом окне нет записи с микрофона. Разреши доступ в Telegram или открой Yappo в Chrome."));
       return;
     }
-    navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => {
-      if (halt) {
+    openMic().then((stream) => {
+      const release = holdMic(stream);
+      const stopTracks = () => {
+        release();
         stream.getTracks().forEach((track) => track.stop());
+      };
+      if (halt) {
+        stopTracks();
         reject(new Error("abort"));
         return;
       }
@@ -226,7 +301,7 @@ function recordClip(onTick: (ms: number) => void): Recorder {
       try {
         rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
       } catch {
-        stream.getTracks().forEach((track) => track.stop());
+        stopTracks();
         reject(new Error("Это окно не умеет записывать звук. Открой Yappo в Chrome."));
         return;
       }
@@ -234,8 +309,15 @@ function recordClip(onTick: (ms: number) => void): Recorder {
       rec.ondataavailable = (event) => {
         if (event.data.size) chunks.push(event.data);
       };
+      let tick = 0;
+      let cap = 0;
+      const clearTimers = () => {
+        window.clearInterval(tick);
+        window.clearTimeout(cap);
+      };
       const finish = () => {
-        stream.getTracks().forEach((track) => track.stop());
+        clearTimers();
+        stopTracks();
       };
       rec.onerror = () => {
         finish();
@@ -250,17 +332,21 @@ function recordClip(onTick: (ms: number) => void): Recorder {
       };
       const started = Date.now();
       onTick(0);
-      const tick = window.setInterval(() => onTick(Date.now() - started), 200);
-      const cap = window.setTimeout(() => {
+      tick = window.setInterval(() => onTick(Date.now() - started), 200);
+      cap = window.setTimeout(() => {
         if (rec.state !== "inactive") rec.stop();
       }, RECORD_MS);
       stopRec = () => {
         halt = true;
-        window.clearInterval(tick);
-        window.clearTimeout(cap);
         if (rec.state !== "inactive") rec.stop();
+        else finish();
       };
-      rec.start(250);
+      try {
+        rec.start(250);
+      } catch {
+        finish();
+        reject(new Error("Это окно не умеет записывать звук. Открой Yappo в Chrome."));
+      }
     }).catch(() => reject(new Error("Нет доступа к микрофону. Разреши его в Telegram.")));
   });
   return {
@@ -372,8 +458,47 @@ type Rec = {
   onend: (() => void) | null;
 };
 
+/** Browser speech engine. Inside Telegram the mic records and uploads instead. */
 export function canListen(): boolean {
-  return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+  return !inTelegram() && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+}
+
+function deliverRecording(
+  lang: string,
+  onText: (text: string) => void,
+  onProblem: (problem: MicProblem) => void,
+): { stop: () => void } {
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+    onProblem("unsupported");
+    return { stop() {} };
+  }
+  let settled = false;
+  const capture = uploadRecording(languageTag(lang), () => undefined);
+  const fail = (problem: MicProblem) => {
+    if (settled) return;
+    settled = true;
+    onProblem(problem);
+  };
+  capture.result.then((text) => {
+    if (settled) return;
+    settled = true;
+    if (text.trim()) onText(text);
+    else onProblem("error");
+  }).catch((error: Error) => {
+    if (error.message === "abort") {
+      settled = true;
+      return;
+    }
+    if (/доступ|разреши/i.test(error.message)) fail("denied");
+    else if (/нет записи|не умеет|этом окне/i.test(error.message)) fail("unsupported");
+    else fail("error");
+  });
+  return {
+    stop() {
+      settled = true;
+      capture.stop();
+    },
+  };
 }
 
 declare global {
@@ -397,46 +522,19 @@ export async function beginSpeech(
   onText: (text: string) => void,
   onProblem: (problem: MicProblem) => void,
 ): Promise<{ stop: () => void }> {
+  resumeSharedAudio();
+  const Ctor = !inTelegram() ? (window.SpeechRecognition || window.webkitSpeechRecognition) : undefined;
+  if (!Ctor) return deliverRecording(lang, onText, onProblem);
   if (!navigator.mediaDevices?.getUserMedia) {
     onProblem("unsupported");
     return { stop() {} };
   }
   let stream: MediaStream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream = await openMic();
   } catch {
     onProblem("denied");
     return { stop() {} };
-  }
-  const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Ctor) {
-    let recorder: MediaRecorder | null = null;
-    try {
-      recorder = new MediaRecorder(stream);
-      recorder.start();
-    } catch {
-      stream.getTracks().forEach((track) => track.stop());
-      onProblem("unsupported");
-      return { stop() {} };
-    }
-    const stopTracks = () => {
-      try {
-        if (recorder && recorder.state !== "inactive") recorder.stop();
-      } catch {
-        /* already stopped */
-      }
-      stream.getTracks().forEach((track) => track.stop());
-    };
-    const timer = window.setTimeout(() => {
-      stopTracks();
-      onProblem("unsupported");
-    }, 1400);
-    return {
-      stop() {
-        window.clearTimeout(timer);
-        stopTracks();
-      },
-    };
   }
   const rec = new Ctor();
   rec.lang = lang || "en-GB";
@@ -482,10 +580,14 @@ export async function beginSpeech(
 }
 
 export function listenOnce(lang: string, onText: (text: string) => void, onEnd: () => void) {
-  const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
+  resumeSharedAudio();
+  const Ctor = !inTelegram() ? (window.SpeechRecognition || window.webkitSpeechRecognition) : undefined;
   if (!Ctor) {
-    onEnd();
-    return { stop() {} };
+    const capture = startCapture(lang);
+    capture.result.then((text) => {
+      if (text.trim()) onText(text);
+    }).catch(() => undefined).finally(onEnd);
+    return { stop: () => capture.stop() };
   }
   const rec = new Ctor();
   rec.lang = lang || "en-GB";

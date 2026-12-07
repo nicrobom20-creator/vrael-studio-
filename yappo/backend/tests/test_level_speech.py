@@ -187,6 +187,47 @@ def test_whisper_receives_the_language(monkeypatch):
     get_settings.cache_clear()
 
 
+def test_openai_llm_key_is_the_fallback(monkeypatch):
+    import httpx
+
+    from app.config import get_settings
+
+    monkeypatch.setenv("STT_API_KEY", "")
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("LLM_API_KEY", "llm-key")
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    get_settings.cache_clear()
+    seen = {}
+
+    class Response:
+        status_code = 200
+
+        def json(self):
+            return {"text": "Hola"}
+
+    class Client:
+        def __init__(self, timeout=30):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, data=None, headers=None, files=None, **kwargs):
+            seen["data"] = data
+            seen["headers"] = headers
+            return Response()
+
+    monkeypatch.setattr(httpx, "AsyncClient", Client)
+    text = asyncio.run(transcribe(b"123456", "phrase.webm", "audio/webm", "es"))
+    assert text == "Hola"
+    assert seen["data"]["language"] == "es"
+    assert seen["headers"]["Authorization"] == "Bearer llm-key"
+    get_settings.cache_clear()
+
+
 def test_speech_refuses_without_a_key():
     try:
         asyncio.run(transcribe(b"not-audio" * 40, "phrase.webm", "audio/webm"))
