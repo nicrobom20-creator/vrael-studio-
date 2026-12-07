@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, deviceId, OPEN_IN_BOT, readInitData, readStartParam, syncBilling } from "./api";
+import { api, ApiError, deviceId, OPEN_IN_BOT, readInitData, readStartParam, syncBilling } from "./api";
 import type { PublicConfig, User } from "./types";
 
 interface AppState {
@@ -43,13 +43,26 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       const webApp = window.Telegram?.WebApp;
       webApp?.ready();
       webApp?.expand();
-      webApp?.setHeaderColor?.("#120E0B");
-      webApp?.setBackgroundColor?.("#120E0B");
+      const onAdmin = window.location.pathname.startsWith("/admin");
+      webApp?.setHeaderColor?.(onAdmin ? "#07110c" : "#120E0B");
+      webApp?.setBackgroundColor?.(onAdmin ? "#07110c" : "#120E0B");
       const pub = await api<PublicConfig>("/api/public");
       setConfig(pub);
       const initData = readInitData();
       const wantDemo = new URLSearchParams(window.location.search).get("demo") === "1";
-      if (initData) {
+      if (initData && onAdmin) {
+        try {
+          const auth = await api<{ token: string; user: User }>("/api/auth/admin", {
+            method: "POST",
+            body: JSON.stringify({ init_data: initData }),
+          });
+          localStorage.setItem("yappo_token", auth.token);
+          setUser(auth.user);
+        } catch (reason) {
+          const message = reason instanceof ApiError ? reason.message : "Нет доступа";
+          throw new Error(message || "Нет доступа");
+        }
+      } else if (initData) {
         try {
           const auth = await api<{ token: string; user: User }>("/api/auth/telegram", {
             method: "POST",

@@ -4,7 +4,7 @@ import logging
 
 from aiogram import Bot, Dispatcher, Router
 from aiogram.filters import Command, CommandObject, CommandStart
-from aiogram.types import BotCommand, Message
+from aiogram.types import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 from aiogram.dispatcher.middlewares.base import BaseMiddleware
 
 from app.admin_service import (
@@ -42,6 +42,31 @@ ADMIN_COMMANDS = [
     BotCommand(command="payments", description="Платежи"),
     BotCommand(command="admins", description="Кто имеет доступ"),
 ]
+
+
+def panel_url() -> str:
+    base = get_settings().webapp_url.strip().rstrip("/")
+    if not base.startswith("https://"):
+        return ""
+    return f"{base}/admin"
+
+
+def panel_keyboard() -> InlineKeyboardMarkup | None:
+    url = panel_url()
+    if not url:
+        return None
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="Открыть панель", web_app=WebAppInfo(url=url)),
+    ]])
+
+
+def menu_button():
+    from aiogram.types import MenuButtonWebApp
+
+    url = panel_url()
+    if not url:
+        return None
+    return MenuButtonWebApp(text="Панель", web_app=WebAppInfo(url=url))
 
 
 def get_admin_bot() -> Bot:
@@ -114,7 +139,7 @@ def _find_or_tell(session, message_text: str):
 @router.message(CommandStart())
 @router.message(Command("help"))
 async def cmd_help(message: Message, access: Access) -> None:
-    await message.answer(_help(access))
+    await message.answer(_help(access), reply_markup=panel_keyboard())
 
 
 @router.message(Command("stats"))

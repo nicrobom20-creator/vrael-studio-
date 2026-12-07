@@ -992,3 +992,42 @@ button {
 @media (prefers-reduced-motion: reduce) {
   .premium-sparkles { display: none; }
 }
+
+.admin-app {
+  background:
+    radial-gradient(520px 240px at 50% -10%, rgba(198, 245, 74, 0.16), transparent 60%),
+    #07110c;
+  color: #f3f6ee;
+}
+.admin-card {
+  border-radius: 18px;
+  background: rgba(16, 33, 23, 0.92);
+  border: 1px solid rgba(198, 245, 74, 0.22);
+}
+.admin-field {
+  border-radius: 16px;
+  border: 1px solid rgba(198, 245, 74, 0.28);
+  background: #0c1a13;
+  color: #f3f6ee;
+  padding: 0.75rem 0.9rem;
+}
+.admin-btn {
+  border-radius: 16px;
+  background: #c6f54a;
+  color: #10210a;
+  font-weight: 700;
+}
+.admin-btn:disabled {
+  opacity: 0.45;
+}
+.admin-choice {
+  border-radius: 16px;
+  border: 1px solid rgba(243, 246, 238, 0.12);
+  background: #0c1a13;
+  padding: 0.7rem 0.9rem;
+  text-align: left;
+}
+.admin-choice.on {
+  border-color: #c6f54a;
+  color: #c6f54a;
+}

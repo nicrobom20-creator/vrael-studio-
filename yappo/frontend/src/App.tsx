@@ -73,6 +73,30 @@ export function App() {
     );
   }
 
+  if (location.pathname.startsWith("/admin")) {
+    if (!ready) return <Splash label="Открываем панель…" />;
+    return (
+      <div className="admin-app mx-auto min-h-dvh max-w-[480px] bg-[#07110c] text-[#f3f6ee]">
+        <Suspense fallback={<Splash label="Открываем панель…" />}>
+          <AdminScreen />
+        </Suspense>
+        <AnimatePresence>
+          {toast && (
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              role="status"
+              className="fixed inset-x-6 bottom-24 z-50 rounded-2xl bg-[#102117] px-4 py-3 text-center text-sm text-[#f3f6ee]"
+            >
+              {toast}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    );
+  }
+
   if (!ready) return <Splash label="Собираем карту…" />;
   if (!user && error) {
     return (

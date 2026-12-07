@@ -125,6 +125,22 @@ def stats(session: Session) -> dict:
     }
 
 
+def signups_by_day(session: Session, days: int = 7, now: datetime | None = None) -> list[dict]:
+    """One count per calendar day, oldest first, ending today (UTC)."""
+    moment = (now or datetime.now(timezone.utc)).replace(tzinfo=None)
+    start_today = moment.replace(hour=0, minute=0, second=0, microsecond=0)
+    series = []
+    span = max(1, min(int(days), 31))
+    for offset in range(span - 1, -1, -1):
+        start = start_today - timedelta(days=offset)
+        end = start + timedelta(days=1)
+        count = session.scalar(
+            select(func.count(User.id)).where(User.created_at >= start, User.created_at < end)
+        ) or 0
+        series.append({"date": start.date().isoformat(), "count": int(count)})
+    return series
+
+
 def list_subscriptions(session: Session, limit: int = 40) -> list[dict]:
     now = naive_utc()
     rows = session.scalars(

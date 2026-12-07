@@ -276,6 +276,11 @@ async def _configure_admin_bot() -> None:
 
         bot = get_admin_bot()
         await bot.set_my_commands(ADMIN_COMMANDS)
+        from app.admin_bot import menu_button
+
+        button = menu_button()
+        if button is not None:
+            await bot.set_chat_menu_button(menu_button=button)
         public = settings.public_base_url.strip().rstrip("/")
         if settings.bot_mode == "webhook" and public.startswith("https://"):
             token = telegram_webhook_token(settings.app_secret, "admin")
@@ -494,6 +499,38 @@ def create_app() -> FastAPI:
                 tg.get("username") or "",
                 tg.get("first_name") or "",
                 parsed.get("start_param") or "",
+            )
+            session.commit()
+        except ServiceError as error:
+            _raise(error)
+        return {"token": _token(user), "referral_joined": joined, "user": serialize_user(session, user)}
+
+    @app.post("/api/auth/admin")
+    def auth_admin(body: TelegramAuthIn, session: Session = Depends(get_session)):
+        """Mini App opened from the admin bot. initData may be signed by either bot."""
+        from app.admin_service import resolve_admin
+
+        live = get_settings()
+        parsed = None
+        for token in ((live.admin_bot_token or "").strip(), (live.bot_token or "").strip()):
+            if not token:
+                continue
+            candidate = verify_telegram_init_data(body.init_data, token)
+            if candidate and (candidate.get("user") or {}).get("id"):
+                parsed = candidate
+                break
+        if parsed is None:
+            raise HTTPException(status_code=401, detail="Не удалось проверить Telegram")
+        tg = parsed["user"]
+        if resolve_admin(session, int(tg["id"])) is None:
+            raise HTTPException(status_code=403, detail="Нет доступа")
+        try:
+            user, joined = get_or_create_user(
+                session,
+                int(tg["id"]),
+                tg.get("username") or "",
+                tg.get("first_name") or "",
+                "",
             )
             session.commit()
         except ServiceError as error:
@@ -1025,6 +1062,56 @@ def create_app() -> FastAPI:
     @app.get("/api/admin/stats")
     def admin_stats_route(access: Access = Depends(staff_user), session: Session = Depends(get_session)):
         return admin_stats(session)
+
+    @app.get("/api/admin/stats/days")
+    def admin_stats_days(access: Access = Depends(staff_user), session: Session = Depends(get_session)):
+        from app.admin_service import signups_by_day
+
+        return {"days": signups_by_day(session), "channel": get_settings().yappo_channel or "@yappolang"}
+
+    @app.post("/api/admin/channel/preview")
+    async def admin_channel_preview(
+        text: str = Form(""),
+        photo: UploadFile | None = File(None),
+        access: Access = Depends(staff_user),
+        session: Session = Depends(get_session),
+    ):
+        from app.admin_channel import deliver_post
+
+        raw = await photo.read() if photo is not None else None
+        try:
+            return await deliver_post(
+                session,
+                telegram_id=access.telegram_id,
+                text=text,
+                photo=raw,
+                filename=photo.filename if photo else "",
+                preview=True,
+            )
+        except ServiceError as error:
+            _raise(error)
+
+    @app.post("/api/admin/channel/publish")
+    async def admin_channel_publish(
+        text: str = Form(""),
+        photo: UploadFile | None = File(None),
+        access: Access = Depends(staff_user),
+        session: Session = Depends(get_session),
+    ):
+        from app.admin_channel import deliver_post
+
+        raw = await photo.read() if photo is not None else None
+        try:
+            return await deliver_post(
+                session,
+                telegram_id=access.telegram_id,
+                text=text,
+                photo=raw,
+                filename=photo.filename if photo else "",
+                preview=False,
+            )
+        except ServiceError as error:
+            _raise(error)
 
     @app.get("/api/admin/users")
     def admin_users(q: str = "", access: Access = Depends(staff_user), session: Session = Depends(get_session)):
