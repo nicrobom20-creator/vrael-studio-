@@ -2,14 +2,15 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useMemo, useState } from "react";
 import { Fire, Play, Star } from "../components/icons";
 import { useNavigate, useParams } from "react-router-dom";
-import { ApiError, api, followCheckout, haptic } from "../api";
+import { ApiError, api, haptic } from "../api";
 import { CityScene } from "../components/CityScene";
 import { Companion } from "../components/Companion";
 import { GoalRing, TopStats } from "../components/Shell";
 import { SentenceGame } from "../components/SentenceGame";
 import { SpeakGate } from "../components/SpeakGate";
 import { GoldButton, StarBurst } from "../components/World";
-import { ConsentLine, openLegal } from "./LegalScreen";
+import { StarsPayActions, StarsPlanTiles, useStarsCheckout, useStarsPrices } from "../components/StarsCheckout";
+import type { StarsPlan } from "../lib/stars";
 import { markUnlock, prefersReducedMotion } from "../lib/motion";
 import { gentleLine, praiseLine } from "../lib/praise";
 import { chime, phraseHit, preloadSpeech, speakAloud } from "../lib/speech";
@@ -672,14 +673,11 @@ function StepBody(props: {
 }
 
 function LimitNote({ text, onBack, onPremium }: { text: string; onBack: () => void; onPremium?: () => void }) {
-  const { user, config, notify } = useApp();
-  const navigate = useNavigate();
-  const [plan, setPlan] = useState<"month" | "year">("year");
-  const [busy, setBusy] = useState(false);
+  const { user } = useApp();
+  const [plan, setPlan] = useState<StarsPlan>("year");
   const [left, setLeft] = useState(() => formatReset(user?.timezone || "Europe/Moscow"));
-  const month = price(config?.prices.month, "199");
-  const year = price(config?.prices.year, "1999");
-  const save = yearSaving(month, year);
+  const { starsPrices, starsPricesState } = useStarsPrices();
+  const { busy, starsNote, checking, pay, payStars } = useStarsCheckout(plan);
 
   useEffect(() => {
     const tick = () => setLeft(formatReset(user?.timezone || "Europe/Moscow"));
@@ -687,18 +685,6 @@ function LimitNote({ text, onBack, onPremium }: { text: string; onBack: () => vo
     const timer = window.setInterval(tick, 30000);
     return () => window.clearInterval(timer);
   }, [user?.timezone]);
-
-  async function pay() {
-    setBusy(true);
-    try {
-      const message = await followCheckout(plan, navigate);
-      if (message) notify(message);
-    } catch (reason) {
-      notify(reason instanceof Error ? reason.message : "Платёж не создан");
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <div className="relative grid min-h-dvh place-items-end px-4 pb-8">
@@ -711,61 +697,31 @@ function LimitNote({ text, onBack, onPremium }: { text: string; onBack: () => vo
           <h1 className="font-display text-3xl leading-tight">На сегодня уроки кончились</h1>
           <p className="mt-2 text-sm text-cream/75">{text}</p>
           <p className="mt-2 text-xs text-gold2">сброс лимита через {left}</p>
-          <div className="mt-4 grid gap-2 text-left">
-            <PayPlan
-              active={plan === "month"}
-              title="Месяц"
-              price={`${month} ₽/мес`}
-              onClick={() => setPlan("month")}
-            />
-            <PayPlan
-              active={plan === "year"}
-              title="Год"
-              price={`${year} ₽/год`}
-              badge={save > 0 ? `выгода ${save}%` : undefined}
-              onClick={() => setPlan("year")}
-            />
-          </div>
-          <div className="mt-4 grid gap-2">
-            <GoldButton onClick={onPremium ? pay : onBack} disabled={busy}>
-              {busy ? "Создаём счёт…" : "Оплатить"}
-            </GoldButton>
-            <ConsentLine />
-            <button type="button" className="text-[11px] text-cream/55 underline" onClick={() => openLegal("/pricing")}>Тарифы</button>
+          {onPremium && (
+            <>
+              {starsNote && (
+                <div className="mt-3 text-sm text-cream" role="status">
+                  {starsNote}
+                </div>
+              )}
+              <div className="mt-5 text-left">
+                <StarsPlanTiles plan={plan} onPlan={setPlan} starsPrices={starsPrices} starsPricesState={starsPricesState} />
+              </div>
+              <StarsPayActions
+                busy={busy}
+                checking={checking}
+                onStars={() => void payStars()}
+                onCard={() => void pay()}
+              />
+            </>
+          )}
+          <div className="mt-3 grid gap-2">
             <button onClick={onBack} className="text-sm text-gold2">Вернуться на карту</button>
           </div>
         </div>
       </div>
     </div>
   );
-}
-
-function PayPlan({ active, title, price, badge, onClick }: { active: boolean; title: string; price: string; badge?: string; onClick: () => void }) {
-  return (
-    <button onClick={onClick} className={`pay-tile relative text-left ${active ? "pay-tile-on" : ""}`}>
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-display text-lg font-extrabold">{title}</span>
-        <span className="text-sm font-extrabold text-cream">{price}</span>
-      </div>
-      {badge && (
-        <span className="pay-tile-badge">
-          {badge}
-        </span>
-      )}
-    </button>
-  );
-}
-
-function price(value: string | undefined, fallback: string) {
-  const number = Number(value);
-  return Number.isFinite(number) && number > 0 ? String(Math.round(number)) : fallback;
-}
-
-function yearSaving(month: string, year: string) {
-  const full = Number(month) * 12;
-  const yearly = Number(year);
-  if (!full || !yearly) return 0;
-  return Math.max(0, Math.round((1 - yearly / full) * 100));
 }
 
 function formatReset(timeZone: string) {
