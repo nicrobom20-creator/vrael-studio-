@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { lazy, Suspense, useEffect, type ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { useLocation, useRoutes } from "react-router-dom";
-import { CityScene, cityOf } from "./components/CityScene";
+import { CityScene } from "./components/CityScene";
 import { BottomNav } from "./components/Shell";
 import { OPEN_IN_BOT } from "./api";
 import { prefersReducedMotion } from "./lib/motion";
@@ -115,7 +115,6 @@ export function App() {
 
   return (
     <div className={`mx-auto min-h-dvh max-w-[480px] overflow-x-hidden bg-ink ${user.kids_mode ? "kids" : ""}`}>
-      <PreloadArt language={user.language} />
       <AnimatePresence mode="wait">
         <motion.div
           key={location.pathname}
@@ -136,7 +135,7 @@ export function App() {
             exit={{ opacity: 0 }}
             role="status"
             aria-live="polite"
-            className="glass fixed inset-x-6 bottom-24 z-50 px-4 py-3 text-center text-sm leading-snug"
+            className="flat-card fixed inset-x-6 bottom-24 z-[70] px-4 py-3 text-center text-sm font-bold leading-snug"
           >
             {toast}
           </motion.div>
@@ -146,26 +145,13 @@ export function App() {
   );
 }
 
-function PreloadArt({ language }: { language: string }) {
-  useEffect(() => {
-    const city = cityOf(language);
-    const link = document.createElement("link");
-    link.rel = "preload";
-    link.as = "image";
-    link.href = `/art/${city}-540.webp`;
-    document.head.appendChild(link);
-    return () => link.remove();
-  }, [language]);
-  return null;
-}
-
 function Splash({ label, children }: { label: string; children?: ReactNode }) {
   return (
     <div className="relative grid min-h-dvh place-items-center px-6 text-center">
       <CityScene language="world" />
       <div className="relative z-10">
-        <div className="font-display text-6xl text-cream">Yappo</div>
-        <p className="mt-2 font-display text-xl italic text-gold2">{label}</p>
+        <div className="font-display text-5xl font-extrabold text-cream">Yappo</div>
+        <p className="mt-2 text-lg font-bold text-cream/75">{label}</p>
         {children}
       </div>
     </div>

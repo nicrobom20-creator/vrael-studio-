@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
+import { Sparkle, Star } from "../components/icons";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, followCheckout, readInitData, syncBilling } from "../api";
 import { Companion } from "../components/Companion";
@@ -110,8 +111,8 @@ export function PremiumScreen() {
     return (
       <Atmosphere language={user?.language || "world"} padNav={false}>
         <div className="min-h-dvh px-4 pb-8 pt-[max(18px,env(safe-area-inset-top))]">
-          <div className="mt-10 text-[11px] uppercase tracking-[0.2em] text-gold2">Yappo Premium</div>
-          <h1 className="mt-3 max-w-sm font-display text-5xl leading-none">
+          <div className="mt-10 flat-kicker">Yappo Premium</div>
+          <h1 className="mt-3 max-w-sm font-display text-4xl font-extrabold leading-tight">
             {paidFlag === "1" ? "Оплата получена, вернитесь в бот" : "Вернитесь в бот"}
           </h1>
           <p className="mt-3 max-w-sm text-sm text-cream/75">
@@ -119,7 +120,7 @@ export function PremiumScreen() {
               ? "Доступ откроется в Telegram, на том аккаунте, с которого вы оплачивали."
               : "Если деньги всё же списались, откройте бота — мы проверим счёт там."}
           </p>
-          <a className="gold-btn mt-6 grid h-12 place-items-center" href={back}>Вернуться в бот</a>
+          <a className="flat-btn mt-6 h-12" href={back}>Вернуться в бот</a>
         </div>
       </Atmosphere>
     );
@@ -204,9 +205,9 @@ export function PremiumScreen() {
         <div className="premium-stage">
           {!still && (
             <div className="premium-sparkles" aria-hidden>
-              <span style={{ left: "18%", top: "8%", fontSize: 14 }}>✦</span>
-              <span style={{ left: "78%", top: "14%", fontSize: 11 }}>✧</span>
-              <span style={{ left: "70%", top: "4%", fontSize: 13 }}>✦</span>
+              <span style={{ left: "16%", top: "14%" }}><Sparkle size={18} weight="fill" /></span>
+              <span style={{ left: "80%", top: "10%" }}><Star size={16} weight="fill" /></span>
+              <span style={{ left: "72%", top: "34%" }}><Sparkle size={12} weight="fill" /></span>
             </div>
           )}
           <motion.div
@@ -218,13 +219,13 @@ export function PremiumScreen() {
             <Companion mascot={mascot} pose="celebrate" className="h-full w-full" />
           </motion.div>
           <p className="complete-bubble">{PARROT_LINE}</p>
-          <div className="glass premium-card">
+          <div className="flat-card premium-card">
             {payState !== "idle" && (
               <div
-                className={`mb-3 text-sm ${payState === "paid" ? "text-gold2" : payState === "failed" ? "text-rose-200" : "text-cream"}`}
+                className={`mb-3 text-sm ${payState === "paid" ? "text-gold2" : payState === "failed" ? "text-coral-d" : "text-cream"}`}
                 role="status"
               >
-                <div className="font-display text-2xl">{COPY[payState]}</div>
+                <div className="font-display text-xl font-extrabold">{COPY[payState]}</div>
                 {payNote && <p className="mt-1 text-cream/75">{payNote}</p>}
               </div>
             )}
@@ -265,13 +266,13 @@ export function PremiumScreen() {
             </ul>
             <div className="mt-3">
               <GoldButton onClick={() => void payStars()} disabled={busy}>
-                {checking ? "Проверяем оплату…" : "★  Оплатить звёздами"}
+                {checking ? "Проверяем оплату…" : <><Star size={18} weight="fill" /> Оплатить звёздами</>}
               </GoldButton>
             </div>
             <div className="mt-3 text-center">
               <button
                 type="button"
-                className="text-[13px] text-cream/85 underline underline-offset-2"
+                className="text-[13px] font-bold text-cream underline underline-offset-2"
                 onClick={() => void pay()}
                 disabled={busy}
               >
@@ -320,7 +321,7 @@ function StarsAmount({ state, value }: { state: "loading" | "ready" | "error"; v
   if (state !== "ready" || value == null || !Number.isFinite(value)) return null;
   return (
     <span className="whitespace-nowrap">
-      {value} <span className="text-[#f5c451]">★</span>
+      {value} <Star size="0.8em" weight="fill" className="inline align-[-0.05em] text-sun-d" aria-label="звёзд" />
     </span>
   );
 }

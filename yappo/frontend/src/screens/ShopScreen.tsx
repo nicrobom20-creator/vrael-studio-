@@ -1,10 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api } from "../api";
+import { api, haptic } from "../api";
 import { Companion } from "../components/Companion";
-import { Atmosphere } from "../components/World";
+import { ArrowLeft, Check, Coins, Gift, Lightning, Lock, X } from "../components/icons";
 import { useApp } from "../state";
 import type { MascotId, User } from "../types";
+
+type Slot = "head" | "face" | "neck" | "body" | "accessory";
+type Rarity = "common" | "rare" | "epic" | "legendary";
 
 interface ShopItem {
   id: string;
@@ -15,6 +18,9 @@ interface ShopItem {
   owned: boolean;
   equipped: boolean;
   locked: boolean;
+  slot: Slot;
+  rarity: Rarity;
+  set: string | null;
 }
 
 interface Boost {
@@ -25,85 +31,207 @@ interface Boost {
   owned: number;
 }
 
+interface WardrobeSet {
+  id: string;
+  name: string;
+  items: string[];
+  owned_count: number;
+  total: number;
+  bonus_coins: number;
+  claimed: boolean;
+}
+
 interface Shop {
   coins: number;
-  equipped: string;
+  equipped: Record<Slot, string>;
   premium: boolean;
   items: ShopItem[];
+  sets?: WardrobeSet[];
   boosts?: Boost[];
   user?: User;
 }
+
+const SLOTS: { id: Slot; label: string }[] = [
+  { id: "head", label: "Голова" },
+  { id: "face", label: "Лицо" },
+  { id: "neck", label: "Шея" },
+  { id: "body", label: "Тело" },
+  { id: "accessory", label: "Аксессуар" },
+];
+const RARITY: Record<Rarity, string> = { common: "Обычная", rare: "Редкая", epic: "Эпическая", legendary: "Легендарная" };
 
 export function ShopScreen() {
   const { user, setUser, notify } = useApp();
   const navigate = useNavigate();
   const [shop, setShop] = useState<Shop | null>(null);
+  const [tab, setTab] = useState<Slot | "all" | "sets">("all");
+  const [busy, setBusy] = useState("");
 
   useEffect(() => {
     api<Shop>("/api/shop").then(setShop).catch((error: Error) => notify(error.message));
   }, []);
 
+  const byId = useMemo(() => new Map((shop?.items || []).map((item) => [item.id, item])), [shop]);
   if (!user) return null;
   const mascot = (user.mascot || "parrot") as MascotId;
-  const outfit = shop?.equipped || user.outfit;
+  const equipped = shop?.equipped || ({} as Record<Slot, string>);
+  const worn = SLOTS.map((slot) => equipped[slot.id]).filter(Boolean);
+  const items = (shop?.items || []).filter((item) => tab === "all" || item.slot === tab);
 
-  async function act(path: string, itemId: string) {
-    const next = await api<Shop>(path, { method: "POST", body: JSON.stringify({ item_id: itemId }) });
-    setShop(next);
-    if (next.user) setUser(next.user);
+  async function act(path: string, body: object, key: string) {
+    setBusy(key);
+    try {
+      const next = await api<Shop>(path, { method: "POST", body: JSON.stringify(body) });
+      setShop(next);
+      if (next.user) setUser(next.user);
+      haptic("light");
+    } catch (error) {
+      haptic("error");
+      notify(error instanceof Error ? error.message : "Не получилось");
+    } finally {
+      setBusy("");
+    }
   }
 
   return (
-    <Atmosphere language={user.language} padNav={false}>
-      <div className="min-h-dvh px-4 pb-8 pt-[max(16px,env(safe-area-inset-top))]">
-        <button type="button" className="text-sm text-cream/70" onClick={() => navigate("/profile")}>← профиль</button>
-        <div className="mt-4 flex items-end justify-between">
-          <div>
-            <div className="text-[11px] uppercase tracking-[0.18em] text-gold2">Коллекция</div>
-            <h1 className="font-display text-4xl leading-none">Гардероб</h1>
-          </div>
-          <div className="text-sm text-gold2">{shop?.coins ?? user.coins} монет</div>
+    <div className="wr-screen">
+      <header className="wr-head">
+        <button type="button" className="flat-pill is-icon" onClick={() => navigate(-1)} aria-label="Назад">
+          <ArrowLeft size={20} weight="bold" />
+        </button>
+        <h1>Гардероб</h1>
+        <span className="flat-pill is-sun" aria-label="Монеты"><Coins size={16} weight="fill" />{shop?.coins ?? user.coins}</span>
+      </header>
+
+      <section className="wr-stage" aria-label="Примерочная">
+        <div className="wr-mirror">
+          <Companion mascot={mascot} pose="idle" outfits={worn} className="wr-parrot" />
         </div>
-        <div className="play-card mx-auto mt-4 h-44 w-36">
-          <Companion mascot={mascot} pose="idle" outfit={outfit} />
+        <ul className="wr-slots">
+          {SLOTS.map((slot) => {
+            const item = byId.get(equipped[slot.id]);
+            return (
+              <li key={slot.id}>
+                <button type="button" className={`wr-slot ${item ? "is-on" : ""} ${tab === slot.id ? "is-picked" : ""}`} onClick={() => setTab(slot.id)}>
+                  <span className="wr-slot-name">{slot.label}</span>
+                  <b>{item ? item.name : "пусто"}</b>
+                </button>
+                {item && (
+                  <button
+                    type="button"
+                    className="wr-slot-off"
+                    aria-label={`Снять: ${item.name}`}
+                    disabled={Boolean(busy)}
+                    onClick={() => void act("/api/shop/unequip", { slot: slot.id }, "off-" + slot.id)}
+                  >
+                    <X size={11} weight="bold" />
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      <nav className="wr-tabs" aria-label="Разделы гардероба">
+        {[{ id: "all", label: "Все" }, ...SLOTS, { id: "sets", label: "Наборы" }].map((item) => (
+          <button key={item.id} type="button" className={`wr-tab ${tab === item.id ? "is-on" : ""}`} onClick={() => setTab(item.id as typeof tab)}>
+            {item.label}
+          </button>
+        ))}
+      </nav>
+
+      {tab === "sets" ? (
+        <div className="wr-sets">
+          {(shop?.sets || []).map((set) => {
+            const ready = set.owned_count >= set.total && !set.claimed;
+            return (
+              <article key={set.id} className="flat-card wr-set">
+                <div className="wr-set-head">
+                  <div>
+                    <p className="flat-kicker">Набор</p>
+                    <h2>{set.name}</h2>
+                  </div>
+                  <span className="wr-set-bonus"><Coins size={15} weight="fill" />+{set.bonus_coins}</span>
+                </div>
+                <div className="wr-set-items">
+                  {set.items.map((id) => {
+                    const item = byId.get(id);
+                    return (
+                      <span key={id} className={`wr-set-piece ${item?.owned ? "is-owned" : ""}`}>
+                        {item?.owned ? <Check size={13} weight="bold" /> : <Lock size={13} weight="bold" />}
+                        {item?.name || id}
+                      </span>
+                    );
+                  })}
+                </div>
+                <div className="wr-meter"><span style={{ width: `${(set.owned_count / Math.max(1, set.total)) * 100}%` }} /></div>
+                {set.claimed ? (
+                  <p className="wr-set-note">Бонус получен</p>
+                ) : (
+                  <button
+                    type="button"
+                    className="flat-btn is-sun w-full"
+                    disabled={!ready || Boolean(busy)}
+                    onClick={() => void act(`/api/shop/sets/${set.id}/claim`, {}, "set-" + set.id)}
+                  >
+                    <Gift size={17} weight="fill" />
+                    {ready ? "Забрать бонус" : `${set.owned_count} из ${set.total}`}
+                  </button>
+                )}
+              </article>
+            );
+          })}
+          {shop?.boosts && shop.boosts.length > 0 && (
+            <>
+              <h2 className="wr-sub">Усиления</h2>
+              {shop.boosts.map((boost) => (
+                <article key={boost.id} className="flat-card wr-boost">
+                  <span className="wr-boost-ic"><Lightning size={20} weight="fill" /></span>
+                  <div className="min-w-0 flex-1">
+                    <b>{boost.name}</b>
+                    <p>{boost.blurb} · есть {boost.owned}</p>
+                  </div>
+                  <button type="button" className="flat-pill is-sun" disabled={Boolean(busy)} onClick={() => void act("/api/shop/boost", { item_id: boost.id }, "boost-" + boost.id)}>
+                    <Coins size={14} weight="fill" />{boost.price}
+                  </button>
+                </article>
+              ))}
+            </>
+          )}
         </div>
-        <div className="mt-4 grid grid-cols-2 gap-2">
-          {shop?.items.map((item) => (
-            <article key={item.id} className="glass flex flex-col gap-2 p-3">
-              <div className="mx-auto h-16 w-14">
+      ) : (
+        <div className="wr-grid">
+          {!shop && Array.from({ length: 4 }, (_, index) => <div key={index} className="wr-card is-ghost" />)}
+          {items.map((item) => (
+            <article key={item.id} className={`wr-card rarity-${item.rarity} ${item.equipped ? "is-worn" : ""}`}>
+              <span className="wr-rarity">{RARITY[item.rarity]}</span>
+              <div className="wr-thumb">
                 <Companion mascot={mascot} pose="idle" outfit={item.id} />
               </div>
-              <div className="min-w-0 text-center">
-                <div className="font-medium">{item.name}</div>
-                <div className="text-[11px] leading-snug text-cream/65">{item.blurb}</div>
-                <div className="mt-1 text-[11px] uppercase tracking-[0.12em] text-gold2">{item.premium ? "Premium · " : ""}{item.price}</div>
-              </div>
+              <b className="wr-name">{item.name}</b>
+              <p className="wr-blurb">{item.blurb}</p>
               {item.equipped ? (
-                <button type="button" className="choice-btn px-3 py-2 text-xs" onClick={() => void act("/api/shop/equip", "").catch((error: Error) => notify(error.message))}>Снять</button>
+                <button type="button" className="wr-act is-worn" disabled={Boolean(busy)} onClick={() => void act("/api/shop/unequip", { slot: item.slot }, item.id)}>
+                  <Check size={14} weight="bold" /> Надето
+                </button>
               ) : item.owned ? (
-                <button type="button" className="choice-btn px-3 py-2 text-xs" onClick={() => void act("/api/shop/equip", item.id).catch((error: Error) => notify(error.message))}>Надеть</button>
+                <button type="button" className="wr-act" disabled={Boolean(busy)} onClick={() => void act("/api/shop/equip", { item_id: item.id }, item.id)}>
+                  Надеть
+                </button>
+              ) : item.locked ? (
+                <button type="button" className="wr-act is-locked" onClick={() => navigate("/premium")}>
+                  <Lock size={14} weight="bold" /> Premium
+                </button>
               ) : (
-                <button type="button" className="choice-btn shrink-0 px-3 py-2 text-xs" disabled={item.locked} onClick={() => void act("/api/shop/buy", item.id).catch((error: Error) => notify(error.message))}>
-                  {item.locked ? "Premium" : "Купить"}
+                <button type="button" className="wr-act is-buy" disabled={Boolean(busy) || (shop?.coins ?? 0) < item.price} onClick={() => void act("/api/shop/buy", { item_id: item.id }, item.id)}>
+                  <Coins size={14} weight="fill" /> {item.price}
                 </button>
               )}
             </article>
           ))}
         </div>
-        <h2 className="mt-6 font-display text-3xl">Усиления</h2>
-        <div className="mt-2 grid gap-2">
-          {shop?.boosts?.map((item) => (
-            <article key={item.id} className="glass flex items-center gap-3 p-3">
-              <div className="min-w-0 flex-1">
-                <div className="font-medium">{item.name}</div>
-                <div className="text-xs text-cream/65">{item.blurb}</div>
-                <div className="mt-1 text-xs text-gold2">есть {item.owned} · {item.price} монет</div>
-              </div>
-              <button type="button" className="choice-btn shrink-0 px-3 py-2 text-xs" onClick={() => void act("/api/shop/boost", item.id).catch((error: Error) => notify(error.message))}>Купить</button>
-            </article>
-          ))}
-        </div>
-      </div>
-    </Atmosphere>
+      )}
+    </div>
   );
 }

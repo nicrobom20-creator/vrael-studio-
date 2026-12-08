@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
+import { ArrowLeft, ChatCircleDots, Fire, GlobeHemisphereEast, ShieldCheck, SpeakerHigh, SpeakerSlash, Star, User as UserGlyph } from "./icons";
 import { isMuted, setMuted, startAmbient } from "../lib/sound";
 
 const ITEMS = [
-  { to: "/", label: "Мир", icon: WorldIcon },
-  { to: "/quests", label: "Испытания", icon: GateIcon },
-  { to: "/chat", label: "Разговор", icon: ChatIcon },
-  { to: "/profile", label: "Профиль", icon: UserIcon },
+  { to: "/", label: "Мир", icon: GlobeHemisphereEast },
+  { to: "/quests", label: "Испытания", icon: ShieldCheck },
+  { to: "/chat", label: "Разговор", icon: ChatCircleDots },
+  { to: "/profile", label: "Профиль", icon: UserGlyph },
 ];
 
 export function MuteButton() {
@@ -19,7 +20,7 @@ export function MuteButton() {
   return (
     <button
       type="button"
-      className="tactile glass grid h-8 w-8 place-items-center rounded-full text-xs"
+      className="flat-pill is-icon"
       aria-label={muted ? "Включить звук" : "Выключить звук"}
       onClick={() => {
         const next = !muted;
@@ -27,7 +28,7 @@ export function MuteButton() {
         if (!next) startAmbient();
       }}
     >
-      {muted ? "🔇" : "♪"}
+      {muted ? <SpeakerSlash size={18} weight="bold" /> : <SpeakerHigh size={18} weight="bold" />}
     </button>
   );
 }
@@ -48,19 +49,19 @@ export function GoalRing({
   const ratio = goal > 0 ? Math.min(1, value / goal) : 0;
   const radius = 14;
   const length = 2 * Math.PI * radius;
-  const color = complete || tone === "gold" ? "#e7c98a" : "#3ddc84";
+  const color = complete || tone === "gold" ? "#FFC22E" : "#79D13C";
   const label = complete
     ? `Цель дня выполнена, ${value} из ${goal} минут`
     : `Цель дня ${value} из ${goal} минут`;
   return (
     <svg width={size} height={size} viewBox="0 0 36 36" aria-label={label}>
-      <circle cx="18" cy="18" r={radius} stroke="rgba(255,255,255,0.16)" strokeWidth="3" fill="none" />
+      <circle cx="18" cy="18" r={radius} stroke="#ECE4CC" strokeWidth="4" fill="none" />
       <circle
         cx="18"
         cy="18"
         r={radius}
         stroke={color}
-        strokeWidth="3"
+        strokeWidth="4"
         fill="none"
         strokeDasharray={`${length * ratio} ${length}`}
         strokeLinecap="round"
@@ -94,61 +95,42 @@ export function DailyGoalChip({ minutes, goal }: { minutes: number; goal: number
   );
 }
 
-export function BottomNav() {
+/** Segmented daily-goal bar used in the flat header. */
+export function GoalStrip({ minutes, goal }: { minutes: number; goal: number }) {
+  if (goal <= 0) return null;
+  const done = minutes >= goal;
+  const cells = Math.min(15, Math.max(5, goal));
+  const lit = Math.round((Math.min(minutes, goal) / goal) * cells);
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(12px,env(safe-area-inset-bottom))]">
-      <div className="tab-shell flex items-stretch justify-between px-1.5 py-1.5">
-        {ITEMS.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.to === "/"}
-            className={({ isActive }) =>
-              `flex flex-1 flex-col items-center gap-0.5 rounded-2xl py-1.5 text-[11px] font-medium transition ${
-                isActive ? "text-[#3DDC84]" : "text-cream/45"
-              }`
-            }
-          >
-            <item.icon />
-            {item.label}
-          </NavLink>
+    <div className={`goal-strip ${done ? "is-done" : ""}`} aria-label={done ? `Цель дня выполнена, ${minutes} из ${goal} минут` : `Цель дня ${minutes} из ${goal} минут`}>
+      <span className="goal-strip-copy">
+        <span>Цель дня</span>
+        <b>{done ? "Выполнена" : `${minutes} / ${goal} мин`}</b>
+      </span>
+      <span className="goal-strip-bar" aria-hidden>
+        {Array.from({ length: cells }, (_, index) => (
+          <i key={index} className={index < lit ? "on" : ""} />
         ))}
-      </div>
-    </nav>
+      </span>
+    </div>
   );
 }
 
-function WorldIcon() {
+export function BottomNav() {
   return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-      <circle cx="12" cy="12" r="8" stroke="currentColor" strokeWidth="1.6" />
-      <path d="M4 12h16M12 4c2.5 2.4 2.5 13.6 0 16M12 4c-2.5 2.4-2.5 13.6 0 16" stroke="currentColor" strokeWidth="1.4" />
-    </svg>
-  );
-}
-function GateIcon() {
-  return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-      <path d="M12 3.5 5 6.5v5.2c0 4.2 2.8 7.2 7 8.8 4.2-1.6 7-4.6 7-8.8V6.5L12 3.5Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
-    </svg>
-  );
-}
-function ChatIcon() {
-  return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-      <path d="M6 15.5 4 18V8.2A2.2 2.2 0 0 1 6.2 6h8.1A2.2 2.2 0 0 1 16.5 8.2v4.1A2.2 2.2 0 0 1 14.3 14.5H6Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
-      <circle cx="8.2" cy="10.4" r="0.8" fill="currentColor" />
-      <circle cx="11.2" cy="10.4" r="0.8" fill="currentColor" />
-      <circle cx="14.2" cy="10.4" r="0.8" fill="currentColor" />
-    </svg>
-  );
-}
-function UserIcon() {
-  return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-      <circle cx="12" cy="9" r="3.2" stroke="currentColor" strokeWidth="1.6" />
-      <path d="M6.5 19c1.2-2.4 3.1-3.5 5.5-3.5S16.3 16.6 17.5 19" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
+    <nav className="flat-nav">
+      {ITEMS.map((item) => (
+        <NavLink
+          key={item.to}
+          to={item.to}
+          end={item.to === "/"}
+          className={({ isActive }) => `flat-tab ${isActive ? "is-on" : ""}`}
+        >
+          <span className="flat-tab-ic"><item.icon size={22} weight="bold" /></span>
+          {item.label}
+        </NavLink>
+      ))}
+    </nav>
   );
 }
 
@@ -173,24 +155,22 @@ export function TopStats({
     <header className="relative z-20 px-3 pt-[max(10px,env(safe-area-inset-top))]">
       <div className="flex items-center justify-between gap-2">
         {onBack ? (
-          <button onClick={onBack} className="glass shrink-0 rounded-full px-3 py-1.5 text-sm" aria-label="Назад">
-            ←
+          <button type="button" onClick={onBack} className="flat-pill is-icon" aria-label="Назад">
+            <ArrowLeft size={20} weight="bold" />
           </button>
         ) : (
-          <div className="glass shrink-0 rounded-full px-3 py-1 text-sm">
-            <span className="font-display text-lg leading-none text-gold2">Yappo</span>
-          </div>
+          <div className="flat-wordmark">Yappo</div>
         )}
         <div className="flex shrink-0 items-center gap-1.5">
           {typeof goal === "number" && <GoalRing value={studied || 0} goal={goal} />}
-          <span className="glass whitespace-nowrap rounded-full px-2.5 py-1 text-xs text-gold2">✦ {xp}</span>
-          <span className="glass whitespace-nowrap rounded-full px-2.5 py-1 text-xs">🔥 {streak}</span>
+          <span className="flat-pill is-sun"><Star size={15} weight="fill" />{xp}</span>
+          <span className="flat-pill is-coral"><Fire size={15} weight="fill" />{streak}</span>
           <MuteButton />
         </div>
       </div>
       <div className="mt-3 min-w-0 px-2 text-center">
-        <div className="truncate font-display text-[28px] leading-none tracking-[-0.03em] text-cream">{title}</div>
-        <div className="mt-1 truncate text-[11px] uppercase tracking-[0.16em] text-cream/55">{subtitle}</div>
+        <div className="truncate font-display text-[24px] font-extrabold leading-none text-cream">{title}</div>
+        <div className="mt-1.5 truncate text-[11px] font-bold uppercase tracking-[0.12em] text-cream/60">{subtitle}</div>
       </div>
     </header>
   );

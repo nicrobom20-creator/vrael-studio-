@@ -1,4 +1,5 @@
 import { motion } from "framer-motion";
+import { Microphone, Sparkle, Star } from "./icons";
 import type { ReactNode } from "react";
 import { CityScene } from "./CityScene";
 import { Companion } from "./Companion";
@@ -48,7 +49,7 @@ export function StarBurst({ token }: { token: number }) {
         return (
           <motion.span
             key={`${token}-${index}`}
-            className="absolute left-1/2 top-[42%] text-gold2"
+            className={`absolute left-1/2 top-[42%] ${index % 3 === 0 ? "text-coral" : index % 3 === 1 ? "text-sun-d" : "text-lime-d"}`}
             initial={{ opacity: 1, x: 0, y: 0, scale: 0.3 }}
             animate={{
               opacity: 0,
@@ -58,7 +59,7 @@ export function StarBurst({ token }: { token: number }) {
             }}
             transition={{ duration: 0.9, ease: "easeOut" }}
           >
-            {index % 2 === 0 ? "✦" : "✧"}
+            {index % 2 === 0 ? <Star size={18} weight="fill" /> : <Sparkle size={14} weight="fill" />}
           </motion.span>
         );
       })}
@@ -69,10 +70,7 @@ export function StarBurst({ token }: { token: number }) {
 export function MicButton({ live, onClick }: { live: boolean; onClick: () => void }) {
   return (
     <button className={`mic ${live ? "live" : ""}`} onClick={onClick} aria-label="Сказать вслух">
-      <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
-        <rect x="9" y="3" width="6" height="11" rx="3" stroke="#F6E7C4" strokeWidth="1.6" />
-        <path d="M6 11a6 6 0 0 0 12 0M12 17v3" stroke="#F6E7C4" strokeWidth="1.6" strokeLinecap="round" />
-      </svg>
+      <Microphone size={34} weight="bold" />
     </button>
   );
 }
@@ -121,7 +119,7 @@ export function GoldButton({
   type?: "button" | "submit";
 }) {
   return (
-    <button type={type} className="gold-btn h-12 w-full" onClick={onClick} disabled={disabled}>
+    <button type={type} className="flat-btn h-12 w-full" onClick={onClick} disabled={disabled}>
       {children}
     </button>
   );

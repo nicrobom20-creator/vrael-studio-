@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useMemo, useState } from "react";
+import { Fire, Play, Star } from "../components/icons";
 import { useNavigate, useParams } from "react-router-dom";
 import { ApiError, api, followCheckout, haptic } from "../api";
 import { CityScene } from "../components/CityScene";
@@ -268,7 +269,7 @@ export function TrialScreen() {
       />
       {done && (
         <motion.div
-          className="absolute inset-0 z-40 flex flex-col items-center justify-end bg-[#120e0b]/72 px-4 pb-10"
+          className="complete-screen"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
         >
@@ -282,12 +283,12 @@ export function TrialScreen() {
             <Companion mascot={mascot} pose="celebrate" />
           </motion.div>
           <p className="complete-bubble">{completeBubble(learner.streak)}</p>
-          <div className="glass w-full p-5 text-center">
-            <div className="text-[11px] uppercase tracking-[0.18em] text-gold2">Урок пройден</div>
-            <div className="font-display text-5xl">+{done.xp} <span className="text-[#f5c451]">★</span></div>
+          <div className="flat-card complete-card">
+            <div className="flat-kicker">Урок пройден</div>
+            <div className="complete-xp">+{done.xp} <Star size={40} weight="fill" className="text-sun" aria-label="опыта" /></div>
             <div className="complete-tiles">
               <div className="complete-tile">
-                <strong>🔥 {learner.streak}</strong>
+                <strong><Fire size={20} weight="fill" className="text-coral" aria-hidden /> {learner.streak}</strong>
                 <span>{daysWord(learner.streak)} подряд</span>
               </div>
               <div className="complete-tile complete-tile-goal">
@@ -346,7 +347,7 @@ export function TrialScreen() {
             </div>
             {done ? (
               <div className="text-center">
-                <div className="font-display text-3xl">+{done.xp} XP</div>
+                <div className="font-display text-2xl">+{done.xp} XP</div>
                 <p className="mt-1 text-sm text-cream/75">Дальше — следующий урок на карте.</p>
               </div>
             ) : step.type === "speed" ? (
@@ -379,9 +380,9 @@ export function TrialScreen() {
               </div>
             ) : step.type === "dictate" ? (
               <div>
-                <div className="font-display text-2xl leading-tight">{step.prompt}</div>
+                <div className="font-display text-xl leading-tight">{step.prompt}</div>
                 <div className="mt-2 flex gap-3">
-                  <button type="button" className="text-xs text-gold2" onClick={() => void speakAloud(step.phrase || "", lesson.tts)}>▶ ещё раз</button>
+                  <button type="button" className="text-xs text-gold2" onClick={() => void speakAloud(step.phrase || "", lesson.tts)}><Play size={12} weight="fill" className="inline" /> ещё раз</button>
                   <button type="button" className="text-xs text-gold2" onClick={() => void speakAloud(step.phrase || "", lesson.tts, 0.75)}>медленно</button>
                 </div>
                 <input
@@ -396,7 +397,7 @@ export function TrialScreen() {
               </div>
             ) : step.type === "talk" ? (
               <div>
-                <div className="font-display text-2xl leading-tight">{step.prompt}</div>
+                <div className="font-display text-xl leading-tight">{step.prompt}</div>
                 <div className="mt-3 grid gap-2">
                   {step.beats?.map((beat, beatIndex) => (
                     <button
@@ -508,20 +509,20 @@ export function TrialScreen() {
             )}
           </div>
         )}
-        <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-black/40">
+        <div className="lesson-progress mb-2 w-full">
           <div
-            className="h-full bg-gradient-to-r from-[#f6e6bf] to-[#c6a15a]"
+            className="lesson-progress-fill"
             style={{ width: `${((done ? lesson.steps.length : index) / lesson.steps.length) * 100}%` }}
           />
         </div>
-        <div className="mb-1 text-[11px] text-cream/70">
+        <div className="mb-2 text-[11px] font-extrabold text-cream/70">
           {done ? lesson.steps.length : index + 1} / {lesson.steps.length}
         </div>
         <div className="grid w-full grid-cols-2 gap-2">
-          <div className="glass rounded-full px-3 py-2 text-center text-[11px]">
+          <div className="flat-chip">
             Сегодня {user.usage.studied_minutes}/{user.daily_goal} мин
           </div>
-          <div className="glass rounded-full px-3 py-2 text-center text-[11px]">Серия {user.streak} дн.</div>
+          <div className="flat-chip">Серия {user.streak} дн.</div>
         </div>
       </div>
     </div>
@@ -551,10 +552,10 @@ function StepBody(props: {
     return (
       <div className="text-center">
         <div className="flex justify-center gap-3">
-          <button onClick={props.onPlay} className="text-xs text-gold2">▶ послушать</button>
+          <button onClick={props.onPlay} className="text-xs font-extrabold text-gold2"><Play size={12} weight="fill" className="inline" /> послушать</button>
           {props.onSlow && <button onClick={props.onSlow} className="text-xs text-gold2">медленно</button>}
         </div>
-        <div className="break-words px-1 font-display text-4xl leading-tight">{step.word}</div>
+        <div className="break-words px-1 font-display text-3xl leading-tight">{step.word}</div>
         {step.reading && <div className="text-gold2">{step.reading}</div>}
         <div className="mt-1 text-cream/80">{step.translation}</div>
         {step.example && <div className="mt-2 text-sm italic text-cream/70">{step.example}</div>}
@@ -566,13 +567,13 @@ function StepBody(props: {
       <div>
         <div className="flex items-start justify-between gap-3">
           <div>
-            <div className="font-display text-2xl leading-tight">{step.prompt}</div>
+            <div className="font-display text-xl leading-tight">{step.prompt}</div>
             <div className="text-xs text-cream/60">{step.sub || (step.type === "listen" ? "Сначала послушай" : "")}</div>
           </div>
           {step.type === "listen" && (
             <div className="flex gap-1">
-              <button onClick={props.onPlay} className="glass rounded-full px-3 py-2 text-xs text-gold2">▶</button>
-              {props.onSlow && <button onClick={props.onSlow} className="glass rounded-full px-3 py-2 text-xs text-gold2">0.75</button>}
+              <button onClick={props.onPlay} className="flat-pill is-icon" aria-label="Послушать"><Play size={16} weight="fill" /></button>
+              {props.onSlow && <button onClick={props.onSlow} className="flat-pill">0.75</button>}
             </div>
           )}
         </div>
@@ -590,7 +591,7 @@ function StepBody(props: {
                   good ? "choice-good" : bad ? "choice-bad" : chosen ? "choice-on" : ""
                 }`}
               >
-                <span className="mr-2 text-gold2">{String.fromCharCode(65 + optionIndex)}</span>
+                <span className="choice-key">{String.fromCharCode(65 + optionIndex)}</span>
                 {option}
               </button>
             );
@@ -603,7 +604,7 @@ function StepBody(props: {
   if (step.type === "match" && step.pairs) {
     return (
       <div>
-        <div className="font-display text-2xl">{step.prompt}</div>
+        <div className="font-display text-xl">{step.prompt}</div>
         <div className="mt-3 grid grid-cols-2 gap-2">
           <div className="grid gap-2">
             {step.pairs.map((pair, pairIndex) => (
@@ -611,8 +612,8 @@ function StepBody(props: {
                 key={pair.left}
                 disabled={props.matched.includes(pairIndex)}
                 onClick={() => props.onLeft(pairIndex)}
-                className={`rounded-2xl border px-2 py-3 text-sm ${
-                  props.matched.includes(pairIndex) ? "border-gold/40 opacity-40" : props.leftPick === pairIndex ? "border-gold" : "border-white/10"
+                className={`choice-btn match-btn ${
+                  props.matched.includes(pairIndex) ? "is-matched" : props.leftPick === pairIndex ? "choice-on" : ""
                 }`}
               >
                 {pair.left}
@@ -625,7 +626,7 @@ function StepBody(props: {
                 key={step.pairs?.[pairIndex].right}
                 disabled={props.matched.includes(pairIndex)}
                 onClick={() => props.onRight(pairIndex)}
-                className={`rounded-2xl border px-2 py-3 text-sm ${props.matched.includes(pairIndex) ? "border-gold/40 opacity-40" : "border-white/10"}`}
+                className={`choice-btn match-btn ${props.matched.includes(pairIndex) ? "is-matched" : ""}`}
               >
                 {step.pairs?.[pairIndex].right}
               </button>
@@ -638,12 +639,12 @@ function StepBody(props: {
   if (step.type === "build") {
     return (
       <div>
-        <div className="font-display text-2xl">{step.prompt}</div>
+        <div className="font-display text-xl">{step.prompt}</div>
         <div className="text-sm text-cream/70">{step.ru}</div>
-        <div className="mt-3 min-h-14 rounded-2xl border border-dashed border-gold/40 p-2">
+        <div className="build-slot mt-3">
           <div className="flex flex-wrap gap-2">
             {props.built.map((token, tokenIndex) => (
-              <button key={`${token}-${tokenIndex}`} onClick={() => props.onDrop(token)} className="max-w-full break-words rounded-full bg-gold px-3 py-1 text-sm text-ink">
+              <button key={`${token}-${tokenIndex}`} onClick={() => props.onDrop(token)} className="tile-token tile-token-lit max-w-full break-words">
                 {token}
               </button>
             ))}
@@ -651,7 +652,7 @@ function StepBody(props: {
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
           {props.pool.map((token, tokenIndex) => (
-            <button key={`${token}-${tokenIndex}`} onClick={() => props.onTake(token)} className="max-w-full break-words rounded-full border border-white/15 px-3 py-1 text-sm">
+            <button key={`${token}-${tokenIndex}`} onClick={() => props.onTake(token)} className="tile-token max-w-full break-words">
               {token}
             </button>
           ))}
@@ -662,7 +663,7 @@ function StepBody(props: {
   return (
     <div className="text-center">
       <div className="text-xs uppercase tracking-[0.16em] text-gold2">Скажи вслух</div>
-      <div className="mt-1 break-words px-1 font-display text-4xl leading-tight">{step.phrase}</div>
+      <div className="mt-1 break-words px-1 font-display text-3xl leading-tight">{step.phrase}</div>
       <div className="text-cream/75">{step.translation}</div>
       {step.hint && <div className="mt-2 text-sm text-cream/60">{step.hint}</div>}
       {props.heard && <div className="mt-2 text-sm text-gold2">Слышу: {props.heard}</div>}
@@ -706,7 +707,7 @@ function LimitNote({ text, onBack, onPremium }: { text: string; onBack: () => vo
         <div className="pointer-events-none absolute -top-28 left-1 h-36 w-32 -rotate-6">
           <Companion mascot={(user?.mascot || "parrot") as MascotId} pose="idle" className="h-full w-full" />
         </div>
-        <div className="glass p-5 text-center">
+        <div className="flat-card p-5 text-center">
           <h1 className="font-display text-3xl leading-tight">На сегодня уроки кончились</h1>
           <p className="mt-2 text-sm text-cream/75">{text}</p>
           <p className="mt-2 text-xs text-gold2">сброс лимита через {left}</p>
@@ -741,13 +742,13 @@ function LimitNote({ text, onBack, onPremium }: { text: string; onBack: () => vo
 
 function PayPlan({ active, title, price, badge, onClick }: { active: boolean; title: string; price: string; badge?: string; onClick: () => void }) {
   return (
-    <button onClick={onClick} className={`relative rounded-2xl border px-3 py-3 ${active ? "border-gold bg-gold/10" : "border-white/10"}`}>
+    <button onClick={onClick} className={`pay-tile relative text-left ${active ? "pay-tile-on" : ""}`}>
       <div className="flex items-center justify-between gap-2">
-        <span className="font-display text-xl">{title}</span>
-        <span className="text-sm text-gold2">{price}</span>
+        <span className="font-display text-lg font-extrabold">{title}</span>
+        <span className="text-sm font-extrabold text-cream">{price}</span>
       </div>
       {badge && (
-        <span className="absolute -top-2 right-3 rounded-full bg-gradient-to-b from-[#f6e6bf] to-[#b8893e] px-2 py-0.5 text-[10px] font-semibold text-[#2a1c0a]">
+        <span className="pay-tile-badge">
           {badge}
         </span>
       )}
@@ -796,7 +797,7 @@ function formatReset(timeZone: string) {
 }
 
 function Confetti() {
-  const bits = ["✦", "✧", "•", "✶"];
+  const colors = ["#FF6159", "#FFC22E", "#79D13C", "#4FA3FF"];
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
       {Array.from({ length: 18 }).map((_, index) => (
@@ -806,11 +807,10 @@ function Confetti() {
           style={{
             left: `${6 + (index * 5) % 88}%`,
             animationDelay: `${(index % 6) * 0.08}s`,
-            color: index % 2 ? "#f6e6bf" : "#e7c98a",
+            background: colors[index % colors.length],
+            borderRadius: index % 3 === 0 ? 999 : 3,
           }}
-        >
-          {bits[index % bits.length]}
-        </span>
+        />
       ))}
     </div>
   );
