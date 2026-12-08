@@ -45,7 +45,7 @@ const ROADS: Record<string, [number, number][]> = {
 };
 const ROAD_W: Record<string, number> = { oxford: 13, regent: 11, piccadilly: 11, baker: 11, edgware: 10, marylebone: 11, parklane: 9, whitehall: 9, embank: 8, south: 9, kensington: 10 };
 
-const INK = "#161B3D";
+export const INK = "#161B3D";
 
 interface Theme {
   ground: string; road: string; roadLine: string; blocks: { top: string; front: string }[];
@@ -62,7 +62,7 @@ const DAY: Theme = {
   win: "#8FC6FF", winDim: "#6A86D6", litRatio: 0.3, glowOp: 0, park: "#58C25B",
 };
 
-function rng(seed: number) {
+export function rng(seed: number) {
   let a = seed >>> 0;
   return () => {
     a |= 0; a = (a + 0x6d2b79f5) | 0;
@@ -71,13 +71,13 @@ function rng(seed: number) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-function dSeg(p: number[], a: number[], b: number[]) {
+export function dSeg(p: number[], a: number[], b: number[]) {
   const vx = b[0] - a[0], vy = b[1] - a[1], wx = p[0] - a[0], wy = p[1] - a[1];
   let t = (vx * wx + vy * wy) / (vx * vx + vy * vy || 1);
   t = Math.max(0, Math.min(1, t));
   return Math.hypot(p[0] - (a[0] + t * vx), p[1] - (a[1] + t * vy));
 }
-function dPoly(p: number[], pts: number[][]) {
+export function dPoly(p: number[], pts: number[][]) {
   let m = 1e9;
   for (let i = 0; i < pts.length - 1; i++) m = Math.min(m, dSeg(p, pts[i], pts[i + 1]));
   return m;
@@ -92,10 +92,10 @@ export function smooth(pts: number[][], tension = 0.5) {
   return d;
 }
 
-const ol = (w = 3) => `stroke="${INK}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"`;
-const path = (d: string, fill: string, w = 3) => `<path d="${d}" fill="${fill}" ${ol(w)}/>`;
-const rect = (x: number, y: number, w: number, h: number, fill: string, rx = 0, sw = 3) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${fill}" ${ol(sw)}/>`;
-const circ = (x: number | string, y: number | string, r: number, fill: string, sw = 3) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" ${ol(sw)}/>`;
+export const ol = (w = 3) => `stroke="${INK}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"`;
+export const path = (d: string, fill: string, w = 3) => `<path d="${d}" fill="${fill}" ${ol(w)}/>`;
+export const rect = (x: number, y: number, w: number, h: number, fill: string, rx = 0, sw = 3) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${fill}" ${ol(sw)}/>`;
+export const circ = (x: number | string, y: number | string, r: number, fill: string, sw = 3) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" ${ol(sw)}/>`;
 
 function landmarks(t: Theme) {
   const win = (x: number, y: number, w = 4, h = 5, c = t.win) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1" fill="${c}"/>`;
