@@ -311,21 +311,32 @@ async def cmd_privacy(message: Message) -> None:
     await message.answer("Политика конфиденциальности.", reply_markup=info_keyboard())
 
 
-TERMS_TEXT = (
-    "Пользовательское соглашение Yappo.\n\n"
-    "Yappo Premium — цифровой доступ в приложении: уроки и собеседник без дневного лимита.\n"
-    "Месяц в Telegram Stars — подписка на 30 дней. Она продлевается сама, пока ты не отменишь её "
-    "в настройках Telegram, в разделе Stars. Оплаченный срок не сгорает в момент отмены.\n"
-    "Год в Stars — один платёж, без автопродления.\n"
-    "Карта и СБП через RollyPay — тоже разовый платёж за месяц или год, без автопродления.\n"
-    "Возврат Stars делает поддержка через /paysupport. Доступ за этот платёж закрывается после возврата.\n"
-    "Вопросы: @vraelstudio"
-)
+def terms_text() -> str:
+    settings = get_settings()
+    stars = stars_prices(settings)
+    month = int(float(settings.premium_month_rub))
+    year = int(float(settings.premium_year_rub))
+    return (
+        "Пользовательское соглашение Yappo.\n\n"
+        "Yappo Premium — цифровой доступ в приложении: уроки и собеседник без дневного лимита. "
+        "Основной способ оплаты — Telegram Stars.\n"
+        f"Месяц — {stars['month']} Stars за {settings.premium_month_days} дней. "
+        "Это подписка Telegram Stars: она продлевается сама каждые 30 дней, "
+        "пока ты не отменишь её в Telegram (Settings → My Stars / subscriptions). "
+        "Оплаченный срок не сгорает в момент отмены.\n"
+        f"Год — {stars['year']} Stars за {settings.premium_year_days} дней, "
+        "разовый платёж без автопродления.\n"
+        "Карта или СБП через RollyPay — запасной разовый платёж без автопродления: "
+        f"{month} ₽ за {settings.premium_month_days} дней или "
+        f"{year} ₽ за {settings.premium_year_days} дней.\n"
+        "Возврат — через /paysupport. Доступ за этот платёж закрывается после возврата.\n"
+        "Вопросы: @vraelstudio"
+    )
 
 
 @router.message(Command("terms"))
 async def cmd_terms(message: Message) -> None:
-    await message.answer(TERMS_TEXT, reply_markup=info_keyboard())
+    await message.answer(terms_text(), reply_markup=info_keyboard())
 
 
 PAYSUPPORT_TEXT = (
