@@ -4,25 +4,30 @@ import { useNavigate } from "react-router-dom";
 import { api, haptic } from "../api";
 import { prefersReducedMotion, takeUnlock } from "../lib/motion";
 import { sfx, startAmbient } from "../lib/sound";
-import { finishedCount, lessonHref, mascotBubble, pickSectionId, viewSection, type WorldStop } from "../lib/world";
+import { buildCities, cityOfChapter, finishedCount, lessonHref, mascotBubble, pickSectionId, viewSection, type WorldCity, type WorldStop } from "../lib/world";
 import { GoalStrip } from "../components/Shell";
 import { LondonMap, type MapStop } from "../components/LondonMap";
 import { StreetScene } from "../components/StreetScene";
+import { bannerUrl } from "../art/banners";
 import { Parrot } from "../components/Parrot";
-import { LONDON_CHAPTER, PLACES, londonClock } from "../art/london";
+import { CITY_ART, cityClock, placesFor } from "../art/cities";
 import { useApp } from "../state";
-import type { Chapter, PathData } from "../types";
+import type { Chapter, PathData, PathNode } from "../types";
 
 export function MapScreen() {
   const { user, notify } = useApp();
   const navigate = useNavigate();
   const [path, setPath] = useState<PathData | null>(null);
   const [sectionId, setSectionId] = useState("");
+  const [cityKey, setCityKey] = useState("");
 
   useEffect(() => {
     api<PathData>("/api/path").then((data) => {
       setPath(data);
-      setSectionId((current) => current || pickSectionId(data.chapters));
+      const first = pickSectionId(data.chapters);
+      setSectionId((current) => current || first);
+      const firstChapter = data.chapters.find((item) => item.id === first);
+      if (firstChapter && user) setCityKey((current) => current || cityOfChapter(user.language, firstChapter).key);
       if (sessionStorage.getItem("yappo_first_lesson") === "1") {
         sessionStorage.removeItem("yappo_first_lesson");
         const chapter = data.chapters.find((item) => item.unlocked) || data.chapters[0];
@@ -36,29 +41,41 @@ export function MapScreen() {
     }).catch((error: Error) => notify(error.message));
   }, [user?.language]);
 
-  const section = useMemo(() => {
-    if (!path || !user) return null;
-    const index = Math.max(0, path.chapters.findIndex((chapter) => chapter.id === sectionId));
-    const chapter = path.chapters[index] || path.chapters[0];
-    if (!chapter) return null;
-    return viewSection(chapter, user.language, index);
-  }, [path, sectionId, user]);
-
-  const chapter: Chapter | undefined = path?.chapters.find((item) => item.id === section?.id);
+  const cities = useMemo<WorldCity[]>(() => (path && user ? buildCities(user.language, path.chapters, user.premium) : []), [path, user]);
+  const city = cities.find((item) => item.def.key === cityKey) || cities.find((item) => item.chapters.length > 0) || cities[0];
+  const chapter: Chapter | undefined = city?.chapters.find((item) => item.id === sectionId) || city?.chapters[0];
+  const section = useMemo(() => (chapter && user ? viewSection(chapter, user.language) : null), [chapter, user]);
+  const art = city ? CITY_ART[city.def.key] : undefined;
+  const mapMode = !!art && (city.state !== "open" || (!!chapter && placesFor(art, chapter.id, chapter.nodes.length).length > 0));
   const stops = useMemo<MapStop[]>(() => {
-    if (!chapter || chapter.id !== LONDON_CHAPTER || user?.language !== "en") return [];
-    const byId = new Map(chapter.nodes.map((node) => [node.id, node]));
-    return PLACES.flatMap((place) => {
-      const node = byId.get(place.id);
-      return node ? [{ place, node }] : [];
+    if (!art || !city) return [];
+    if (city.state === "soon") return [];
+    const count = city.state === "locked" && !(chapter && chapter.nodes.length) ? 7 : chapter?.nodes.length || 0;
+    const places = placesFor(art, chapter?.id || "", count);
+    const locked = city.state === "locked";
+    return places.flatMap((place, index) => {
+      const real = chapter?.nodes[index];
+      const node: PathNode = real
+        ? { ...real, status: locked ? "locked" : real.status }
+        : { id: `${place.id}-soon`, kind: "lesson", title: "Секретный урок", skill: "vocab", xp: 50, status: "locked" } as PathNode;
+      return [{ place, node }];
     });
-  }, [chapter, user?.language]);
-  const [clock, setClock] = useState(() => londonClock());
+  }, [art, city, chapter]);
+  const tz = city?.def.tz || "UTC";
+  const [clock, setClock] = useState(() => cityClock(tz));
   const [scene, setScene] = useState<MapStop | null>(null);
   useEffect(() => {
-    const timer = window.setInterval(() => setClock(londonClock()), 30000);
+    setClock(cityClock(tz));
+    const timer = window.setInterval(() => setClock(cityClock(tz)), 30000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [tz]);
+  useEffect(() => setScene(null), [city?.def.key, chapter?.id]);
+  const pickCity = (next: WorldCity) => {
+    haptic("light");
+    setCityKey(next.def.key);
+    const open = next.chapters.find((item) => item.unlocked && !item.complete) || next.chapters[0];
+    setSectionId(open?.id || "");
+  };
   const closeScene = useCallback(() => setScene(null), []);
 
   if (!user) {
@@ -84,11 +101,12 @@ export function MapScreen() {
       <GoalStrip minutes={user.usage?.studied_minutes || 0} goal={user.daily_goal || 0} />
     </header>
   );
-  const sectionSelect = section && (path?.chapters.length || 0) > 1 && (
+  const inCity = city?.chapters || [];
+  const sectionSelect = section && inCity.length > 1 && (
     <label className="flat-select">
       <span>Раздел {section.index}</span>
       <select aria-label="Раздел" value={section.id} onChange={(event) => setSectionId(event.target.value)}>
-        {(path?.chapters || []).map((item) => (
+        {inCity.map((item) => (
           <option key={item.id} value={item.id}>
             Раздел {item.index}{item.unlocked ? "" : " · закрыт"}
           </option>
@@ -96,14 +114,33 @@ export function MapScreen() {
       </select>
     </label>
   );
+  const cityStrip = cities.length > 1 && (
+    <nav className="citystrip" aria-label="Города">
+      {cities.map((item) => (
+        <button
+          key={item.def.key}
+          type="button"
+          className={`city-pill ${item.def.key === city?.def.key ? "is-active" : ""} ${item.state === "locked" ? "is-locked" : ""} ${item.state === "soon" ? "is-soon" : ""}`}
+          aria-pressed={item.def.key === city?.def.key}
+          onClick={() => pickCity(item)}
+        >
+          {item.state === "locked" && <Lock size={13} weight="fill" />}
+          <span>{item.def.secret && item.state === "locked" ? "Секретный" : item.def.name}</span>
+          {item.state === "soon" && <i>скоро</i>}
+        </button>
+      ))}
+    </nav>
+  );
+  const cityState = city?.state || "open";
+  const total = stops.length;
 
-  if (stops.length >= 5 && section) {
+  if (mapMode && art && city) {
     const current = stops.find((stop) => stop.node.status === "current") || null;
     const stamps = stops.filter((stop) => stop.node.status === "done").length;
     const open = (stop: MapStop) => {
       if (stop.node.status === "locked") {
         haptic("error");
-        notify(section.unlocked ? "Сначала предыдущий урок." : "Этот раздел ещё закрыт.");
+        notify(cityState === "locked" ? "Секретный город открывается с Premium." : section?.unlocked === false ? "Этот раздел ещё закрыт." : "Сначала предыдущий урок.");
         return;
       }
       haptic("light");
@@ -112,25 +149,29 @@ export function MapScreen() {
     return (
       <div className="lworld" onPointerDown={() => startAmbient()}>
         <LondonMap
+          key={`${art.key}-${chapter?.id || ""}`}
+          art={art}
+          padTop={art.key === "london" ? 64 : 110}
           stops={stops}
           night={clock.night}
           bubble={bubble}
           onOpen={open}
-          onFind={(what) => {
+          onFind={(msg) => {
             haptic("success");
-            notify(what === "cat" ? "Нашёл кота с Мэрилебона! Он греется у трубы." : "Нашёл марку! Положим её в паспорт.");
+            notify(msg);
           }}
         />
         {header}
         <div className="lworld-chips">
           <span className="flat-pill is-ink lworld-clock">
             {clock.night ? <Moon size={16} weight="fill" color="#FFC22E" /> : <Sun size={16} weight="fill" color="#FFC22E" />}
-            <b>Лондон</b>
+            <b>{city.def.name}</b>
             <span>{clock.label}</span>
           </span>
           {sectionSelect}
+          {cityStrip}
         </div>
-        <div className="passport" aria-label={`Паспорт: ${stamps} из ${stops.length} штампов`}>
+        {cityState !== "soon" && <div className="passport" aria-label={`Паспорт: ${stamps} из ${stops.length} штампов`}>
           <span className="passport-seal"><Globe size={17} weight="bold" /></span>
           <span className="passport-word">PASSPORT</span>
           <span className="passport-stamps">
@@ -141,18 +182,43 @@ export function MapScreen() {
             ))}
           </span>
           <span className="passport-count">{stamps} / {stops.length}</span>
-        </div>
-        <section className="lworld-card" aria-live="polite">
-          {current ? (
+        </div>}
+        {cityState === "locked" && <div className="lmap-dim" aria-hidden />}
+        <section className={`lworld-card ${cityState !== "open" ? "is-gate" : ""}`} aria-live="polite">
+          {cityState === "locked" ? (
+            <>
+              <div className="lworld-card-row">
+                <span className="lworld-card-ic is-lock"><Lock size={24} weight="fill" /></span>
+                <div className="min-w-0 flex-1">
+                  <p className="flat-kicker">Секретный город</p>
+                  <h2>{city.def.name} · только в Premium</h2>
+                </div>
+              </div>
+              <p className="lworld-says">Свой район, свой герой ({art.voice.name}) и новые фразы. Откроется с Premium.</p>
+              <button type="button" className="flat-btn w-full" onClick={() => navigate("/premium")}>
+                <Star size={17} weight="fill" />
+                Открыть с Premium
+              </button>
+            </>
+          ) : cityState === "soon" ? (
+            <div className="lworld-card-row">
+              <span className="lworld-card-ic"><Globe size={24} weight="bold" /></span>
+              <div className="flex-1">
+                <p className="flat-kicker">Скоро</p>
+                <h2>{city.def.name}: уроки уже в пути</h2>
+              </div>
+            </div>
+          ) : current ? (
             <>
               <div className="lworld-card-row">
                 <span className="lworld-card-ic"><Coffee size={24} weight="bold" /></span>
                 <div className="min-w-0 flex-1">
-                  <p className="flat-kicker">Урок {current.place.n} из {stops.length} · {current.place.name.replace(/^Кафе · /, "")}</p>
+                  <p className="flat-kicker">Урок {current.place.n} из {total} · {current.place.name.replace(/^Кафе · /, "")}</p>
                   <h2 className="truncate">{current.node.title}</h2>
                 </div>
                 <span className="lworld-xp">+{current.node.xp}<Star size={15} weight="fill" color="#D18E00" /></span>
               </div>
+              <p className="lworld-says"><b>{art.voice.name}:</b> «{art.voice.es}»</p>
               <button type="button" className="flat-btn w-full" onClick={() => open(current)}>
                 <Play size={17} weight="fill" />
                 Начать урок
@@ -162,14 +228,16 @@ export function MapScreen() {
             <div className="lworld-card-row">
               <span className="lworld-card-ic"><SealCheck size={24} weight="bold" /></span>
               <div className="flex-1">
-                <p className="flat-kicker">{section.complete ? "Глава пройдена" : "Глава закрыта"}</p>
-                <h2>{section.complete ? "Все 9 штампов в паспорте" : section.title}</h2>
+                <p className="flat-kicker">{section?.complete ? "Глава пройдена" : "Глава закрыта"}</p>
+                <h2>{section?.complete ? `Все ${total} штампов в паспорте` : section?.title}</h2>
               </div>
             </div>
           )}
         </section>
         {scene && (
           <StreetScene
+            art={art}
+            total={total}
             place={scene.place}
             node={scene.node}
             xp={user.xp}
@@ -187,9 +255,27 @@ export function MapScreen() {
       {header}
 
       <main className="world-main">
-        {section && (
+        {cityStrip}
+        {(!section || cityState !== "open") && city && (
           <article className="world-banner">
-            <div className={`world-banner-art world-banner-${section.cityKey}`} />
+            <div className={`world-banner-art world-banner-${city.def.key}`} style={{ backgroundImage: bannerUrl(city.def.key), backgroundSize: "cover", backgroundPosition: "center" }} />
+            <div className="world-banner-copy">
+              <h1>{city.def.name}</h1>
+              <p className="world-gate">
+                {cityState === "locked" ? <><Lock size={15} weight="fill" /> Секретный город — только в Premium.</> : "Скоро: уроки этого города уже в пути."}
+              </p>
+              {cityState === "locked" && (
+                <button type="button" className="flat-btn w-full" onClick={() => navigate("/premium")}>
+                  <Star size={16} weight="fill" />
+                  Открыть с Premium
+                </button>
+              )}
+            </div>
+          </article>
+        )}
+        {section && cityState === "open" && (
+          <article className="world-banner">
+            <div className={`world-banner-art world-banner-${section.cityKey}`} style={{ backgroundImage: bannerUrl(section.cityKey), backgroundSize: "cover", backgroundPosition: "center" }} />
             <div className="world-banner-copy">
               <h1>{section.cityName}</h1>
               <div className="world-banner-row">
@@ -203,7 +289,7 @@ export function MapScreen() {
           </article>
         )}
 
-        {section && (
+        {section && cityState === "open" && (
           <div className="world-path">
             {section.doneStops.length > 0 && (
               <ol className="world-done">
