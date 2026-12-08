@@ -162,7 +162,7 @@ function GameRun({ game, onExit }: { game: GameCard; onExit: () => void }) {
         </button>
         <h1 className="gm-title">{game.name}</h1>
         <span className={`flat-pill ${left <= 10 && round && !result ? "is-coral" : "is-sun"}`} aria-label="Осталось секунд">
-          <Timer size={16} weight="bold" />{round ? left : "…"}
+          <Timer size={16} weight="bold" />{round ? `${left} с` : "…"}
         </span>
       </header>
       {round && !result && (
@@ -212,6 +212,7 @@ function PhraseRush({ items, onAnswer, onDone }: { items: RushItem[]; onAnswer: 
   return (
     <div className="flat-card gm-panel">
       <Step index={index} total={items.length} />
+      <p className="gm-rule">Переведи на изучаемый язык: нажимай слова по порядку, чтобы собрать фразу.</p>
       <h2 className="gm-prompt">{item.prompt}</h2>
       <div className="build-slot mt-3 flex flex-wrap gap-2">
         {built.map((tokenIndex) => (
@@ -272,6 +273,7 @@ function Mistake({ items, onAnswer, onDone }: { items: MistakeItem[]; onAnswer: 
         </div>
       </div>
       <p className="gm-hint">{item.prompt}</p>
+      <p className="gm-rule">В фразе одно слово лишнее. Нажми его и выбери замену.</p>
       <p className="flat-kicker mt-3">{wrong === null ? "Тапни слово, которое не на месте" : "Чем заменить?"}</p>
       <div className="mt-2 grid grid-cols-3 gap-2">
         {item.options.map((option) => (
@@ -309,6 +311,7 @@ function Pairs({ cards, onAnswer, onDone }: { cards: PairCard[]; onAnswer: (id: 
   return (
     <div className="flat-card gm-panel">
       <p className="flat-kicker gm-step">Пары: {Object.keys(links).length} из {words.length}</p>
+      <p className="gm-rule">Нажми слово слева, затем его перевод справа. Верно или нет, узнаешь в конце раунда.</p>
       <div className="gm-pairs">
         <div className="grid gap-2">
           {words.map((word) => (
