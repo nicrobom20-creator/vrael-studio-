@@ -44,8 +44,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       webApp?.ready();
       webApp?.expand();
       const onAdmin = window.location.pathname.startsWith("/admin");
-      webApp?.setHeaderColor?.(onAdmin ? "#07110c" : "#120E0B");
-      webApp?.setBackgroundColor?.(onAdmin ? "#07110c" : "#120E0B");
+      webApp?.setHeaderColor?.(onAdmin ? "#07110c" : "#FFF5DE");
+      webApp?.setBackgroundColor?.(onAdmin ? "#07110c" : "#FFF5DE");
       const pub = await api<PublicConfig>("/api/public");
       setConfig(pub);
       const initData = readInitData();

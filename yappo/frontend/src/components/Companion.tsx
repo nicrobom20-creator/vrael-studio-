@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import type { MascotId, Pose } from "../types";
+import { Parrot } from "./Parrot";
+import { prefersReducedMotion } from "../lib/motion";
 
 const RiveCompanion = lazy(() => import("./RiveCompanion").then((module) => ({ default: module.RiveCompanion })));
 
@@ -22,6 +24,7 @@ export function Companion({
   className = "",
   rivSrc,
   outfit = "",
+  outfits,
   pet = "sprout",
   tint = "",
 }: {
@@ -30,6 +33,8 @@ export function Companion({
   className?: string;
   rivSrc?: string;
   outfit?: string;
+  /** Several worn pieces at once (one per wardrobe slot). Overrides `outfit`. */
+  outfits?: string[];
   pet?: string;
   tint?: string;
 }) {
@@ -76,7 +81,7 @@ export function Companion({
       </Suspense>
     );
   }
-  return <Painted mascot={mascot} pose={pose} className={className} outfit={outfit} pet={pet} tint={tint} />;
+  return <Painted mascot={mascot} pose={pose} className={className} outfit={outfit} outfits={outfits} pet={pet} tint={tint} />;
 }
 
 const PET_SCALE: Record<string, number> = { sprout: 0.82, cub: 0.92, grown: 1, elder: 1.08 };
@@ -87,13 +92,24 @@ const TINT: Record<string, string> = {
   sea: "hue-rotate(150deg) saturate(0.85)",
 };
 
-function Painted({ mascot, pose, className, outfit = "", pet = "sprout", tint = "" }: { mascot: MascotId; pose: Pose; className: string; outfit?: string; pet?: string; tint?: string }) {
+function Painted({ mascot, pose, className, outfit = "", outfits, pet = "sprout", tint = "" }: { mascot: MascotId; pose: Pose; className: string; outfit?: string; outfits?: string[]; pet?: string; tint?: string }) {
   const shot = SHOT[pose];
   const celebrate = shot === "celebrate";
   const leading = pose === "point" || pose === "run";
   return (
     <div className={`relative h-full w-full ${className}`} style={{ transform: `scale(${PET_SCALE[pet] || 1})`, transformOrigin: "center bottom" }}>
-    <motion.img
+    {mascot === "parrot" ? (
+      <motion.div
+        className="h-full w-full"
+        style={tint && TINT[tint] ? { filter: TINT[tint] } : undefined}
+        initial={prefersReducedMotion() ? false : leading ? { x: 28, opacity: 0 } : celebrate ? { y: 16, scale: 0.92 } : false}
+        animate={{ x: 0, y: 0, scale: 1, opacity: 1 }}
+        transition={{ duration: celebrate ? 0.5 : 0.4, ease: "easeOut" }}
+      >
+        <Parrot pose={shot} className="block h-full w-full" />
+      </motion.div>
+    ) : (
+      <motion.img
       src={`/mascots/${mascot}-${shot}.webp`}
       alt=""
       draggable={false}
@@ -115,7 +131,8 @@ function Painted({ mascot, pose, className, outfit = "", pet = "sprout", tint = 
             : { duration: 3.2, repeat: Infinity, ease: "easeInOut" }
       }
     />
-    <Outfit id={outfit} />
+    )}
+    {(outfits || [outfit]).map((id) => <Outfit key={id || "none"} id={id} />)}
     </div>
   );
 }
@@ -134,12 +151,12 @@ const LOOKS: Record<string, string> = {
   bowtie: "bottom-[22%] left-[40%] right-[40%] h-[7%] rounded-sm bg-[#7a2433]",
   earrings: "left-[18%] right-[18%] top-[34%] h-2 rounded-full bg-[#f6e6bf]",
   satchel: "bottom-[20%] right-[6%] h-[22%] w-[16%] rounded-b-2xl rounded-t-md bg-[#8a5a32]",
-  trench: "bottom-[6%] left-[16%] right-[16%] top-[36%] rounded-b-[42%] bg-[#3e4a43]/85",
-  hoodie: "bottom-[8%] left-[18%] right-[18%] top-[34%] rounded-b-[36%] bg-[#243044]/90",
-  linen: "bottom-[10%] left-[20%] right-[20%] top-[36%] rounded-b-[30%] bg-[#f3efe2]/80",
-  wrap: "bottom-[12%] left-[10%] right-[18%] top-[32%] -rotate-6 rounded-b-[40%] bg-[#f4e4c4]/75",
+  trench: "bottom-[16%] left-[30%] right-[30%] top-[50%] rounded-b-[45%] rounded-t-[30%] border-[2.5px] border-[#161B3D] bg-[#C9A066]",
+  hoodie: "bottom-[16%] left-[30%] right-[30%] top-[50%] rounded-b-[40%] rounded-t-[30%] border-[2.5px] border-[#161B3D] bg-[#4FA3FF]",
+  linen: "bottom-[16%] left-[31%] right-[31%] top-[51%] rounded-b-[40%] rounded-t-[30%] border-[2.5px] border-[#161B3D] bg-[#FFF5DE]",
+  wrap: "bottom-[18%] left-[28%] right-[32%] top-[50%] -rotate-6 rounded-b-[40%] border-[2.5px] border-[#161B3D] bg-[#FF6159]",
   snow: "left-[20%] top-[20%] h-3 w-3 rotate-45 bg-white/90",
-  cape: "bottom-[8%] left-[12%] right-[12%] top-[34%] rounded-b-[40%] bg-[#7a2d3b]/80",
+  cape: "bottom-[14%] left-[26%] right-[26%] top-[48%] -z-10 rounded-b-[40%] border-[2.5px] border-[#161B3D] bg-[#C93A38]",
   crown: "left-[30%] right-[30%] top-[6%] h-[12%] rounded-t-full border-2 border-[#e7c98a] bg-[#f6e6bf]/80",
   lantern: "bottom-[28%] right-[8%] h-4 w-3 rounded-full bg-[#f6e6bf] shadow-[0_0_12px_#e7c98a]",
   velvet: "bottom-[18%] left-[24%] right-[24%] h-[14%] rounded-full bg-[#4a2148]",

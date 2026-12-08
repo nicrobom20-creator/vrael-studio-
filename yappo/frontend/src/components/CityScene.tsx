@@ -1,4 +1,3 @@
-import { motion } from "framer-motion";
 
 const CITY: Record<string, string> = {
   en: "london",
@@ -86,29 +85,49 @@ export function pathSpots(language: string, count: number) {
   });
 }
 
-export function CityScene({ language = "fr", eager = true }: { language?: string; eager?: boolean }) {
+const INK = "#161B3D";
+const LANDMARK: Record<string, string> = {
+  london: `<rect x="252" y="150" width="26" height="130" fill="#FFD86A" stroke="${INK}" stroke-width="3"/><path d="M249 150 L265 112 L281 150Z" fill="#2E7BE0" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/><circle cx="265" cy="176" r="9" fill="#fff" stroke="${INK}" stroke-width="3"/><path d="M265 176 v-5 M265 176 l4 2" stroke="${INK}" stroke-width="2" stroke-linecap="round"/>`,
+  paris: `<path d="M265 96 L246 280 H258 L265 226 L272 280 H284Z" fill="#FF8D7C" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/><path d="M252 210 H278 M256 170 H274" stroke="${INK}" stroke-width="3"/>`,
+  madrid: `<rect x="236" y="196" width="60" height="84" fill="#FFD86A" stroke="${INK}" stroke-width="3"/><path d="M236 196 C246 160 286 160 296 196Z" fill="#FF6159" stroke="${INK}" stroke-width="3"/>`,
+  berlin: `<rect x="230" y="200" width="70" height="80" fill="#DDE4FF" stroke="${INK}" stroke-width="3"/><rect x="236" y="186" width="58" height="14" fill="#79D13C" stroke="${INK}" stroke-width="3"/><path d="M244 280 V214 M258 280 V214 M272 280 V214 M286 280 V214" stroke="${INK}" stroke-width="3"/>`,
+  beijing: `<path d="M226 200 H304 L292 186 H238Z" fill="#FF6159" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/><rect x="236" y="200" width="58" height="80" fill="#FFD86A" stroke="${INK}" stroke-width="3"/><path d="M230 236 H300 L290 224 H240Z" fill="#FF6159" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/>`,
+};
+
+function skyline(city: string) {
+  const blocks = [
+    [0, 210, 44], [40, 186, 36], [72, 226, 40], [108, 170, 30], [134, 204, 46], [176, 232, 40], [310, 196, 34], [340, 222, 30], [366, 180, 36],
+  ]
+    .map(([x, y, w], index) => {
+      const h = 290 - y;
+      const top = index % 3 === 0 ? "#6877D6" : index % 3 === 1 ? "#5C6BCB" : "#8C9AE6";
+      let windows = "";
+      for (let row = y + 12; row < 270; row += 18) windows += `<rect x="${x + 8}" y="${row}" width="6" height="7" rx="1" fill="#FFD24A" opacity="${(row + x) % 3 ? 1 : 0.35}"/>`;
+      return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${top}" stroke="${INK}" stroke-width="3"/>${windows}`;
+    })
+    .join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+<rect width="400" height="300" fill="#CFE8FF"/>
+<circle cx="72" cy="78" r="26" fill="#FFC22E" stroke="${INK}" stroke-width="3"/>
+<path d="M276 70 h46 a14 14 0 0 0 0 -28 a20 20 0 0 0 -38 -6 a14 14 0 0 0 -8 34Z" fill="#fff" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/>
+${blocks}${LANDMARK[city] || ""}
+<rect x="-4" y="278" width="408" height="30" fill="#79D13C" stroke="${INK}" stroke-width="3"/>
+</svg>`;
+}
+
+const cache = new Map<string, string>();
+
+/** Flat city backdrop (style 1): plain sky, outlined skyline, one landmark. No photos, no gradients. */
+export function CityScene({ language = "fr" }: { language?: string; eager?: boolean }) {
   const city = cityOf(language);
-  const src = `/art/${city}-540.webp`;
-  const srcSet = `/art/${city}-360.webp 360w, /art/${city}-540.webp 540w, /art/${city}-720.webp 720w`;
+  let svg = cache.get(city);
+  if (!svg) {
+    svg = skyline(city);
+    cache.set(city, svg);
+  }
   return (
-    <div className="absolute inset-0 overflow-hidden bg-[#1c140f]">
-      <img
-        src={src}
-        srcSet={srcSet}
-        sizes="100vw"
-        alt=""
-        decoding="async"
-        {...{ fetchpriority: eager ? "high" : "low" }}
-        loading={eager ? "eager" : "lazy"}
-        className="absolute inset-0 h-full w-full object-cover"
-      />
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/40 via-transparent to-black/35" />
-      <motion.div
-        className="pointer-events-none absolute inset-x-0 top-[18%] h-24 bg-gradient-to-b from-white/10 to-transparent"
-        animate={{ opacity: [0.12, 0.28, 0.12], y: [0, 12, 0] }}
-        transition={{ duration: 14, repeat: Infinity, ease: "easeInOut" }}
-      />
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#120e0b]/70 to-transparent" />
+    <div className="city-backdrop" aria-hidden>
+      <div className="city-backdrop-art" dangerouslySetInnerHTML={{ __html: svg }} />
     </div>
   );
 }

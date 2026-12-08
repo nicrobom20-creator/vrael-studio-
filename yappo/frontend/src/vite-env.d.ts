@@ -22,6 +22,7 @@ interface TelegramWebApp {
   };
   openInvoice?: (url: string, callback?: (status: "paid" | "cancelled" | "failed" | "pending") => void) => void;
   openTelegramLink?: (url: string) => void;
+  BackButton?: { show: () => void; hide: () => void; onClick: (cb: () => void) => void; offClick: (cb: () => void) => void };
 }
 
 interface Window {
