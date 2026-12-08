@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useMemo, useState } from "react";
-import { Fire, Play, Star } from "../components/icons";
+import { Fire, Lightbulb, Play, Star } from "../components/icons";
 import { useNavigate, useParams } from "react-router-dom";
 import { ApiError, api, followCheckout, haptic } from "../api";
 import { CityScene } from "../components/CityScene";
@@ -37,6 +37,8 @@ export function TrialScreen() {
   const [hintText, setHintText] = useState("");
   const [hintStage, setHintStage] = useState(0);
   const [hintsLeft, setHintsLeft] = useState<number | null>(null);
+  const [hidden, setHidden] = useState<number[]>([]);
+  const [hintPair, setHintPair] = useState<number | null>(null);
   const [combo, setCombo] = useState(0);
   const [hearts, setHearts] = useState(5);
   const [praise, setPraise] = useState("");
@@ -77,6 +79,8 @@ export function TrialScreen() {
     setNote("");
     setHintText("");
     setHintStage(0);
+    setHidden([]);
+    setHintPair(null);
     if (step?.type === "build") {
       setPool(shuffle([...(step.answer as string[]), ...(step.extra || [])]));
     }
@@ -108,7 +112,8 @@ export function TrialScreen() {
 
   if (!user) return null;
   const learner = user;
-  const mascot = (learner.mascot || "parrot") as MascotId;
+  // The flat style has a single vector companion; the old raster mascots no longer fit it.
+  const mascot: MascotId = "parrot";
 
   async function finish() {
     try {
@@ -217,23 +222,80 @@ export function TrialScreen() {
     else wrong(beat.note);
   }
 
-  async function askHint() {
-    if (!lesson) return;
+  /**
+   * Hints depend on the step type and never show the first letter of a translation.
+   * The server is only asked to spend one of today's hints; the text is built here
+   * so it fits what the player is looking at.
+   * Returns false when there is no hint left.
+   */
+  async function askHint(): Promise<boolean> {
+    if (!lesson || !step) return false;
     try {
-      const result = await api<{ text: string; remaining: number; slow?: boolean; phrase?: string }>("/api/hints", {
+      const result = await api<{ text: string; remaining: number }>("/api/hints", {
         method: "POST",
         body: JSON.stringify({ lesson_id: lesson.id, step_index: index, stage: Math.min(3, hintStage + 1) }),
       });
-      setHintStage((value) => Math.min(3, value + 1));
-      setHintText(result.text);
+      const stage = Math.min(3, hintStage + 1);
+      setHintStage(stage);
       setHintsLeft(result.remaining);
-      if (result.slow && result.phrase) void speakAloud(result.phrase, lesson.tts, 0.75);
+      const tts = lesson.tts;
+      const spoken = step.tts || step.phrase || step.word || "";
+      const options = step.options || [];
+      const wrongLeft = () => options.map((_, i) => i).filter((i) => i !== step.answer && !hidden.includes(i));
+      const dropWrong = (count: number) => {
+        const pool = shuffle(wrongLeft());
+        const gone = pool.slice(0, Math.max(0, Math.min(count, pool.length - 1)));
+        if (!gone.length) return 0;
+        setHidden((items) => [...items, ...gone]);
+        if (picked != null && gone.includes(picked)) setPicked(null);
+        return gone.length;
+      };
+      if (step.type === "listen") {
+        if (stage === 1) {
+          void speakAloud(spoken, tts, 0.7);
+          setHintText("Играю медленнее. Слушай слово за словом.");
+        } else if (stage === 2) {
+          setHintText(`Звучит так: «${step.phrase || step.tts || step.word || ""}»`);
+        } else {
+          dropWrong(2);
+          setHintText("Убрал два неверных варианта. Выбери из оставшихся.");
+        }
+      } else if (step.type === "choice" || step.type === "gap" || step.type === "speed") {
+        const gone = dropWrong(1);
+        const left = options.length - hidden.length - gone;
+        setHintText(gone ? `Убрал один неверный вариант. Осталось ${left}.` : step.explain || "Неверных вариантов больше не убрать, выбирай.");
+      } else if (step.type === "dictate") {
+        const words = (step.phrase || "").split(/\s+/).filter(Boolean);
+        if (stage === 1) {
+          void speakAloud(step.phrase || "", tts, 0.7);
+          setHintText(`Играю медленнее. В фразе ${words.length} ${wordsWord(words.length)}.`);
+        } else if (stage === 2) {
+          setHintText(`Начало: ${words.slice(0, Math.min(2, Math.max(1, words.length - 1))).join(" ")} …`);
+        } else {
+          setHintText(words.map((word, i) => (i === 0 || i === words.length - 1 ? word : "_".repeat(Math.min(5, word.length)))).join(" "));
+        }
+      } else if (step.type === "match" && step.pairs) {
+        const open = step.pairs.map((_, i) => i).filter((i) => !matched.includes(i));
+        const next = open.find((i) => i !== hintPair) ?? open[0];
+        if (next === undefined) return true;
+        setHintPair(next);
+        setLeftPick(null);
+        setHintText(`Подсветил пару: «${step.pairs[next].left}» и её перевод.`);
+      } else if (step.type === "talk" && step.beats) {
+        const wrongBeats = step.beats.map((_, i) => i).filter((i) => !step.beats?.[i].best && !hidden.includes(i));
+        if (wrongBeats.length) setHidden((items) => [...items, wrongBeats[Math.floor(Math.random() * wrongBeats.length)]]);
+        setHintText("Убрал один неподходящий ответ. Выбери тот, что вежливее и по делу.");
+      } else {
+        setHintText(step.hint || result.text);
+      }
+      return true;
     } catch (error) {
       if (error instanceof ApiError && error.status === 429) {
         setHintText("Подсказки на сегодня закончились.");
         setHintsLeft(0);
         notify("В Premium — 10 подсказок в день.");
       } else notify(error instanceof Error ? error.message : "Подсказка не открылась");
+      return false;
     }
   }
 
@@ -321,7 +383,7 @@ export function TrialScreen() {
           </div>
         </motion.div>
       )}
-      <div className={done ? "hidden" : "absolute inset-x-0 bottom-0 z-20 flex flex-col items-center px-3 pb-[max(16px,env(safe-area-inset-bottom))]"}>
+      <div className={done ? "hidden" : "lesson-dock absolute inset-x-0 bottom-0 z-20 flex flex-col items-center px-3 pb-[max(16px,env(safe-area-inset-bottom))]"}>
         <AnimatePresence mode="wait">
           <motion.div
             key={done ? "done" : index}
@@ -342,7 +404,7 @@ export function TrialScreen() {
                 <Companion mascot={mascot} pose={pose} className="h-full w-full" />
               </div>
               <div className="text-xs leading-snug text-cream/70">
-                {praise || (done ? "Готово. Тропа открыта." : "Спутник ждёт твою фразу.")}
+                {praise || (done ? "Готово. Тропа открыта." : stepHelp(step.type))}
               </div>
             </div>
             {done ? (
@@ -374,6 +436,8 @@ export function TrialScreen() {
                     setPool((items) => [...items, token]);
                   }}
                   heard={heard}
+                  hidden={hidden}
+                  hintPair={hintPair}
                   onPlay={() => speakAloud(step.tts || step.word || step.phrase || "", lesson.tts)}
                   onSlow={() => speakAloud(step.tts || step.word || step.phrase || "", lesson.tts, 0.75)}
                 />
@@ -399,7 +463,7 @@ export function TrialScreen() {
               <div>
                 <div className="font-display text-xl leading-tight">{step.prompt}</div>
                 <div className="mt-3 grid gap-2">
-                  {step.beats?.map((beat, beatIndex) => (
+                  {step.beats?.map((beat, beatIndex) => hidden.includes(beatIndex) ? null : (
                     <button
                       key={beat.text}
                       type="button"
@@ -430,6 +494,8 @@ export function TrialScreen() {
                   });
                 }}
                 onNext={advance}
+                hintsLeft={hintsRemain}
+                onHint={askHint}
               />
             ) : (
               <StepBody
@@ -453,6 +519,8 @@ export function TrialScreen() {
                   setPool((items) => [...items, token]);
                 }}
                 heard={heard}
+                hidden={hidden}
+                hintPair={hintPair}
                 onPlay={() => speakAloud(step.tts || step.word || step.phrase || "", lesson.tts)}
                 onSlow={() => speakAloud(step.tts || step.word || step.phrase || "", lesson.tts, 0.75)}
               />
@@ -496,12 +564,13 @@ export function TrialScreen() {
             )}
             {step.type === "dictate" && checked && <GoldButton onClick={goNext}>Дальше</GoldButton>}
             {step.type === "talk" && checked && <GoldButton onClick={goNext}>Дальше</GoldButton>}
-            {!checked && (
-              <button type="button" className="mt-2 w-full text-center text-xs text-gold2" onClick={() => void askHint()}>
-                Подсказка · осталось {hintsRemain}
+            {!checked && step.type !== "vocab" && hintsRemain > 0 && (
+              <button type="button" className="hint-btn" onClick={() => void askHint()}>
+                <Lightbulb size={16} weight="fill" />
+                Подсказка{hintStage > 0 ? " ещё" : ""} · осталось {hintsRemain}
               </button>
             )}
-            {hintText && <p className="mt-2 text-center text-sm text-cream/80">{hintText}</p>}
+            {hintText && <p className="hint-text" aria-live="polite">{hintText}</p>}
             {hintsRemain === 0 && (
               <button type="button" className="mt-2 w-full text-center text-xs text-gold2 underline" onClick={() => navigate("/premium")}>
                 Подсказки кончились. Купить Premium — 10 в день
@@ -517,12 +586,6 @@ export function TrialScreen() {
         </div>
         <div className="mb-2 text-[11px] font-extrabold text-cream/70">
           {done ? lesson.steps.length : index + 1} / {lesson.steps.length}
-        </div>
-        <div className="grid w-full grid-cols-2 gap-2">
-          <div className="flat-chip">
-            Сегодня {user.usage.studied_minutes}/{user.daily_goal} мин
-          </div>
-          <div className="flat-chip">Серия {user.streak} дн.</div>
         </div>
       </div>
     </div>
@@ -544,6 +607,8 @@ function StepBody(props: {
   onTake: (token: string) => void;
   onDrop: (token: string) => void;
   heard: string;
+  hidden: number[];
+  hintPair: number | null;
   onPlay: () => void;
   onSlow?: () => void;
 }) {
@@ -579,6 +644,7 @@ function StepBody(props: {
         </div>
         <div className="mt-3 grid gap-2">
           {step.options?.map((option, optionIndex) => {
+            if (props.hidden.includes(optionIndex)) return null;
             const chosen = props.picked === optionIndex;
             const good = props.checked && optionIndex === step.answer;
             const bad = props.checked && chosen && optionIndex !== step.answer;
@@ -613,7 +679,7 @@ function StepBody(props: {
                 disabled={props.matched.includes(pairIndex)}
                 onClick={() => props.onLeft(pairIndex)}
                 className={`choice-btn match-btn ${
-                  props.matched.includes(pairIndex) ? "is-matched" : props.leftPick === pairIndex ? "choice-on" : ""
+                  props.matched.includes(pairIndex) ? "is-matched" : props.leftPick === pairIndex ? "choice-on" : props.hintPair === pairIndex ? "is-hint" : ""
                 }`}
               >
                 {pair.left}
@@ -626,7 +692,7 @@ function StepBody(props: {
                 key={step.pairs?.[pairIndex].right}
                 disabled={props.matched.includes(pairIndex)}
                 onClick={() => props.onRight(pairIndex)}
-                className={`choice-btn match-btn ${props.matched.includes(pairIndex) ? "is-matched" : ""}`}
+                className={`choice-btn match-btn ${props.matched.includes(pairIndex) ? "is-matched" : props.hintPair === pairIndex ? "is-hint" : ""}`}
               >
                 {step.pairs?.[pairIndex].right}
               </button>
@@ -669,6 +735,30 @@ function StepBody(props: {
       {props.heard && <div className="mt-2 text-sm text-gold2">Слышу: {props.heard}</div>}
     </div>
   );
+}
+
+/** One-line "what to do" for the companion, by step type. */
+function stepHelp(type: Step["type"]) {
+  switch (type) {
+    case "listen": return "Нажми ▶, послушай и выбери перевод.";
+    case "choice": return "Выбери правильный вариант.";
+    case "gap": return "Выбери слово, которое подходит в пропуск.";
+    case "speed": return "Отвечай быстро: таймер идёт.";
+    case "match": return "Нажми слово слева, потом его перевод справа.";
+    case "build": return "Собери фразу из слов по порядку.";
+    case "dictate": return "Послушай и напиши, что услышал.";
+    case "talk": return "Выбери лучший ответ в разговоре.";
+    case "speak": return "Нажми на микрофон и скажи фразу вслух.";
+    case "vocab": return "Послушай слово и запомни его.";
+    default: return "Давай разберёмся вместе.";
+  }
+}
+
+function wordsWord(count: number) {
+  const mod10 = count % 10, mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return "слово";
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "слова";
+  return "слов";
 }
 
 function LimitNote({ text, onBack, onPremium }: { text: string; onBack: () => void; onPremium?: () => void }) {
