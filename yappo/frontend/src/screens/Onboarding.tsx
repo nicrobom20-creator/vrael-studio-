@@ -6,6 +6,7 @@ import { Companion } from "../components/Companion";
 import { CityScene } from "../components/CityScene";
 import { GoldButton } from "../components/World";
 import { LEVEL_COPY } from "../lib/plans";
+import { StarsAmount, rubPrice, useStarsPrices } from "../components/StarsCheckout";
 import { useApp } from "../state";
 import type { MascotId, User } from "../types";
 
@@ -38,6 +39,9 @@ export function Onboarding() {
   const { config, user, setUser, notify } = useApp();
   const navigate = useNavigate();
   const telegramTrial = Boolean(user?.has_telegram && !user?.is_guest);
+  const { starsPrices, starsPricesState } = useStarsPrices();
+  const rubMonth = rubPrice(config?.prices.month);
+  const rubYear = rubPrice(config?.prices.year);
   const [phase, setPhase] = useState<Phase>("langs");
   const [languages, setLanguages] = useState<string[]>(["en"]);
   const [level, setLevel] = useState("start");
@@ -366,7 +370,24 @@ export function Onboarding() {
           )}
           {phase === "trial" && !telegramTrial && (
             <div className="glass p-4 text-sm leading-relaxed">
-              <p>Почта сразу на бесплатном тарифе. Premium снимает лимиты уроков и собеседника: 199 ₽ в месяц или 1999 ₽ в год.</p>
+              <p>
+                Почта сразу на бесплатном тарифе. Premium снимает лимиты уроков и собеседника:{" "}
+                {starsPricesState === "ready" && starsPrices ? (
+                  <>
+                    <StarsAmount state={starsPricesState} value={starsPrices.month} /> в месяц или{" "}
+                    <StarsAmount state={starsPricesState} value={starsPrices.year} /> в год
+                    {rubMonth !== "—" && (
+                      <>
+                        {" "}(картой или СБП: <span className="whitespace-nowrap">{rubMonth} ₽</span> в месяц или{" "}
+                        <span className="whitespace-nowrap">{rubYear} ₽</span> в год)
+                      </>
+                    )}
+                    .
+                  </>
+                ) : (
+                  <>{rubMonth} ₽ в месяц или {rubYear} ₽ в год.</>
+                )}
+              </p>
             </div>
           )}
         </div>

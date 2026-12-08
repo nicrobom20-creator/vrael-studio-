@@ -1,18 +1,22 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { openLegal } from "./LegalScreen";
 import { Companion } from "../components/Companion";
 import { MuteButton } from "../components/Shell";
 import { Atmosphere } from "../components/World";
 import { premiumStatusLine } from "../lib/premium";
+import { StarsPayActions, StarsPlanTiles, useStarsCheckout, useStarsPrices } from "../components/StarsCheckout";
+import type { StarsPlan } from "../lib/stars";
 import { useApp } from "../state";
 import type { MascotId } from "../types";
 
 export function ProfileScreen() {
-  const { user, config } = useApp();
+  const { user } = useApp();
+  const [plan, setPlan] = useState<StarsPlan>("year");
+  const { starsPrices, starsPricesState } = useStarsPrices();
+  const { busy, starsNote, checking, pay, payStars } = useStarsCheckout(plan);
   if (!user) return null;
   const mascot = (user.mascot || "parrot") as MascotId;
-  const month = rub(config?.prices.month, "199");
-  const year = rub(config?.prices.year, "1999");
   const ratio = user.level_goal ? Math.min(100, (user.level_xp / user.level_goal) * 100) : 0;
   return (
     <Atmosphere language={user.language}>
@@ -45,15 +49,28 @@ export function ProfileScreen() {
             <Link to="/premium" className="mt-3 inline-block text-sm text-gold2 underline">Продлить</Link>
           </div>
         ) : (
-          <Link to="/premium" className="mt-3 block glass border border-[#e7c98a] p-4">
+          <div className="mt-3 glass border border-[#e7c98a] p-4">
             <div className="font-display text-3xl leading-tight">Купить Premium</div>
             <ul className="mt-3 space-y-1 text-sm text-cream/80">
               <li>Уроки и разговоры без дневного лимита</li>
               <li>10 подсказок в день и 15 минут звонка</li>
               <li>Плащ, корона и фонарь в гардеробе</li>
             </ul>
-            <div className="mt-3 font-display text-2xl text-gold2">{month} ₽/мес · {year} ₽/год</div>
-          </Link>
+            {starsNote && (
+              <div className="mt-3 text-sm text-cream" role="status">
+                {starsNote}
+              </div>
+            )}
+            <div className="mt-5">
+              <StarsPlanTiles plan={plan} onPlan={setPlan} starsPrices={starsPrices} starsPricesState={starsPricesState} />
+            </div>
+            <StarsPayActions
+              busy={busy}
+              checking={checking}
+              onStars={() => void payStars()}
+              onCard={() => void pay()}
+            />
+          </div>
         )}
         <div className="mt-3 grid grid-cols-2 gap-2">
           <Link className="gold-btn grid h-11 place-items-center text-sm" to="/shop">Гардероб</Link>
@@ -97,11 +114,6 @@ export function ProfileScreen() {
       </div>
     </Atmosphere>
   );
-}
-
-function rub(value: string | undefined, fallback: string) {
-  const number = Number(value ?? fallback);
-  return Number.isFinite(number) ? String(Math.round(number)) : fallback;
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
