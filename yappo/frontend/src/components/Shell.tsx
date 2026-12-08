@@ -99,8 +99,7 @@ export function DailyGoalChip({ minutes, goal }: { minutes: number; goal: number
 export function GoalStrip({ minutes, goal }: { minutes: number; goal: number }) {
   if (goal <= 0) return null;
   const done = minutes >= goal;
-  const cells = Math.min(15, Math.max(5, goal));
-  const lit = Math.round((Math.min(minutes, goal) / goal) * cells);
+  const ratio = Math.min(1, minutes / goal);
   return (
     <div className={`goal-strip ${done ? "is-done" : ""}`} aria-label={done ? `Цель дня выполнена, ${minutes} из ${goal} минут` : `Цель дня ${minutes} из ${goal} минут`}>
       <span className="goal-strip-copy">
@@ -108,9 +107,7 @@ export function GoalStrip({ minutes, goal }: { minutes: number; goal: number }) 
         <b>{done ? "Выполнена" : `${minutes} / ${goal} мин`}</b>
       </span>
       <span className="goal-strip-bar" aria-hidden>
-        {Array.from({ length: cells }, (_, index) => (
-          <i key={index} className={index < lit ? "on" : ""} />
-        ))}
+        {minutes > 0 && <i style={{ width: `${Math.max(ratio * 100, 8)}%` }} />}
       </span>
     </div>
   );
@@ -169,7 +166,7 @@ export function TopStats({
         </div>
       </div>
       <div className="mt-3 min-w-0 px-2 text-center">
-        <div className="truncate font-display text-[24px] font-extrabold leading-none text-cream">{title}</div>
+        <div className="line-clamp-2 font-display text-[22px] font-extrabold leading-tight text-cream">{title}</div>
         <div className="mt-1.5 truncate text-[11px] font-bold uppercase tracking-[0.12em] text-cream/60">{subtitle}</div>
       </div>
     </header>

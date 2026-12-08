@@ -56,6 +56,13 @@ const NIGHT: Theme = {
   blocks: [{ top: "#4553B5", front: "#37439F" }, { top: "#4553B5", front: "#37439F" }, { top: "#4C5ABD", front: "#3B47A5" }, { top: "#4C5ABD", front: "#3B47A5" }, { top: "#4C5ABD", front: "#3B47A5" }, { top: "#FF8D7C", front: "#E5564D" }, { top: "#FFD86A", front: "#F0A81C" }],
   win: "#FFD24A", winDim: "#2B3688", litRatio: 0.8, glowOp: 0.3, park: "#2F9A56",
 };
+/** Calm light palette used for every hour: the map must stay readable, the clock chip still shows day/night. */
+const CALM: Theme = {
+  ground: "#F5F0E1", road: "#FFFFFF", roadLine: "#EAE4CF",
+  blocks: [{ top: "#FBF8EE", front: "#E9E3CF" }, { top: "#EFF3FB", front: "#DAE2F4" }, { top: "#FBF8EE", front: "#E9E3CF" }, { top: "#F7EFE6", front: "#EAD9C6" }],
+  win: "#C9D0E8", winDim: "#D6DBEC", litRatio: 0.3, glowOp: 0, park: "#A8DB8C",
+};
+const SOFT = "#CFC7AE";
 const DAY: Theme = {
   ground: "#7FC8F8", road: "#FFF5DE", roadLine: "#C9C2AA",
   blocks: [{ top: "#FFFFFF", front: "#DDE4FF" }, { top: "#FFFFFF", front: "#DDE4FF" }, { top: "#DDE4FF", front: "#B9C5F5" }, { top: "#DDE4FF", front: "#B9C5F5" }, { top: "#FFF5DE", front: "#F4E2B4" }, { top: "#FF8D7C", front: "#E5564D" }, { top: "#FFD86A", front: "#F0A81C" }],
@@ -147,7 +154,8 @@ function landmarks(t: Theme) {
 }
 
 function build(night: boolean) {
-  const t = night ? NIGHT : DAY;
+  void night; void NIGHT; void DAY;
+  const t = CALM;
   const R = rng(11);
   const L = landmarks(t);
   const layers: { y: number; svg: string }[] = [];
@@ -174,12 +182,13 @@ function build(night: boolean) {
     while (x < VIEW.x + VIEW.w) {
       const w = 22 + Math.round(R() * 18) + (y > 400 ? 4 : 0);
       const h = 10 + Math.round(R() * 20);
-      if (R() > 0.28 && !blocked(x, y, w, d + h)) {
+      if (R() > 0.7 && !blocked(x, y, w, d + h)) {
         const c = t.blocks[Math.floor(R() * t.blocks.length)];
-        let s = rect(x, y + d, w, h, c.front, 0, 2.2) + rect(x, y, w, d, c.top, 0, 2.2);
+        const soft = (yy: number, hh: number, fill: string) => `<rect x="${x}" y="${yy}" width="${w}" height="${hh}" fill="${fill}" stroke="${SOFT}" stroke-width="1.6" stroke-linejoin="round"/>`;
+        let s = soft(y + d, h, c.front) + soft(y, d, c.top);
         const rows = Math.max(1, Math.floor(h / 9));
         for (let r = 0; r < rows; r++) for (let k = 0; k < Math.floor(w / 9); k++) {
-          if (R() < 0.45) s += `<rect x="${(x + 4 + k * 9).toFixed(1)}" y="${y + d + 3 + r * 9}" width="4" height="5" rx="1" fill="${R() < t.litRatio ? t.win : t.winDim}"/>`;
+          if (R() < 0.3) s += `<rect x="${(x + 4 + k * 9).toFixed(1)}" y="${y + d + 3 + r * 9}" width="4" height="5" rx="1" fill="${R() < t.litRatio ? t.win : t.winDim}"/>`;
         }
         layers.push({ y: y + d + h, svg: s });
       }
@@ -187,41 +196,37 @@ function build(night: boolean) {
     }
     y += d + 10 + Math.round(R() * 6);
   }
-  layers.push({ y: 522, svg: `<rect x="-40" y="510" width="146" height="13" fill="${t.road}" ${ol(2.4)}/><path d="M-36 516.5 H100" stroke="${t.roadLine}" stroke-width="1.6" stroke-dasharray="6 6"/>` });
-  place("plane", 58, 521, 1.25); place("hTower", 92, 580); place("paddington", 58, 484); place("cafe", 196, 362);
-  place("oxford", 226, 404); place("picc", 300, 451, 0.95); place("bigBen", 268, 530, 0.85); place("borough", 350, 540, 0.85);
-  place("tower", 352, 502, 0.8); place("pub", 376, 562, 0.8); place("bus", 366, 420);
-  [[132, 462, 0], [152, 470, 1], [186, 462, 0], [178, 488, 1], [128, 540, 1], [160, 548, 0], [190, 538, 1], [118, 490, 0], [196, 520, 0]].forEach(([x, yy, c]) => place(c ? "tree2" : "tree", x, yy));
+  layers.push({ y: 522, svg: `<rect x="-40" y="510" width="146" height="13" fill="${t.road}" stroke="${SOFT}" stroke-width="1.6"/>` });
+  place("plane", 58, 521, 1.25); place("paddington", 58, 484); place("cafe", 196, 362);
+  place("bigBen", 268, 530, 0.85); place("tower", 352, 502, 0.8);
+  [[196, 456, 0], [200, 512, 1], [116, 548, 1], [196, 548, 0]].forEach(([x, yy, c]) => place(c ? "tree2" : "tree", x, yy));
   [[232, 238], [250, 226], [272, 240], [286, 230], [262, 252]].forEach(([x, yy], i) => place(i % 2 ? "tree2" : "tree", x, yy, 0.9));
-  if (night) [[150, 424], [196, 420], [248, 418], [300, 412], [360, 408], [168, 306], [174, 380], [104, 330], [210, 470], [260, 508], [342, 536]].forEach(([x, yy]) => place("lamp", x, yy));
+  if (false as boolean) [[150, 424], [196, 420], [248, 418], [300, 412], [360, 408], [168, 306], [174, 380], [104, 330], [210, 470], [260, 508], [342, 536]].forEach(([x, yy]) => place("lamp", x, yy));
   layers.sort((a, b) => a.y - b.y);
 
   // ground layer
   const rv = smooth(RIVER);
   let ground = `<rect x="${VIEW.x - 200}" y="${VIEW.y - 200}" width="${VIEW.w + 400}" height="${VIEW.h + 400}" fill="${t.ground}"/>`;
-  ground += `<path d="${rv}" fill="none" stroke="${INK}" stroke-width="46" stroke-linecap="round"/><path d="${rv}" fill="none" stroke="#4FA3FF" stroke-width="38" stroke-linecap="round"/>`;
+  ground += `<path d="${rv}" fill="none" stroke="#6FB2E6" stroke-width="42" stroke-linecap="round"/><path d="${rv}" fill="none" stroke="#9AD3F7" stroke-width="36" stroke-linecap="round"/>`;
   ground += `<path d="${rv}" fill="none" stroke="#CFE8FF" stroke-width="2.4" stroke-dasharray="10 18" stroke-linecap="round" transform="translate(0 -6)"/><path d="${rv}" fill="none" stroke="#CFE8FF" stroke-width="2.4" stroke-dasharray="8 22" stroke-linecap="round" transform="translate(0 7)"/>`;
-  ground += `<text x="26" y="626" font-family="Onest" font-size="11" font-weight="800" fill="#CFE8FF" transform="rotate(-4 26 626)" letter-spacing="1.5">ТЕМЗА</text>`;
-  ground += `<path d="${smooth([...PARK, PARK[0]], 0.7)}" fill="${t.park}" ${ol(3)}/><ellipse cx="165" cy="506" rx="22" ry="9" fill="#4FA3FF" ${ol(2.4)} transform="rotate(-12 165 506)"/>`;
-  ground += `<ellipse cx="255" cy="232" rx="68" ry="42" fill="${t.park}" ${ol(3)}/>`;
-  const label = night ? "#C7F2CF" : "#1F6E2A";
+  ground += `<text x="26" y="626" font-family="Onest" font-size="11" font-weight="800" fill="#3D86C2" transform="rotate(-4 26 626)" letter-spacing="1.5">ТЕМЗА</text>`;
+  ground += `<path d="${smooth([...PARK, PARK[0]], 0.7)}" fill="${t.park}" stroke="#86C468" stroke-width="2" stroke-linejoin="round"/><ellipse cx="165" cy="506" rx="22" ry="9" fill="#9AD3F7" stroke="#6FB2E6" stroke-width="2" transform="rotate(-12 165 506)"/>`;
+  ground += `<ellipse cx="255" cy="232" rx="68" ry="42" fill="${t.park}" stroke="#86C468" stroke-width="2"/>`;
+  const label = "#3E8A3C";
   ground += `<text x="162" y="580" font-family="Onest" font-size="8" font-weight="800" fill="${label}" text-anchor="middle">HYDE PARK</text><text x="255" y="285" font-family="Onest" font-size="8" font-weight="800" fill="${label}" text-anchor="middle">REGENT'S PARK</text>`;
-  for (const [k, pts] of Object.entries(ROADS)) ground += `<path d="${smooth(pts)}" fill="none" stroke="${INK}" stroke-width="${ROAD_W[k] + 4}" stroke-linecap="round"/>`;
+  for (const [k, pts] of Object.entries(ROADS)) ground += `<path d="${smooth(pts)}" fill="none" stroke="${SOFT}" stroke-width="${ROAD_W[k] + 3}" stroke-linecap="round"/>`;
   for (const [k, pts] of Object.entries(ROADS)) {
     const d = smooth(pts);
-    ground += `<path d="${d}" fill="none" stroke="${t.road}" stroke-width="${ROAD_W[k]}" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${t.roadLine}" stroke-width="1.5" stroke-dasharray="6 7" stroke-linecap="round"/>`;
+    ground += `<path d="${d}" fill="none" stroke="${t.road}" stroke-width="${ROAD_W[k]}" stroke-linecap="round"/>`;
   }
-  ground += `<g stroke="#fff" stroke-width="2" stroke-dasharray="3 3" opacity=".85"><path d="M200 404 L228 424"/><path d="M228 404 L200 424"/></g>`;
-  const st = night ? "#C9D2FF" : "#3B47A5";
-  const sl = (x: number, yy: number, a: number, s: string) => `<text x="${x}" y="${yy}" transform="rotate(${a} ${x} ${yy})" font-family="Onest" font-size="7.5" font-weight="800" fill="${st}" text-anchor="middle" letter-spacing=".6">${s}</text>`;
-  ground += sl(318, 400, -1, "OXFORD ST") + sl(345, 440, -6, "PICCADILLY") + sl(162, 306, 90, "BAKER ST") + sl(282, 288, -2, "MARYLEBONE RD");
   const buildings = layers.map((l) => l.svg).join("");
   return { ground, buildings };
 }
 
 const cache = new Map<string, { ground: string; buildings: string }>();
 export function londonLayers(night: boolean) {
-  const key = night ? "n" : "d";
+  void night;
+  const key = "c"; // one calm look for every hour
   let v = cache.get(key);
   if (!v) {
     v = build(night);
@@ -231,7 +236,7 @@ export function londonLayers(night: boolean) {
 }
 
 /** Hidden finds: a cat on a rooftop and a lost stamp in Hyde Park. */
-export const CAT_SVG = `${rect(-18, 0, 42, 12, "#3B47A5", 0, 2.2)}${rect(-18, -12, 42, 12, "#4C5ABD", 0, 2.2)}<g transform="translate(2 -12)">${path("M-8 0 C-8 -9 -4 -13 0 -13 C4 -13 8 -9 8 0Z", "#FF9F43", 2)}${path("M-5 -12 l-1 -6 l5 3 M5 -12 l1 -6 l-5 3", "#FF9F43", 1.8)}<path d="M7 -2 C13 -2 14 -8 11 -11" fill="none" stroke="#FF9F43" stroke-width="2.6" stroke-linecap="round"/><circle cx="-2.4" cy="-10" r="1" fill="${INK}"/><circle cx="2.4" cy="-10" r="1" fill="${INK}"/></g>`;
+export const CAT_SVG = `${rect(-18, 0, 42, 12, "#E9E3CF", 0, 2.2)}${rect(-18, -12, 42, 12, "#FBF8EE", 0, 2.2)}<g transform="translate(2 -12)">${path("M-8 0 C-8 -9 -4 -13 0 -13 C4 -13 8 -9 8 0Z", "#FF9F43", 2)}${path("M-5 -12 l-1 -6 l5 3 M5 -12 l1 -6 l-5 3", "#FF9F43", 1.8)}<path d="M7 -2 C13 -2 14 -8 11 -11" fill="none" stroke="#FF9F43" stroke-width="2.6" stroke-linecap="round"/><circle cx="-2.4" cy="-10" r="1" fill="${INK}"/><circle cx="2.4" cy="-10" r="1" fill="${INK}"/></g>`;
 export const STAMP_SVG = `<g transform="rotate(14)"><rect x="-8" y="-10" width="16" height="20" fill="#fff" ${ol(1.6)}/><rect x="-5" y="-7" width="10" height="14" fill="#FF6159"/><circle cx="0" cy="0" r="3" fill="#fff"/></g>`;
 
 /** Current hour in London, computed on the client. */

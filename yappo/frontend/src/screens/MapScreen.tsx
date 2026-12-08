@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Coffee, Fire, GameController, Globe, Lock, Moon, Play, SealCheck, Star, Sun } from "../components/icons";
+import { Coffee, Fire, GameController, Lock, Moon, Play, SealCheck, Star, Sun } from "../components/icons";
 import { useNavigate } from "react-router-dom";
 import { api, haptic } from "../api";
 import { prefersReducedMotion, takeUnlock } from "../lib/motion";
@@ -123,24 +123,16 @@ export function MapScreen() {
         />
         {header}
         <div className="lworld-chips">
-          <span className="flat-pill is-ink lworld-clock">
+          <span className="flat-pill is-ink lworld-clock" aria-label={`В Лондоне ${clock.label}`}>
             {clock.night ? <Moon size={16} weight="fill" color="#FFC22E" /> : <Sun size={16} weight="fill" color="#FFC22E" />}
             <b>Лондон</b>
             <span>{clock.label}</span>
           </span>
-          {sectionSelect}
-        </div>
-        <div className="passport" aria-label={`Паспорт: ${stamps} из ${stops.length} штампов`}>
-          <span className="passport-seal"><Globe size={17} weight="bold" /></span>
-          <span className="passport-word">PASSPORT</span>
-          <span className="passport-stamps">
-            {[0, 1, 2].map((index) => (
-              <i key={index} className={index < Math.min(3, stamps) ? "on" : ""} style={{ transform: `rotate(${index * 14 - 12}deg)` }}>
-                <SealCheck size={11} weight="fill" />
-              </i>
-            ))}
+          <span className="flat-pill lworld-stamps" aria-label={`Паспорт: ${stamps} из ${stops.length} штампов`}>
+            <SealCheck size={16} weight="fill" color="#C93A38" />
+            <b>{stamps}/{stops.length}</b>
           </span>
-          <span className="passport-count">{stamps} / {stops.length}</span>
+          {sectionSelect}
         </div>
         <section className="lworld-card" aria-live="polite">
           {current ? (
@@ -148,7 +140,7 @@ export function MapScreen() {
               <div className="lworld-card-row">
                 <span className="lworld-card-ic"><Coffee size={24} weight="bold" /></span>
                 <div className="min-w-0 flex-1">
-                  <p className="flat-kicker">Урок {current.place.n} из {stops.length} · {current.place.name.replace(/^Кафе · /, "")}</p>
+                  <p className="flat-kicker">Урок {current.place.n} из {stops.length}</p>
                   <h2 className="truncate">{current.node.title}</h2>
                 </div>
                 <span className="lworld-xp">+{current.node.xp}<Star size={15} weight="fill" color="#D18E00" /></span>

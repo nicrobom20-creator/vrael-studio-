@@ -29,23 +29,45 @@ const Layer = memo(function Layer({ html, className, view }: { html: string; cla
   return <svg className={className} viewBox={view} preserveAspectRatio="xMinYMin meet" aria-hidden dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
-function NodeMark({ stop, onOpen }: { stop: MapStop; onOpen: (stop: MapStop) => void }) {
+/** Short name for the on-map label ("Кафе · Бейкер-стрит" -> "Бейкер-стрит"). */
+const shortName = (name: string) => name.replace(/^Кафе · /, "");
+
+/** Distance from a point to the trail (a polyline through the stop centres). */
+function trailDistance(px: number, py: number, pts: number[][]) {
+  let m = 1e9;
+  for (let i = 0; i < pts.length; i++) {
+    const [ax, ay] = pts[i];
+    const [bx, by] = pts[i + 1] || pts[i];
+    const vx = bx - ax, vy = by - ay;
+    const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy || 1)));
+    m = Math.min(m, Math.hypot(px - (ax + t * vx), py - (ay + t * vy)));
+  }
+  return m;
+}
+
+/** Picks the candidate whose sample points stay farthest from the trail (and inside the view). */
+function bestSpot<T extends { samples: number[][]; top?: number; clash?: boolean }>(candidates: T[], pts: number[][], minTop = -1e9, min = VIEW.x + 6, max = VIEW.x + VIEW.w - 6) {
+  let best = candidates[0];
+  let bestScore = -1e9;
+  for (const c of candidates) {
+    let score = Math.min(...c.samples.map(([x, y]) => trailDistance(x, y, pts)));
+    for (const [x] of c.samples) if (x < min || x > max) score -= 200;
+    if (c.clash) score -= 500; // overlaps the lesson label
+    if (c.top !== undefined && c.top < minTop) score -= 200; // would slide under the header chips
+    if (score > bestScore) { best = c; bestScore = score; }
+  }
+  return best;
+}
+
+function NodeMark({ stop, onOpen, labelAt }: { stop: MapStop; onOpen: (stop: MapStop) => void; labelAt?: [number, number] }) {
   const { place, node } = stop;
   const { x, y } = place;
-  const [lx, ly] = place.lab;
   const st = node.status;
-  const w = place.name.length * 5.7 + 16;
-  const label = (fill: string, color: string) => (
-    <g transform={`translate(${x + lx} ${y + ly})`}>
-      <rect x={-w / 2} y={-10} width={w} height={20} rx={10} fill={fill} stroke={INK} strokeWidth={2.4} />
-      <text y={3.6} textAnchor="middle" fontFamily="Onest" fontWeight={800} fontSize={10} fill={color}>{place.name}</text>
-    </g>
-  );
-  const badge = (bx: number, by: number) => (
-    <g transform={`translate(${bx} ${by})`}>
-      <circle r={8} fill="#fff" stroke={INK} strokeWidth={2.4} />
-      <text y={3.4} textAnchor="middle" fontFamily="Unbounded" fontWeight={800} fontSize={9} fill={INK}>{place.n}</text>
-    </g>
+  const name = shortName(place.name);
+  const w = name.length * 6.6 + 22;
+  const [lx, ly] = labelAt || [0, 44];
+  const num = (fill: string, size = 12) => (
+    <text x={x} y={y + size * 0.36} textAnchor="middle" fontFamily="Unbounded" fontWeight={800} fontSize={size} fill={fill}>{place.n}</text>
   );
   const status = st === "done" ? "пройдено" : st === "current" ? "сейчас" : "закрыто";
   const onKey = (event: KeyboardEvent) => {
@@ -66,31 +88,29 @@ function NodeMark({ stop, onOpen }: { stop: MapStop; onOpen: (stop: MapStop) => 
       <circle cx={x} cy={y} r={30} fill="transparent" />
       {st === "done" && (
         <>
-          <circle cx={x} cy={y + 4} r={15} fill="#3F8F14" stroke={INK} strokeWidth={3} />
-          <circle cx={x} cy={y} r={15} fill="#79D13C" stroke={INK} strokeWidth={3} />
-          <path d={`M${x - 6} ${y + 0.5} l4.6 4.6 l8 -9`} fill="none" stroke="#fff" strokeWidth={3.6} strokeLinecap="round" strokeLinejoin="round" />
-          {badge(x - 13, y - 14)}
-          {label("#fff", INK)}
+          <circle cx={x} cy={y + 3} r={17} fill="#3F8F14" stroke={INK} strokeWidth={3} />
+          <circle cx={x} cy={y} r={17} fill="#79D13C" stroke={INK} strokeWidth={3} />
+          <path d={`M${x - 7} ${y + 0.5} l5.2 5.2 l9 -10.4`} fill="none" stroke="#fff" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />
         </>
       )}
       {st === "current" && (
         <>
-          <circle className="lmap-ring" cx={x} cy={y} r={32} fill="none" stroke="#FFC22E" strokeWidth={3.4} strokeDasharray="3 8" strokeLinecap="round" />
-          <circle cx={x} cy={y + 5} r={22} fill="#D18E00" stroke={INK} strokeWidth={3.4} />
-          <circle cx={x} cy={y} r={22} fill="#FFC22E" stroke={INK} strokeWidth={3.4} />
-          <path d={`M${x - 6} ${y - 9} L${x + 11} ${y} L${x - 6} ${y + 9}Z`} fill={INK} stroke={INK} strokeWidth={3} strokeLinejoin="round" />
-          {badge(x - 18, y - 19)}
-          {label("#FF6159", "#fff")}
+          <circle className="lmap-ring" cx={x} cy={y} r={36} fill="none" stroke="#FFC22E" strokeWidth={3.6} strokeDasharray="3 8" strokeLinecap="round" />
+          <circle cx={x} cy={y + 5} r={27} fill="#D18E00" stroke={INK} strokeWidth={3.6} />
+          <circle cx={x} cy={y} r={27} fill="#FFC22E" stroke={INK} strokeWidth={3.6} />
+          <path d={`M${x - 7} ${y - 11} L${x + 13} ${y} L${x - 7} ${y + 11}Z`} fill={INK} stroke={INK} strokeWidth={3} strokeLinejoin="round" />
+          <g transform={`translate(${x + lx} ${y + ly})`}>
+            <rect x={-w / 2} y={-12} width={w} height={24} rx={12} fill={INK} transform="translate(0 3)" />
+            <rect x={-w / 2} y={-12} width={w} height={24} rx={12} fill="#fff" stroke={INK} strokeWidth={3} />
+            <text y={4.6} textAnchor="middle" fontFamily="Onest" fontWeight={800} fontSize={13} fill={INK}>{name}</text>
+          </g>
         </>
       )}
       {st === "locked" && (
         <>
-          <circle cx={x} cy={y + 3.5} r={13} fill="#3B4799" stroke={INK} strokeWidth={3} />
-          <circle cx={x} cy={y} r={13} fill="#8C9AE6" stroke={INK} strokeWidth={3} />
-          <rect x={x - 5} y={y - 1} width={10} height={8} rx={2} fill={INK} />
-          <path d={`M${x - 3.2} ${y - 1} v-2.4 a3.2 3.2 0 0 1 6.4 0 v2.4`} fill="none" stroke={INK} strokeWidth={2.2} />
-          {badge(x - 11, y - 12)}
-          {label("#E6EAFF", "#3B4799")}
+          <circle cx={x} cy={y + 3} r={17} fill="#9AA5D6" stroke={INK} strokeWidth={3} />
+          <circle cx={x} cy={y} r={17} fill="#DCE2FA" stroke={INK} strokeWidth={3} />
+          {num("#5B67A8", 13)}
         </>
       )}
     </g>
@@ -163,7 +183,7 @@ export function LondonMap({
       }
       const focus = current?.place || stops[0]?.place || { x: 195, y: 400 };
       st.tx = (VIEW.x - 0) * st.s0;
-      st.ty = st.ch * 0.42 - (focus.y - VIEW.y) * st.s0;
+      st.ty = st.ch * 0.55 - (focus.y - VIEW.y) * st.s0;
       apply();
     };
     fit();
@@ -225,20 +245,47 @@ export function LondonMap({
     if (pointers.current.size < 2) pinch.current = null;
   }
 
-  const parrot = useMemo(() => {
+  /** Label and parrot are placed by candidate scoring so neither sits on the trail. */
+  const layout = useMemo(() => {
     if (!current) return null;
+    const pts = stops.map((stop) => [stop.place.x, stop.place.y]);
     const { x, y } = current.place;
-    const size = 112;
-    let px = x - size - 24;
-    if (px < VIEW.x + 4) px = x + 30;
-    const py = y - size + 14;
-    const lines = wrap(bubble);
-    const bw = Math.max(...lines.map((line) => line.length)) * 7.4 + 26;
-    const bh = lines.length * 16 + 16;
-    const bx = Math.max(VIEW.x + 8, Math.min(px + size / 2 - 40, 380 - bw));
-    const by = py - bh - 8;
-    return { px, py, size, lines, bw, bh, bx, by, tail: Math.min(bx + bw - 22, Math.max(bx + 22, px + size / 2)) };
-  }, [current?.place.id, bubble]);
+    const name = shortName(current.place.name);
+    const lw = name.length * 6.6 + 22;
+    const label = bestSpot(
+      ([[0, 46], [0, -46], [lw / 2 + 36, 0], [-lw / 2 - 36, 0]] as [number, number][]).map(([dx, dy]) => ({
+        dx, dy, samples: [[x + dx, y + dy], [x + dx - lw / 2, y + dy], [x + dx + lw / 2, y + dy]],
+      })),
+      pts,
+    );
+    const size = 84;
+    const lines = wrap(bubble, 16);
+    const bw = Math.max(...lines.map((line) => line.length)) * 7.4 + 24;
+    const bh = lines.length * 16 + 14;
+    const labelRect = { x0: x + label.dx - lw / 2 - 6, x1: x + label.dx + lw / 2 + 6, y0: y + label.dy - 18, y1: y + label.dy + 18 };
+    const grid = (x0: number, y0: number, x1: number, y1: number, n = 4) => {
+      const out: number[][] = [];
+      for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) out.push([x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * j) / n]);
+      return out;
+    };
+    const offsets = [[-84, -92], [84, -92], [-84, 84], [84, 84], [0, -112], [-100, -20], [100, -20], [-110, 50], [110, 50], [-60, 100], [60, 100], [-130, -70], [130, -70]] as [number, number][];
+    const cands = offsets.map(([dx, dy]) => {
+      const px = x + dx - size / 2;
+      const py = y + dy - size / 2;
+      const bx = Math.max(VIEW.x + 8, Math.min(px + size / 2 - bw / 2, VIEW.x + VIEW.w - 8 - bw));
+      const by = py - bh - 6;
+      const samples = [...grid(px + 16, py + 8, px + size - 16, py + size - 4), ...grid(bx, by, bx + bw, by + bh, 3)];
+      const hit = (x0: number, y0: number, x1: number, y1: number) => x0 < labelRect.x1 && x1 > labelRect.x0 && y0 < labelRect.y1 && y1 > labelRect.y0;
+      const clash = hit(bx, by, bx + bw, by + bh) || hit(px + 10, py + 10, px + size - 10, py + size);
+      return { px, py, bx, by, top: by, samples, clash };
+    });
+    const spot = bestSpot(cands, pts, Math.max(y - 200, VIEW.y + 96));
+    return {
+      label: [label.dx, label.dy] as [number, number],
+      parrot: { px: spot.px, py: spot.py, size, lines, bw, bh, bx: spot.bx, by: spot.by, tail: Math.min(spot.bx + bw - 22, Math.max(spot.bx + 22, spot.px + size / 2)) },
+    };
+  }, [current?.place.id, bubble, stops]);
+  const parrot = layout?.parrot || null;
 
   return (
     <div
@@ -263,20 +310,21 @@ export function LondonMap({
           <g dangerouslySetInnerHTML={{ __html: layers.buildings }} />
           {route.rest && (
             <>
-              <path d={route.rest} fill="none" stroke={INK} strokeWidth={9} strokeLinecap="round" />
-              <path d={route.rest} fill="none" stroke="#DCE3FF" strokeWidth={4.5} strokeDasharray="1 10" strokeLinecap="round" />
+              <path d={route.rest} fill="none" stroke={INK} strokeWidth={19} strokeLinecap="round" strokeLinejoin="round" />
+              <path d={route.rest} fill="none" stroke="#FFE08A" strokeWidth={12} strokeLinecap="round" strokeLinejoin="round" />
+              <path d={route.rest} fill="none" stroke="#fff" strokeWidth={3} strokeDasharray="1 9" strokeLinecap="round" opacity={0.9} />
             </>
           )}
           {route.done && (
             <>
-              <path d={route.done} fill="none" stroke={INK} strokeWidth={13} strokeLinecap="round" />
-              <path d={route.done} fill="none" stroke="#79D13C" strokeWidth={7} strokeLinecap="round" />
+              <path d={route.done} fill="none" stroke={INK} strokeWidth={19} strokeLinecap="round" strokeLinejoin="round" />
+              <path d={route.done} fill="none" stroke="#79D13C" strokeWidth={12} strokeLinecap="round" strokeLinejoin="round" />
             </>
           )}
           <g className="lmap-find" role="button" tabIndex={0} aria-label="Кот на крыше" transform="translate(326 366)" onClick={() => onFind("cat")} dangerouslySetInnerHTML={{ __html: CAT_SVG }} />
           <g className="lmap-find" role="button" tabIndex={0} aria-label="Потерянная марка" transform="translate(204 548)" onClick={() => onFind("stamp")} dangerouslySetInnerHTML={{ __html: STAMP_SVG }} />
           {stops.map((stop) => (
-            <NodeMark key={stop.place.id} stop={stop} onOpen={onOpen} />
+            <NodeMark key={stop.place.id} stop={stop} onOpen={onOpen} labelAt={stop === current ? layout?.label : undefined} />
           ))}
           {parrot && (
             <g className="lmap-buddy" pointerEvents="none">
