@@ -223,6 +223,10 @@ def test_menu_button_and_start_keyboard_require_https(monkeypatch):
     assert "Политика конфиденциальности" in labels
     assert "Пользовательское соглашение" in labels
     assert "Поддержка" in labels
+    assert any("Stars" in label for label in labels)
+    assert labels[-1] == "Карта или СБП"
+    stars_at = next(index for index, label in enumerate(labels) if "Stars" in label)
+    assert stars_at < labels.index("Карта или СБП")
     assert keyboard.inline_keyboard[0][0].web_app is not None
     from app.bot import pricing_text
 

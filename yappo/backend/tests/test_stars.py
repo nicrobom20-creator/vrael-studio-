@@ -232,3 +232,8 @@ def test_payment_message_keeps_stars_and_names_sbp():
     labels = [button.text for row in offer_keyboard().inline_keyboard for button in row]
     assert any("Stars" in label for label in labels)
     assert any("СБП" in label for label in labels)
+    stars_at = next(index for index, label in enumerate(labels) if "Stars" in label)
+    sbp_at = next(index for index, label in enumerate(labels) if "СБП" in label)
+    assert stars_at < sbp_at
+    assert labels[-1] == "Карта или СБП"
+    assert "звёздами Telegram, это основной способ" in text

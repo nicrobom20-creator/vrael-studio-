@@ -76,6 +76,23 @@ def _public_base() -> str:
     return (settings.public_base_url or settings.webapp_url or "").strip().rstrip("/")
 
 
+def _stars_rows() -> list[list[InlineKeyboardButton]]:
+    stars = stars_prices(get_settings())
+    return [
+        [InlineKeyboardButton(text=f"Оплатить месяц · {stars['month']} Stars", callback_data="stars:month")],
+        [InlineKeyboardButton(text=f"Оплатить год · {stars['year']} Stars", callback_data="stars:year")],
+    ]
+
+
+def _card_row() -> list[InlineKeyboardButton] | None:
+    url = get_settings().webapp_url.strip().rstrip("/")
+    if url.startswith("https://"):
+        return [InlineKeyboardButton(text="Карта или СБП", web_app=WebAppInfo(url=f"{url}/premium"))]
+    if url.startswith("http://"):
+        return [InlineKeyboardButton(text="Карта или СБП", url=f"{url}/premium")]
+    return None
+
+
 def info_keyboard() -> InlineKeyboardMarkup:
     base = _public_base()
     rows: list[list[InlineKeyboardButton]] = []
@@ -84,11 +101,15 @@ def info_keyboard() -> InlineKeyboardMarkup:
         rows.append([InlineKeyboardButton(text="Открыть Yappo", web_app=WebAppInfo(url=url))])
     elif url.startswith("http://"):
         rows.append([InlineKeyboardButton(text="Открыть Yappo", url=url)])
+    rows.extend(_stars_rows())
     if base.startswith("http"):
         rows.append([InlineKeyboardButton(text="Тарифы", url=f"{base}/pricing")])
         rows.append([InlineKeyboardButton(text="Политика конфиденциальности", url=f"{base}/privacy")])
         rows.append([InlineKeyboardButton(text="Пользовательское соглашение", url=f"{base}/terms")])
     rows.append([InlineKeyboardButton(text="Поддержка", url=SUPPORT_URL)])
+    card = _card_row()
+    if card is not None:
+        rows.append(card)
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -181,10 +202,13 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
             await message.answer(text, reply_markup=premium_keyboard())
             return
         name = user.first_name or "друг"
+        stars = stars_prices(get_settings())
         text = (
             f"Привет, {name}! Я Yappo.\n\n"
             "Короткие испытания, сюжет в городе и живой разговор — как с человеком, который не торопит.\n"
-            "Открой приложение, выбери язык и спутника."
+            "Открой приложение, выбери язык и спутника.\n\n"
+            f"Premium — звёздами Telegram: {stars['month']} Stars в месяц или {stars['year']} Stars в год. "
+            "Кнопки «Оплатить» открывают счёт. Карта или СБП — последняя кнопка."
         )
         if joined:
             text += "\n\nТебя пригласил друг: тебе и другу уже начислили бонусный XP."
@@ -198,7 +222,7 @@ async def cmd_help(message: Message) -> None:
     await message.answer(
         "Yappo учит язык маленькими шагами.\n"
         "/start — открыть приложение\n"
-        "/premium — оплатить Premium\n"
+        "/premium — оплатить Premium звёздами. Карта или СБП — последняя кнопка.\n"
         "/pricing — тарифы\n"
         "/reminders on или off — напоминания\n"
         "/privacy — политика конфиденциальности\n"
@@ -225,12 +249,14 @@ def pricing_text() -> str:
         f"Бесплатно — 0 ₽: {settings.free_lessons_per_day} урока в день, "
         f"{settings.free_chat_messages_per_day} сообщений AI-собеседнику в день, "
         "все 5 языков, карта и персонажи.\n\n"
-        f"Месяц — {stars['month']} Stars или {month} ₽ за {settings.premium_month_days} дней.\n"
-        f"Год — {stars['year']} Stars или {year} ₽ за {settings.premium_year_days} дней "
-        f"(выгоднее ~{saving}%).\n\n"
-        "Stars, месяц — подписка, сама продлевается каждые 30 дней.\n"
-        "Stars, год — разовый платёж.\n"
-        "Карта или СБП через RollyPay — разовый платёж за выбранный срок, без автопродления.\n\n"
+        "Premium — звёздами Telegram, это основной способ:\n"
+        f"Месяц — {stars['month']} Stars за {settings.premium_month_days} дней. "
+        "Подписка, сама продлевается каждые 30 дней.\n"
+        f"Год — {stars['year']} Stars за {settings.premium_year_days} дней. "
+        "Разовый платёж, без автопродления.\n\n"
+        "Карта или СБП — запасной способ, разовый платёж без автопродления: "
+        f"{month} ₽ за {settings.premium_month_days} дней или "
+        f"{year} ₽ за {settings.premium_year_days} дней (выгоднее ~{saving}%).\n\n"
         f"{SBP_NOTE}\n"
         f"Подробно: {link}\n"
         "Возврат и вопросы: /paysupport"
@@ -238,18 +264,11 @@ def pricing_text() -> str:
 
 
 def offer_keyboard() -> InlineKeyboardMarkup:
-    """Stars invoices and the card/SBP checkout. The note sits in the message above these buttons."""
-    settings = get_settings()
-    stars = stars_prices(settings)
-    rows = [
-        [InlineKeyboardButton(text=f"Месяц · {stars['month']} Stars", callback_data="stars:month")],
-        [InlineKeyboardButton(text=f"Год · {stars['year']} Stars", callback_data="stars:year")],
-    ]
-    url = settings.webapp_url.strip().rstrip("/")
-    if url.startswith("https://"):
-        rows.append([InlineKeyboardButton(text="Карта или СБП", web_app=WebAppInfo(url=f"{url}/premium"))])
-    elif url.startswith("http://"):
-        rows.append([InlineKeyboardButton(text="Карта или СБП", url=f"{url}/premium")])
+    """Stars invoices first, card/SBP last. The note sits in the message above these buttons."""
+    rows = _stars_rows()
+    card = _card_row()
+    if card is not None:
+        rows.append(card)
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
