@@ -561,7 +561,20 @@ button {
 .world-banner-beijing { background: linear-gradient(180deg, #2a221c, #12182a); }
 .world-banner-newyork,
 .world-banner-sydney,
-.world-banner-rome { background: linear-gradient(180deg, #172033, #101624); }
+.world-banner-rome,
+.world-banner-mexico,
+.world-banner-buenosaires,
+.world-banner-barcelona,
+.world-banner-montreal,
+.world-banner-brussels,
+.world-banner-nice,
+.world-banner-munich,
+.world-banner-vienna,
+.world-banner-salzburg,
+.world-banner-shanghai,
+.world-banner-chengdu,
+.world-banner-hangzhou,
+.world-banner-streets { background: linear-gradient(180deg, #172033, #101624); }
 .world-banner-copy {
   position: absolute;
   inset: auto 0 0;

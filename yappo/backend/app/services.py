@@ -23,6 +23,7 @@ from app.content import (
     language_meta,
     node_status,
     ordered_nodes,
+    place_for,
     scene_script,
     scenes_for,
 )
@@ -591,6 +592,8 @@ def path_payload(session: Session, user: User) -> dict:
             "quest_text": chapter["quest_text"],
             "reward_xp": chapter["reward_xp"],
             "premium": bool(chapter.get("premium")),
+            "city": chapter.get("city") or place_for(chapter["id"])[0],
+            "city_name": chapter.get("city_name") or place_for(chapter["id"])[1],
             "unlocked": unlocked and not (chapter.get("premium") and not is_premium(user)),
             "complete": all(node["status"] == "done" for node in nodes),
             "lessons_done": lesson_done,

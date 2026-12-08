@@ -115,6 +115,8 @@ export interface Chapter {
   quest_text: string;
   reward_xp: number;
   premium?: boolean;
+  city?: string;
+  city_name?: string;
   unlocked: boolean;
   complete: boolean;
   lessons_done: number;

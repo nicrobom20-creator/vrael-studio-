@@ -1,3 +1,4 @@
+from app.course_cities import french_chapters
 from app.course_util import build, chapter, choice, lesson, line, listen, match, speak, story, vocab
 
 NPC = "Камиль"
@@ -171,6 +172,7 @@ def chapters():
                 ]),
             ],
         ),
+        *french_chapters(),
     ]
 
 

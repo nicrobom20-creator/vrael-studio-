@@ -1,3 +1,4 @@
+from app.course_cities import spanish_chapters
 from app.course_util import build, chapter, choice, lesson, line, listen, match, speak, story, vocab
 
 NPC = "Лусия"
@@ -172,6 +173,7 @@ def chapters():
                 ]),
             ],
         ),
+        *spanish_chapters(),
     ]
 
 

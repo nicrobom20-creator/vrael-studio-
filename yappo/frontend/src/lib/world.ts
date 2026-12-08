@@ -35,9 +35,55 @@ const CITY_NAME: Record<string, string> = {
   madrid: "Мадрид",
   berlin: "Берлин",
   beijing: "Пекин",
+  mexico: "Мехико",
+  buenosaires: "Буэнос-Айрес",
+  barcelona: "Барселона",
+  montreal: "Монреаль",
+  brussels: "Брюссель",
+  nice: "Ницца",
+  munich: "Мюнхен",
+  vienna: "Вена",
+  salzburg: "Зальцбург",
+  shanghai: "Шанхай",
+  chengdu: "Чэнду",
+  hangzhou: "Ханчжоу",
+  streets: "Живые ситуации",
 };
 
-export function cityKeyFor(language: string, index: number): string {
+const CITY_BY_CHAPTER: Record<string, string> = {
+  "en-1": "london",
+  "en-2": "newyork",
+  "en-3": "sydney",
+  "en-4": "rome",
+  "es-1": "madrid",
+  "es-2": "madrid",
+  "es-3": "madrid",
+  "es-4": "mexico",
+  "es-5": "buenosaires",
+  "es-6": "barcelona",
+  "fr-1": "paris",
+  "fr-2": "paris",
+  "fr-3": "paris",
+  "fr-4": "montreal",
+  "fr-5": "brussels",
+  "fr-6": "nice",
+  "de-1": "berlin",
+  "de-2": "berlin",
+  "de-3": "berlin",
+  "de-4": "munich",
+  "de-5": "vienna",
+  "de-6": "salzburg",
+  "zh-1": "beijing",
+  "zh-2": "beijing",
+  "zh-3": "beijing",
+  "zh-4": "shanghai",
+  "zh-5": "chengdu",
+  "zh-6": "hangzhou",
+};
+
+export function cityKeyFor(language: string, index: number, chapterId = ""): string {
+  if (chapterId.endsWith("-life")) return "streets";
+  if (CITY_BY_CHAPTER[chapterId]) return CITY_BY_CHAPTER[chapterId];
   if (language === "en") return EN_CITIES[Math.min(Math.max(index, 0), EN_CITIES.length - 1)];
   if (language === "fr") return "paris";
   if (language === "es") return "madrid";
@@ -117,13 +163,13 @@ function stopsOf(chapter: Chapter): WorldStop[] {
 
 export function viewSection(chapter: Chapter, language: string, order: number): WorldSection {
   const stops = stopsOf(chapter);
-  const key = cityKeyFor(language, order);
+  const key = chapter.city || cityKeyFor(language, order, chapter.id);
   return {
     id: chapter.id,
     index: chapter.index,
     title: chapter.title,
     cityKey: key,
-    cityName: cityName(key),
+    cityName: chapter.city_name || cityName(key),
     done: stops.filter((stop) => stop.status === "done").length,
     total: stops.length,
     complete: chapter.complete,

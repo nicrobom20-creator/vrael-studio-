@@ -1,3 +1,4 @@
+from app.course_cities import german_chapters
 from app.course_util import build, chapter, choice, lesson, line, listen, match, speak, story, vocab
 
 NPC = "Лена"
@@ -178,6 +179,7 @@ def chapters():
                 ]),
             ],
         ),
+        *german_chapters(),
     ]
 
 

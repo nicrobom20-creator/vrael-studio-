@@ -110,8 +110,8 @@ def story(node_id, chapter_id, title, lines):
     }
 
 
-def chapter(node_id, index, title, subtitle, quest_title, quest_text, nodes, reward_xp=40, premium=False):
-    return {
+def chapter(node_id, index, title, subtitle, quest_title, quest_text, nodes, reward_xp=40, premium=False, city="", city_name=""):
+    data = {
         "id": node_id,
         "index": index,
         "title": title,
@@ -122,6 +122,10 @@ def chapter(node_id, index, title, subtitle, quest_title, quest_text, nodes, rew
         "premium": premium,
         "nodes": nodes,
     }
+    if city:
+        data["city"] = city
+        data["city_name"] = city_name
+    return data
 
 
 def line(speaker, text, emotion="happy", name=""):

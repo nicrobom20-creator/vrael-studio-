@@ -22,6 +22,6 @@ def certificate_payload(session: Session, user: User) -> dict:
         "name": user.first_name or "Ученик",
         "public_id": user.public_id or "",
         "language": LANGUAGES[user.language]["name"],
-        "title": "Три города" if full else "Первая глава",
+        "title": "Все города" if full else "Первая глава",
         "date": when.isoformat() if when else "",
     }

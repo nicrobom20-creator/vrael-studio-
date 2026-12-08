@@ -132,6 +132,9 @@ def _with_life_lessons(code: str, chapters: list[dict]) -> list[dict]:
     from app.course_util import chapter
 
     have = sum(1 for item in chapters for node in item["nodes"] if node.get("kind") == "lesson")
+    gap = max(0, 30 - have)
+    if 0 < gap < 4:
+        have = 26
     extra = life_lessons(code, have)
     if not extra:
         return chapters
@@ -195,6 +198,32 @@ def language_meta(code: str) -> dict:
 
 def chapters_for(code: str) -> list[dict]:
     return CATALOG[code]["chapters"]
+
+
+_PLACES = {
+    "en-1": ("london", "Лондон"),
+    "en-2": ("newyork", "Нью-Йорк"),
+    "en-3": ("sydney", "Сидней"),
+    "en-4": ("rome", "Рим"),
+    "es-1": ("madrid", "Мадрид"),
+    "es-2": ("madrid", "Мадрид"),
+    "es-3": ("madrid", "Мадрид"),
+    "fr-1": ("paris", "Париж"),
+    "fr-2": ("paris", "Париж"),
+    "fr-3": ("paris", "Париж"),
+    "de-1": ("berlin", "Берлин"),
+    "de-2": ("berlin", "Берлин"),
+    "de-3": ("berlin", "Берлин"),
+    "zh-1": ("beijing", "Пекин"),
+    "zh-2": ("beijing", "Пекин"),
+    "zh-3": ("beijing", "Пекин"),
+}
+
+
+def place_for(chapter_id: str) -> tuple[str, str]:
+    if chapter_id.endswith("-life"):
+        return "streets", "Живые ситуации"
+    return _PLACES.get(chapter_id, ("streets", "Город"))
 
 
 def ordered_nodes(code: str) -> list[dict]:
