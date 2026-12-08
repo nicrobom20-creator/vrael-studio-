@@ -1,7 +1,9 @@
 import { ArrowLeft, Play, Star } from "./icons";
 import { useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { STOPS, streetSvg } from "../art/street";
+import { streetSvg } from "../art/street";
+import { storyFor } from "../art/cities";
+import type { CityArt } from "../art/citykit";
 import type { Place } from "../art/london";
 import type { PathNode } from "../types";
 
@@ -9,6 +11,8 @@ const TINTS = ["#FFE29A", "#CFE8FF", "#E8FBCF", "#FFD1CC"];
 
 /** Full-screen street scene in front of a London stop. Only the Baker Street café is drawn; other stops reuse it as a template. */
 export function StreetScene({
+  art,
+  total,
   place,
   node,
   xp,
@@ -16,6 +20,8 @@ export function StreetScene({
   onBack,
   onStart,
 }: {
+  art: CityArt;
+  total: number;
   place: Place;
   node: PathNode;
   xp: number;
@@ -23,8 +29,8 @@ export function StreetScene({
   onBack: () => void;
   onStart: () => void;
 }) {
-  const story = STOPS[place.id] || STOPS["en-1-match"];
-  const svg = useMemo(() => streetSvg(story, night), [story, night]);
+  const story = storyFor(art, place);
+  const svg = useMemo(() => streetSvg(story, night, art.street), [story, night, art]);
   useEffect(() => {
     const back = window.Telegram?.WebApp?.BackButton;
     if (!back) return;
@@ -49,7 +55,7 @@ export function StreetScene({
       <section className="street-sheet">
         <div className="street-head">
           <div>
-            <p className="flat-kicker">Урок {place.n} из 9</p>
+            <p className="flat-kicker">Урок {place.n} из {total} · {art.voice.name}</p>
             <h2>{node.title}</h2>
           </div>
           <span className="street-xp">+{node.xp}<Star size={18} weight="fill" color="#D18E00" /></span>

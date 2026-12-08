@@ -1,5 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, type KeyboardEvent } from "react";
-import { CAT_SVG, STAMP_SVG, VIEW, londonLayers, smooth, type Place } from "../art/london";
+import { smooth, type Place } from "../art/london";
+import type { CityArt } from "../art/citykit";
 import { parrotInner } from "../art/parrot";
 import { prefersReducedMotion } from "../lib/motion";
 import type { PathNode } from "../types";
@@ -98,6 +99,7 @@ function NodeMark({ stop, onOpen }: { stop: MapStop; onOpen: (stop: MapStop) => 
 }
 
 export function LondonMap({
+  art,
   stops,
   night,
   bubble,
@@ -106,11 +108,12 @@ export function LondonMap({
   padTop = 64,
   padBottom = 150,
 }: {
+  art: CityArt;
   stops: MapStop[];
   night: boolean;
   bubble: string;
   onOpen: (stop: MapStop) => void;
-  onFind: (what: "cat" | "stamp") => void;
+  onFind: (msg: string) => void;
   padTop?: number;
   padBottom?: number;
 }) {
@@ -121,7 +124,8 @@ export function LondonMap({
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ d: number; z: number; mx: number; my: number } | null>(null);
   const still = prefersReducedMotion();
-  const layers = londonLayers(night);
+  const VIEW = art.view;
+  const layers = art.layers(night);
   const view = `${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`;
   const current = stops.find((stop) => stop.node.status === "current") || null;
 
@@ -163,14 +167,14 @@ export function LondonMap({
       }
       const focus = current?.place || stops[0]?.place || { x: 195, y: 400 };
       st.tx = (VIEW.x - 0) * st.s0;
-      st.ty = st.ch * 0.42 - (focus.y - VIEW.y) * st.s0;
+      st.ty = st.ch * (art.key === "london" ? 0.42 : 0.5) - (focus.y - VIEW.y) * st.s0;
       apply();
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [current?.place.id]);
+  }, [current?.place.id, art.key]);
 
   useEffect(() => {
     const el = box.current;
@@ -273,8 +277,9 @@ export function LondonMap({
               <path d={route.done} fill="none" stroke="#79D13C" strokeWidth={7} strokeLinecap="round" />
             </>
           )}
-          <g className="lmap-find" role="button" tabIndex={0} aria-label="Кот на крыше" transform="translate(326 366)" onClick={() => onFind("cat")} dangerouslySetInnerHTML={{ __html: CAT_SVG }} />
-          <g className="lmap-find" role="button" tabIndex={0} aria-label="Потерянная марка" transform="translate(204 548)" onClick={() => onFind("stamp")} dangerouslySetInnerHTML={{ __html: STAMP_SVG }} />
+          {art.finds.map((find) => (
+            <g key={find.id} className="lmap-find" role="button" tabIndex={0} aria-label={find.label} transform={`translate(${find.x} ${find.y})`} onClick={() => onFind(find.msg)} dangerouslySetInnerHTML={{ __html: find.svg }} />
+          ))}
           {stops.map((stop) => (
             <NodeMark key={stop.place.id} stop={stop} onOpen={onOpen} />
           ))}
