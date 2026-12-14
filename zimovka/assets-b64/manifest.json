@@ -1,0 +1,59 @@
+{
+ "models/dead_tree_trunk.glb": [
+  "models_dead_tree_trunk.glb.00.b64"
+ ],
+ "models/fir_sapling.glb": [
+  "models_fir_sapling.glb.00.b64",
+  "models_fir_sapling.glb.01.b64",
+  "models_fir_sapling.glb.02.b64",
+  "models_fir_sapling.glb.03.b64"
+ ],
+ "models/pine_roots.glb": [
+  "models_pine_roots.glb.00.b64",
+  "models_pine_roots.glb.01.b64"
+ ],
+ "models/tree_stump_01.glb": [
+  "models_tree_stump_01.glb.00.b64"
+ ],
+ "tex/bark_arm.webp": [
+  "tex_bark_arm.webp.00.b64"
+ ],
+ "tex/bark_diff.webp": [
+  "tex_bark_diff.webp.00.b64"
+ ],
+ "tex/bark_nor.webp": [
+  "tex_bark_nor.webp.00.b64"
+ ],
+ "tex/bg_2k.webp": [
+  "tex_bg_2k.webp.00.b64"
+ ],
+ "tex/bg_4k.webp": [
+  "tex_bg_4k.webp.00.b64",
+  "tex_bg_4k.webp.01.b64"
+ ],
+ "tex/env_1k.hdr": [
+  "tex_env_1k.hdr.00.b64",
+  "tex_env_1k.hdr.01.b64"
+ ],
+ "tex/litter_diff.webp": [
+  "tex_litter_diff.webp.00.b64"
+ ],
+ "tex/litter_nor.webp": [
+  "tex_litter_nor.webp.00.b64"
+ ],
+ "tex/snow_arm.webp": [
+  "tex_snow_arm.webp.00.b64"
+ ],
+ "tex/snow_diff.webp": [
+  "tex_snow_diff.webp.00.b64"
+ ],
+ "tex/snow_nor.webp": [
+  "tex_snow_nor.webp.00.b64"
+ ],
+ "tex/soil_diff.webp": [
+  "tex_soil_diff.webp.00.b64"
+ ],
+ "tex/soil_nor.webp": [
+  "tex_soil_nor.webp.00.b64"
+ ]
+}
