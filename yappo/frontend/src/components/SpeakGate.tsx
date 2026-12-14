@@ -45,9 +45,9 @@ export function SpeakGate({
       return;
     }
     setPhase("listen");
-    setNote("Запись 0:00. Нажми ещё раз, чтобы остановить.");
+    setNote("Включаю микрофон…");
     const capture = startCapture(lang, (ms) => {
-      setNote(`Запись ${clock(ms)}. Нажми ещё раз, чтобы остановить.`);
+      setNote(`Говори. Запись ${clock(ms)}. Остановится сама, когда замолчишь.`);
     });
     liveCapture.current = capture;
     try {

@@ -124,9 +124,9 @@ export function CallScreen() {
       return;
     }
     setListening(true);
-    setMicNote("Запись 0:00. Нажми ещё раз, чтобы остановить.");
+    setMicNote("Включаю микрофон…");
     const capture = startCapture(voice, (ms) => {
-      setMicNote(`Запись ${clock(ms)}. Нажми ещё раз, чтобы остановить.`);
+      setMicNote(`Говори. Запись ${clock(ms)}. Остановится сама, когда замолчишь.`);
     });
     liveCapture.current = capture;
     try {
