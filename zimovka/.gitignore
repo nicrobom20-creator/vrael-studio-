@@ -1,0 +1,13 @@
+.next
+node_modules
+next-env.d.ts
+*.tsbuildinfo
+out
+shots
+dist-usb
+_assets_src
+_old_dup
+_tools
+usb-server/bin
+public/tex
+public/models
