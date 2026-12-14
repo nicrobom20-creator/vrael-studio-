@@ -37,6 +37,8 @@ export interface Usage {
   studied_minutes: number;
   hints?: number;
   hints_limit?: number;
+  call_seconds?: number;
+  call_limit?: number | null;
 }
 
 export interface Achievement {
@@ -95,6 +97,53 @@ export interface User {
   access: StaffAccess | null;
   usage: Usage;
   achievements: Achievement[];
+  home?: HomeState;
+}
+
+export interface HomeState {
+  pet?: PetHome;
+  shield?: {
+    open: boolean;
+    streak: number;
+    cost: number;
+    coins: number;
+    free_left: number;
+    premium: boolean;
+    held_today: boolean;
+  };
+  week?: { days: { label: string; done: boolean; today: boolean }[]; done: number; total: number };
+  words?: number;
+  autorenew?: boolean;
+  age_band?: string;
+  subscription?: {
+    active: boolean;
+    plan: string;
+    price: string;
+    method: string;
+    autorenew: boolean;
+    until: string | null;
+    until_label: string;
+    year_rub: number;
+    month_rub: number;
+    year_save: number;
+    can_upgrade: boolean;
+  };
+}
+
+export interface PetHome {
+  code: string;
+  title: string;
+  stage: number;
+  joy: number;
+  full: number;
+  energy: number;
+  crackers: number;
+  friendship: number;
+  next_title: string;
+  days_to_next: number;
+  missed: boolean;
+  line: string;
+  days: number;
 }
 
 export interface PathNode {

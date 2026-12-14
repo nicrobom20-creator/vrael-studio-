@@ -83,13 +83,16 @@ async def telegram_api(token: str, method: str, payload: dict) -> dict:
 async def create_stars_invoice(session: Session, user: User, plan: str) -> str:
     """Create a pending Stars invoice and return the Telegram link. Does not grant Premium."""
     settings = get_settings()
-    if plan not in {"month", "year"}:
+    if plan not in {"month", "year", "gift"}:
         raise ServiceError(400, "Неизвестный тариф")
     if not is_real_telegram(user):
         raise ServiceError(400, "Оплата Stars доступна в Telegram")
     if not (settings.bot_token or "").strip():
         raise ServiceError(503, "Оплата Stars сейчас недоступна")
-    amount = stars_amount(plan, settings)
+    priced = "month" if plan == "gift" else plan
+    amount = stars_amount(priced, settings)
+    from app.engagement import new_gift_code
+
     payment = Payment(
         user_id=user.id,
         order_id=new_order_id(user.id, plan),
@@ -98,17 +101,21 @@ async def create_stars_invoice(session: Session, user: User, plan: str) -> str:
         currency="XTR",
         status="pending",
         is_test=False,
-        days=_plan_days(plan, settings),
+        days=_plan_days(priced, settings),
         method="stars",
+        gift_code=new_gift_code() if plan == "gift" else "",
     )
     session.add(payment)
     session.commit()
-    title = "Yappo Premium · год" if plan == "year" else "Yappo Premium · месяц"
-    description = (
-        "Год Premium одним платежом, без автопродления."
-        if plan == "year"
-        else "Месяц Premium. Подписка сама продлевается каждые 30 дней, пока её не отменишь."
-    )
+    if plan == "year":
+        title = "Yappo Premium · год"
+        description = "Год Premium одним платежом, без автопродления."
+    elif plan == "gift":
+        title = "Premium в подарок"
+        description = "Месяц Premium для друга. После оплаты придёт ссылка."
+    else:
+        title = "Yappo Premium · месяц"
+        description = "Месяц Premium. Подписка сама продлевается каждые 30 дней, пока её не отменишь."
     body = {
         "title": title[:32],
         "description": description[:255],
@@ -151,7 +158,7 @@ def validate_stars_pre_checkout(
         return False, "Счёт не найден. Открой оплату ещё раз."
     if payment.status not in {"pending", "paid"}:
         return False, "Этот счёт уже закрыт. Открой оплату ещё раз."
-    if payment.plan not in {"month", "year"}:
+    if payment.plan not in {"month", "year", "gift"}:
         return False, "Неизвестный тариф"
     owner = session.get(User, payment.user_id)
     if owner is None or int(owner.telegram_id or 0) != int(telegram_id):
@@ -239,13 +246,17 @@ def apply_stars_success(
         payment = original
         payment.charge_id = charge_id
         payment.recurring = recurring
-    until = _grant(owner, now_n, payment.days, int(expiration) if expiration else None)
+    if (payment.plan or "") == "gift":
+        until = None
+    else:
+        until = _grant(owner, now_n, payment.days, int(expiration) if expiration else None)
     payment.subscription_until = until
     payment.status = "paid"
     payment.premium_applied = True
     payment.paid_at = now_n
     payment.payment_id = charge_id[:80]
-    grant_paid_referral(session, owner, now_n)
+    if (payment.plan or "") != "gift":
+        grant_paid_referral(session, owner, now_n)
     try:
         session.commit()
     except IntegrityError:
@@ -266,6 +277,9 @@ def apply_stars_refund(session: Session, *, charge_id: str, telegram_id: int, no
     if payment.status == "refunded" or not payment.premium_applied:
         return "duplicate"
     now_n = naive_utc(now)
+    holder = owner
+    if (payment.plan or "") == "gift":
+        holder = session.get(User, payment.gift_claimed_by) if payment.gift_claimed_by else None
     dedupe = f"stars-refund:{charge_id}"
     try:
         with session.begin_nested():
@@ -273,9 +287,9 @@ def apply_stars_refund(session: Session, *, charge_id: str, telegram_id: int, no
             session.flush()
     except IntegrityError:
         return "duplicate"
-    if owner.premium_until and payment.premium_applied:
-        revised = owner.premium_until - timedelta(days=payment.days or 0)
-        owner.premium_until = revised if revised > now_n else now_n
+    if holder is not None and holder.premium_until and payment.premium_applied:
+        revised = holder.premium_until - timedelta(days=payment.days or 0)
+        holder.premium_until = revised if revised > now_n else now_n
     payment.status = "refunded"
     payment.premium_applied = False
     session.commit()

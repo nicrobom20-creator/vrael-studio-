@@ -344,6 +344,29 @@ export function TrialScreen() {
     return <div className="grid min-h-dvh place-items-center text-cream/70">Открываем урок…</div>;
   }
 
+  if (!done && step.type === "speak") {
+    const total = Math.max(1, lesson.steps.length);
+    return (
+      <SpeakGate
+        variant="stage"
+        phrase={step.phrase || ""}
+        translation={step.translation || ""}
+        lang={lesson.tts}
+        title={lesson.title}
+        kicker={`${(user.city || "Город").toUpperCase()} · ТЕМА ${index + 1}`}
+        xp={lesson.xp}
+        stepIndex={index}
+        stepCount={total}
+        onClose={() => navigate("/")}
+        onPass={() => {
+          right();
+          window.setTimeout(advance, 450);
+        }}
+        onDefer={() => deferPhrase(step.phrase || "phrase", step.translation || "")}
+      />
+    );
+  }
+
   const pose = done || (praise && combo > 0) ? "celebrate" : praise && combo === 0 ? "think" : step.type === "speak" ? "wave" : "idle";
   const hintsRemain = hintsLeft ?? Math.max(0, (user.usage.hints_limit ?? 5) - (user.usage.hints ?? 0));
 

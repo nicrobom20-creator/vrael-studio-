@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { api } from "../api";
+import { coachTip, paintWords } from "../lib/speakPaint";
 import { clock, phraseHit, speakAloud, startCapture, stopSpeech, type Capture } from "../lib/speech";
 import { MicButton } from "./World";
 
@@ -7,11 +9,27 @@ export function SpeakGate({
   lang,
   onPass,
   onDefer,
+  variant = "dock",
+  translation = "",
+  title = "",
+  kicker = "",
+  xp = 0,
+  stepIndex = 0,
+  stepCount = 1,
+  onClose,
 }: {
   phrase: string;
   lang: string;
   onPass: (heard: string) => void;
   onDefer: () => void;
+  variant?: "dock" | "stage";
+  translation?: string;
+  title?: string;
+  kicker?: string;
+  xp?: number;
+  stepIndex?: number;
+  stepCount?: number;
+  onClose?: () => void;
 }) {
   const [phase, setPhase] = useState<"hear" | "ready" | "listen" | "miss">("hear");
   const [heard, setHeard] = useState("");
@@ -63,6 +81,10 @@ export function SpeakGate({
       setTries(next);
       setPhase("miss");
       setNote(text ? `Слышу: «${text}». Ещё раз.` : "Не разобрал. Ещё раз.");
+      void api("/api/mistakes", {
+        method: "POST",
+        body: JSON.stringify({ phrase, translation, ok: false }),
+      }).catch(() => undefined);
     } catch (error) {
       liveCapture.current = null;
       if (error instanceof Error && error.message === "abort") return;
@@ -70,6 +92,69 @@ export function SpeakGate({
       setPhase("miss");
       setNote(error instanceof Error ? error.message : "Микрофон не ответил. Попробуй ещё раз.");
     }
+  }
+
+  if (variant === "stage") {
+    const marks = paintWords(phrase, heard);
+    const tip = coachTip(phrase, heard);
+    return (
+      <div className="speak-stage">
+        <img className="speak-bg" src="/art/london-720.webp" alt="" />
+        <div className="speak-shade" />
+        <header className="speak-top">
+          <button type="button" className="nw-icon" onClick={onClose} aria-label="Закрыть">×</button>
+          <div className="speak-meter" aria-hidden>
+            {Array.from({ length: Math.max(stepCount, 1) }).map((_, index) => (
+              <i key={index} className={index <= stepIndex ? "is-on" : ""} />
+            ))}
+          </div>
+          <span className="nw-pill">★ +{xp}</span>
+        </header>
+        <p className="speak-kicker">{kicker}</p>
+        <h1 className="speak-title">{title}</h1>
+        <img className="speak-parrot" src="/mascots/parrot-point.webp" alt="" />
+        <div className="speak-ask">
+          <div>
+            <button type="button" className="speak-ask-en" onClick={() => void speakAloud(phrase, lang)}>{phrase}</button>
+            {translation && <p>{translation}</p>}
+          </div>
+          <button type="button" className="speak-ask-play" aria-label="Послушать вопрос" onClick={() => void speakAloud(phrase, lang)}>♪</button>
+        </div>
+        <section className="speak-task">
+          <div className="speak-task-row">
+            <span>СКАЖИТЕ ВСЛУХ</span>
+            {translation && <em>{translation}</em>}
+          </div>
+          <p className="speak-words">
+            {marks.map((mark, index) => (
+              <span key={`${mark.word}-${index}`} className={`is-${mark.state}`}>{mark.word}</span>
+            ))}
+          </p>
+          <p className="speak-heard"><i />{heard ? `Слышу: «${heard}»` : note}</p>
+        </section>
+        <p className="speak-tip"><img src="/mascots/parrot-idle.webp" alt="" /><span>{tip}</span></p>
+        <div className={`speak-wave ${phase === "listen" ? "is-live" : ""}`} aria-hidden>
+          {Array.from({ length: 32 }).map((_, index) => <i key={index} style={{ animationDelay: `${(index % 8) * 0.08}s` }} />)}
+        </div>
+        <div className="speak-mic-row">
+          <button type="button" className="speak-side" onClick={() => void speakAloud(phrase, lang)}>
+            <span>♪</span>Послушать
+          </button>
+          <button type="button" className={`speak-mic ${phase === "listen" ? "is-live" : ""}`} onClick={() => void go()} aria-label="Говорить">
+            <span />
+          </button>
+          <button type="button" className="speak-side" onClick={() => void speakAloud(phrase, lang, 0.72)}>
+            <span>🐢</span>Медленно
+          </button>
+        </div>
+        <p className="speak-foot">
+          {phase === "listen" ? "Говорите — я слушаю и сама остановлюсь, когда вы замолчите" : note}
+        </p>
+        {tries >= 3 && (
+          <button type="button" className="speak-later" onClick={onDefer}>Повторить позже</button>
+        )}
+      </div>
+    );
   }
 
   return (

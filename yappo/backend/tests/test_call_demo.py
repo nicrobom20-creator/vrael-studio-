@@ -34,7 +34,7 @@ def test_voice_turn_answers_without_a_model_and_counts_seconds(session):
     first = asyncio.run(voice_turn(session, user, scene="cafe", text="", history=[]))
     assert first["reply"]
     assert first["call_seconds"] == 0
-    assert first["call_limit"] == 120
+    assert first["call_limit"] == 180
     spoken = asyncio.run(voice_turn(session, user, scene="cafe", text="A tea, please", history=[]))
     assert spoken["reply"]
     assert spoken["call_seconds"] == 12
@@ -47,7 +47,7 @@ def test_voice_turn_stops_when_free_minutes_are_gone(session):
     asyncio.run(voice_turn(session, user, scene="cafe", text="", history=[]))
     row = session.scalar(select(UsageDay).where(UsageDay.user_id == user.id))
     assert row is not None
-    row.call_seconds = 120
+    row.call_seconds = 180
     session.commit()
     with pytest.raises(ServiceError) as caught:
         asyncio.run(voice_turn(session, user, scene="cafe", text="Hello", history=[]))

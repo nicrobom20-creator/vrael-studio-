@@ -64,6 +64,20 @@ class User(Base):
     look_tint: Mapped[str] = mapped_column(String(16), default="")
     reminders_on: Mapped[bool] = mapped_column(Boolean, default=True)
     streak_freeze_week: Mapped[str] = mapped_column(String(12), default="")
+    age_band: Mapped[str] = mapped_column(String(16), default="")
+    consent_terms_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    consent_voice_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    crackers: Mapped[int] = mapped_column(Integer, default=0)
+    pet_joy: Mapped[int] = mapped_column(Integer, default=82)
+    pet_full: Mapped[int] = mapped_column(Integer, default=70)
+    pet_energy: Mapped[int] = mapped_column(Integer, default=88)
+    pet_since: Mapped[date | None] = mapped_column(Date, nullable=True)
+    pet_tick: Mapped[date | None] = mapped_column(Date, nullable=True)
+    shield_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    shield_month: Mapped[str] = mapped_column(String(7), default="")
+    shield_used: Mapped[int] = mapped_column(Integer, default=0)
+    autorenew: Mapped[bool] = mapped_column(Boolean, default=True)
+    mistake_ping: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
@@ -176,8 +190,24 @@ class Payment(Base):
     charge_id: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
     recurring: Mapped[bool] = mapped_column(Boolean, default=False)
     subscription_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    gift_code: Mapped[str] = mapped_column(String(16), default="")
+    gift_claimed_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class Mistake(Base):
+    """A phrase the learner missed. The review tray reads the heaviest ones."""
+
+    __tablename__ = "mistakes"
+    __table_args__ = (UniqueConstraint("user_id", "phrase"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    phrase: Mapped[str] = mapped_column(String(180))
+    translation: Mapped[str] = mapped_column(String(180), default="")
+    misses: Mapped[int] = mapped_column(Integer, default=1)
+    last_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class GameResult(Base):

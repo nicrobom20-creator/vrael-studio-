@@ -67,7 +67,7 @@ async function reauthenticate(): Promise<boolean> {
 }
 
 export async function followCheckout(
-  plan: "month" | "year",
+  plan: "month" | "year" | "gift",
   navigate: (path: string) => void,
 ): Promise<string | null> {
   const result = await api<{

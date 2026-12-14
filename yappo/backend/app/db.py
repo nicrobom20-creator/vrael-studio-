@@ -71,6 +71,7 @@ def _migrate_users(engine) -> None:
     dialect = engine.dialect.name
     trial = "BOOLEAN NOT NULL DEFAULT FALSE" if dialect == "postgresql" else "INTEGER NOT NULL DEFAULT 0"
     kids = trial
+    when_users = "TIMESTAMP" if dialect == "postgresql" else "DATETIME"
     columns = {
         "email": "VARCHAR(255)",
         "password_hash": "VARCHAR(255) DEFAULT ''",
@@ -95,6 +96,20 @@ def _migrate_users(engine) -> None:
         "streak_freeze_week": "VARCHAR(12) DEFAULT ''",
         "equipped_slots": "TEXT DEFAULT ''",
         "claimed_sets": "TEXT DEFAULT ''",
+        "age_band": "VARCHAR(16) DEFAULT ''",
+        "consent_terms_at": when_users,
+        "consent_voice_at": when_users,
+        "crackers": "INTEGER NOT NULL DEFAULT 0",
+        "pet_joy": "INTEGER NOT NULL DEFAULT 82",
+        "pet_full": "INTEGER NOT NULL DEFAULT 70",
+        "pet_energy": "INTEGER NOT NULL DEFAULT 88",
+        "pet_since": "DATE",
+        "pet_tick": "DATE",
+        "shield_on": "DATE",
+        "shield_month": "VARCHAR(7) DEFAULT ''",
+        "shield_used": "INTEGER NOT NULL DEFAULT 0",
+        "autorenew": "BOOLEAN NOT NULL DEFAULT TRUE" if dialect == "postgresql" else "INTEGER NOT NULL DEFAULT 1",
+        "mistake_ping": "DATE",
     }
     with engine.begin() as conn:
         for name, ddl in columns.items():
@@ -132,6 +147,8 @@ def _migrate_payments(engine) -> None:
         "charge_id": "VARCHAR(128)",
         "recurring": flag,
         "subscription_until": when,
+        "gift_code": "VARCHAR(16) DEFAULT ''",
+        "gift_claimed_by": "INTEGER",
     }
     with engine.begin() as conn:
         for name, ddl in columns.items():
