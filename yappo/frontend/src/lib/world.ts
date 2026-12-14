@@ -25,75 +25,114 @@ export interface WorldSection {
   locked: WorldStop[];
 }
 
-const EN_CITIES = ["london", "newyork", "sydney", "rome"];
-const CITY_NAME: Record<string, string> = {
-  london: "Лондон",
-  newyork: "Нью-Йорк",
-  sydney: "Сидней",
-  rome: "Рим",
-  paris: "Париж",
-  madrid: "Мадрид",
-  berlin: "Берлин",
-  beijing: "Пекин",
-  mexico: "Мехико",
-  buenosaires: "Буэнос-Айрес",
-  barcelona: "Барселона",
-  montreal: "Монреаль",
-  brussels: "Брюссель",
-  nice: "Ницца",
-  munich: "Мюнхен",
-  vienna: "Вена",
-  salzburg: "Зальцбург",
-  shanghai: "Шанхай",
-  chengdu: "Чэнду",
-  hangzhou: "Ханчжоу",
-  streets: "Живые ситуации",
+export interface CityDef {
+  key: string;
+  name: string;
+  tz: string;
+  /** Secret Premium city: shown as a lock with a teaser until the chapter is unlocked. */
+  secret?: boolean;
+  /** Server chapter ids that belong to this city, in course order. */
+  chapters: string[];
+}
+
+/**
+ * Chapter -> city table. One row per language, one entry per city, chapter ids in server order.
+ * To add a city: append a CityDef here (and its map art in art/cities.ts, otherwise it gets the list view).
+ * Chapters that are not listed (for example `es-life`) join the first city of the language.
+ */
+export const CITY_TABLE: Record<string, CityDef[]> = {
+  en: [
+    { key: "london", name: "Лондон", tz: "Europe/London", chapters: ["en-1"] },
+    { key: "newyork", name: "Нью-Йорк", tz: "America/New_York", chapters: ["en-2"] },
+    { key: "sydney", name: "Сидней", tz: "Australia/Sydney", chapters: ["en-3"] },
+    { key: "rome", name: "Рим", tz: "Europe/Rome", secret: true, chapters: ["en-4"] },
+  ],
+  es: [
+    { key: "madrid", name: "Мадрид", tz: "Europe/Madrid", chapters: ["es-1", "es-2", "es-3"] },
+    { key: "mexico", name: "Мехико", tz: "America/Mexico_City", chapters: ["es-4"] },
+    { key: "buenosaires", name: "Буэнос-Айрес", tz: "America/Argentina/Buenos_Aires", chapters: ["es-5"] },
+    { key: "barcelona", name: "Барселона", tz: "Europe/Madrid", secret: true, chapters: ["es-6"] },
+  ],
+  fr: [
+    { key: "paris", name: "Париж", tz: "Europe/Paris", chapters: ["fr-1", "fr-2", "fr-3"] },
+    { key: "montreal", name: "Монреаль", tz: "America/Toronto", chapters: ["fr-4"] },
+    { key: "brussels", name: "Брюссель", tz: "Europe/Brussels", chapters: ["fr-5"] },
+    { key: "nice", name: "Ницца", tz: "Europe/Paris", secret: true, chapters: ["fr-6"] },
+  ],
+  de: [
+    { key: "berlin", name: "Берлин", tz: "Europe/Berlin", chapters: ["de-1", "de-2", "de-3"] },
+    { key: "munich", name: "Мюнхен", tz: "Europe/Berlin", chapters: ["de-4"] },
+    { key: "vienna", name: "Вена", tz: "Europe/Vienna", chapters: ["de-5"] },
+    { key: "salzburg", name: "Зальцбург", tz: "Europe/Vienna", secret: true, chapters: ["de-6"] },
+  ],
+  zh: [
+    { key: "beijing", name: "Пекин", tz: "Asia/Shanghai", chapters: ["zh-1", "zh-2", "zh-3"] },
+    { key: "shanghai", name: "Шанхай", tz: "Asia/Shanghai", chapters: ["zh-4"] },
+    { key: "chengdu", name: "Чэнду", tz: "Asia/Shanghai", chapters: ["zh-5"] },
+    { key: "hangzhou", name: "Ханчжоу", tz: "Asia/Shanghai", secret: true, chapters: ["zh-6"] },
+  ],
 };
 
-const CITY_BY_CHAPTER: Record<string, string> = {
-  "en-1": "london",
-  "en-2": "newyork",
-  "en-3": "sydney",
-  "en-4": "rome",
-  "es-1": "madrid",
-  "es-2": "madrid",
-  "es-3": "madrid",
-  "es-4": "mexico",
-  "es-5": "buenosaires",
-  "es-6": "barcelona",
-  "fr-1": "paris",
-  "fr-2": "paris",
-  "fr-3": "paris",
-  "fr-4": "montreal",
-  "fr-5": "brussels",
-  "fr-6": "nice",
-  "de-1": "berlin",
-  "de-2": "berlin",
-  "de-3": "berlin",
-  "de-4": "munich",
-  "de-5": "vienna",
-  "de-6": "salzburg",
-  "zh-1": "beijing",
-  "zh-2": "beijing",
-  "zh-3": "beijing",
-  "zh-4": "shanghai",
-  "zh-5": "chengdu",
-  "zh-6": "hangzhou",
-};
+const FALLBACK_CITY: CityDef = { key: "world", name: "Город", tz: "UTC", chapters: [] };
 
-export function cityKeyFor(language: string, index: number, chapterId = ""): string {
-  if (chapterId.endsWith("-life")) return "streets";
-  if (CITY_BY_CHAPTER[chapterId]) return CITY_BY_CHAPTER[chapterId];
-  if (language === "en") return EN_CITIES[Math.min(Math.max(index, 0), EN_CITIES.length - 1)];
-  if (language === "fr") return "paris";
-  if (language === "es") return "madrid";
-  if (language === "de") return "berlin";
-  if (language === "zh") return "beijing";
-  return "london";
+export function citiesFor(language: string): CityDef[] {
+  return CITY_TABLE[language] || [FALLBACK_CITY];
+}
+
+/** Extra bucket for the "Живые ситуации" chapter (`*-life`): the server gives it the city key `streets`. */
+export const STREETS: CityDef = { key: "streets", name: "Живые ситуации", tz: "UTC", chapters: [] };
+
+/**
+ * The server sends `city` and `city_name` on every chapter; they win.
+ * The table is only a fallback for an older server (and decides the order, the secret flag and the clock).
+ */
+export function cityOfChapter(language: string, chapter: Pick<Chapter, "id" | "city">): CityDef {
+  const list = citiesFor(language);
+  if (chapter.city === STREETS.key || chapter.id.endsWith("-life")) return STREETS;
+  if (chapter.city) {
+    const hit = list.find((city) => city.key === chapter.city);
+    if (hit) return hit;
+  }
+  return list.find((city) => city.chapters.includes(chapter.id)) || list[0];
 }
 
 export function cityName(key: string): string {
-  return CITY_NAME[key] || "Город";
+  if (key === STREETS.key) return STREETS.name;
+  for (const list of Object.values(CITY_TABLE)) {
+    const hit = list.find((city) => city.key === key);
+    if (hit) return hit.name;
+  }
+  return "Город";
+}
+
+export type CityState = "open" | "locked" | "soon";
+
+export interface WorldCity {
+  def: CityDef;
+  chapters: Chapter[];
+  state: CityState;
+  done: number;
+  total: number;
+}
+
+/**
+ * Groups the server chapters into the cities of the language.
+ * soon   - the server has no lessons for the city yet;
+ * locked - secret Premium city the user has not opened;
+ * open   - everything else.
+ */
+export function buildCities(language: string, chapters: Chapter[], premium: boolean): WorldCity[] {
+  const result = [...citiesFor(language), ...(chapters.some((chapter) => cityOfChapter(language, chapter) === STREETS) ? [STREETS] : [])].map((def) => {
+    const own = chapters.filter((chapter) => cityOfChapter(language, chapter) === def);
+    const lessons = own.reduce((sum, chapter) => sum + chapter.nodes.length, 0);
+    const done = own.reduce((sum, chapter) => sum + chapter.nodes.filter((node) => node.status === "done").length, 0);
+    const gated = own.length > 0 ? own.every((chapter) => !chapter.unlocked && (chapter.premium || def.secret)) : !!def.secret && !premium;
+    let state: CityState = "open";
+    if (gated && !premium) state = "locked";
+    else if (lessons === 0) state = "soon";
+    return { def, chapters: own, state, done, total: lessons };
+  });
+  return result;
 }
 
 export function lessonHref(stop: Pick<WorldStop, "id" | "kind">): string {
@@ -161,9 +200,9 @@ function stopsOf(chapter: Chapter): WorldStop[] {
   }));
 }
 
-export function viewSection(chapter: Chapter, language: string, order: number): WorldSection {
+export function viewSection(chapter: Chapter, language: string): WorldSection {
   const stops = stopsOf(chapter);
-  const key = chapter.city || cityKeyFor(language, order, chapter.id);
+  const key = cityOfChapter(language, chapter).key;
   return {
     id: chapter.id,
     index: chapter.index,
