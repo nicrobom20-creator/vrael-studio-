@@ -1,0 +1,16 @@
+import { chromium } from "playwright-core";
+const url = process.argv[2];
+const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const errs = [];
+page.on("console", (m) => { if (m.type() === "error") errs.push(m.text().slice(0, 200)); });
+page.on("pageerror", (e) => errs.push(e.message));
+page.on("requestfailed", (r) => errs.push("failed " + r.url()));
+await page.goto(url + "?tier=low");
+await page.waitForTimeout(25000);
+await page.screenshot({ path: process.argv[3] + "_title.png" });
+await page.evaluate(() => window.scrollTo(0, 0.74 * (document.documentElement.scrollHeight - innerHeight)));
+await page.waitForTimeout(25000);
+await page.screenshot({ path: process.argv[3] + "_hedgehog.png" });
+console.log(JSON.stringify({ errs }));
+await browser.close();
