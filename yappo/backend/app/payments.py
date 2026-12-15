@@ -259,6 +259,9 @@ def apply_payment_event(session: Session, event: dict, *, now: datetime | None =
             payment.status = "paid"
             payment.premium_applied = True
             payment.paid_at = now
+            from app.partners import accrue_for_payment
+
+            accrue_for_payment(session, payment, user, event=event, now=now)
         return "ok"
 
     if event_type in {"payment.canceled", "payment.expired"} and payment.status == "pending":
@@ -275,6 +278,9 @@ def apply_payment_event(session: Session, event: dict, *, now: datetime | None =
             user.premium_until = revised if revised > now else now
         payment.status = "refunded" if event_type.endswith("refunded") else "chargeback"
         payment.premium_applied = False
+        from app.partners import cancel_accrual
+
+        cancel_accrual(session, payment.order_id, now)
         return "ok"
 
     return "ignored"

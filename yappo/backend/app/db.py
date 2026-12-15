@@ -110,6 +110,8 @@ def _migrate_users(engine) -> None:
         "shield_used": "INTEGER NOT NULL DEFAULT 0",
         "autorenew": "BOOLEAN NOT NULL DEFAULT TRUE" if dialect == "postgresql" else "INTEGER NOT NULL DEFAULT 1",
         "mistake_ping": "DATE",
+        "partner_id": "INTEGER",
+        "partner_link_id": "INTEGER",
     }
     with engine.begin() as conn:
         for name, ddl in columns.items():

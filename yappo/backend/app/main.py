@@ -1355,6 +1355,180 @@ def create_app() -> FastAPI:
         await get_admin_dispatcher().feed_update(bot, update)
         return {"ok": True}
 
+    class PartnerApplyIn(BaseModel):
+        channel: str
+        audience: int = 0
+
+    class PartnerLinkIn(BaseModel):
+        title: str = ""
+
+    class PartnerPayIn(BaseModel):
+        method: str
+        requisites: str
+
+    class PartnerPayoutIn(BaseModel):
+        amount: str = ""
+
+    class PartnerTokenIn(BaseModel):
+        token: str
+
+    @app.get("/api/partners/offer")
+    def partners_offer():
+        from app.partners import public_offer
+
+        return public_offer()
+
+    @app.post("/api/partners/auth/widget")
+    async def partners_widget(request: Request, session: Session = Depends(get_session)):
+        from app.partners import verify_login_widget
+
+        payload = await request.json()
+        if not isinstance(payload, dict) or not verify_login_widget(payload, settings.bot_token):
+            raise HTTPException(status_code=401, detail="Не удалось проверить Telegram")
+        try:
+            user, _joined = get_or_create_user(
+                session,
+                int(payload["id"]),
+                str(payload.get("username") or ""),
+                str(payload.get("first_name") or ""),
+                "",
+            )
+            session.commit()
+        except ServiceError as error:
+            _raise(error)
+        return {"token": _token(user)}
+
+    @app.post("/api/partners/auth/link")
+    def partners_link_login(body: PartnerTokenIn, session: Session = Depends(get_session)):
+        from app.partners import consume_login
+
+        try:
+            user = consume_login(session, body.token)
+        except ServiceError as error:
+            _raise(error)
+        return {"token": _token(user)}
+
+    @app.get("/api/partners/me")
+    def partners_me(
+        period: str = "half",
+        user: User = Depends(current_user),
+        session: Session = Depends(get_session),
+    ):
+        from app.partners import dashboard, partner_view
+
+        now = datetime.utcnow()
+        if period == "month":
+            start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        elif now.day <= 15:
+            start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        else:
+            start = now.replace(day=16, hour=0, minute=0, second=0, microsecond=0)
+        if period == "month" or now.day > 15:
+            month = start.month + 1
+            year = start.year + (1 if month == 13 else 0)
+            month = 1 if month == 13 else month
+            end = start.replace(year=year, month=month, day=1)
+        else:
+            end = start.replace(day=16)
+        try:
+            if period == "card":
+                return partner_view(session, user)
+            return dashboard(session, user, start, end)
+        except ServiceError as error:
+            if error.status == 403:
+                return partner_view(session, user)
+            _raise(error)
+
+    @app.post("/api/partners/apply")
+    def partners_apply(body: PartnerApplyIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.partners import apply_for_program, partner_view
+
+        try:
+            apply_for_program(session, user, body.channel, body.audience)
+        except ServiceError as error:
+            _raise(error)
+        return partner_view(session, user)
+
+    @app.post("/api/partners/links")
+    def partners_add_link(body: PartnerLinkIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.partners import add_link, partner_view
+
+        try:
+            add_link(session, user, body.title)
+        except ServiceError as error:
+            _raise(error)
+        return partner_view(session, user)
+
+    @app.post("/api/partners/requisites")
+    def partners_requisites(body: PartnerPayIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.partners import partner_view, save_requisites
+
+        try:
+            save_requisites(session, user, body.method, body.requisites)
+        except ServiceError as error:
+            _raise(error)
+        return partner_view(session, user)
+
+    @app.get("/api/partners/payouts")
+    def partners_payouts(user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.partners import partner_view, payout_history
+
+        return {"items": payout_history(session, user), "profile": partner_view(session, user)}
+
+    @app.post("/api/partners/payouts")
+    def partners_payout_request(body: PartnerPayoutIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.partners import partner_view, payout_history, request_payout
+
+        try:
+            request_payout(session, user, body.amount)
+        except ServiceError as error:
+            _raise(error)
+        return {"items": payout_history(session, user), "profile": partner_view(session, user)}
+
+    @app.get("/api/admin/partners")
+    def admin_partners(_staff: Access = Depends(staff_user), session: Session = Depends(get_session)):
+        from app.partners import admin_snapshot
+
+        return admin_snapshot(session)
+
+    @app.post("/api/admin/partners/{partner_id}/approve")
+    def admin_partner_approve(partner_id: int, _staff: Access = Depends(staff_user), session: Session = Depends(get_session)):
+        from app.partners import admin_snapshot, approve_partner
+
+        try:
+            approve_partner(session, partner_id)
+        except ServiceError as error:
+            _raise(error)
+        return admin_snapshot(session)
+
+    @app.post("/api/admin/partners/{partner_id}/reject")
+    def admin_partner_reject(partner_id: int, _staff: Access = Depends(staff_user), session: Session = Depends(get_session)):
+        from app.partners import admin_snapshot, reject_partner
+
+        try:
+            reject_partner(session, partner_id)
+        except ServiceError as error:
+            _raise(error)
+        return admin_snapshot(session)
+
+    @app.post("/api/admin/partner-payouts/{payout_id}/{action}")
+    def admin_payout_action(
+        payout_id: int,
+        action: str,
+        _staff: Access = Depends(staff_user),
+        session: Session = Depends(get_session),
+    ):
+        from app.partners import admin_snapshot, set_payout_status
+
+        status = {"approve": "approved", "reject": "rejected", "paid": "paid"}.get(action)
+        if status is None:
+            raise HTTPException(status_code=404, detail="Нет такого действия")
+        try:
+            set_payout_status(session, payout_id, status)
+        except ServiceError as error:
+            _raise(error)
+        return admin_snapshot(session)
+
     static_dir = settings.static_dir
     if static_dir and Path(static_dir).is_dir():
         root = Path(static_dir).resolve()

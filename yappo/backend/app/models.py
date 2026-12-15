@@ -78,6 +78,9 @@ class User(Base):
     shield_used: Mapped[int] = mapped_column(Integer, default=0)
     autorenew: Mapped[bool] = mapped_column(Boolean, default=True)
     mistake_ping: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # First-touch partner. No FK: partners.user_id already points at users.
+    partner_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    partner_link_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
@@ -293,6 +296,92 @@ class Admin(Base):
     telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True, index=True)
     username: Mapped[str] = mapped_column(String(64), default="")
     can_invite: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Partner(Base):
+    """A channel that applied to the partner program. Status pending until the owner approves."""
+
+    __tablename__ = "partners"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    channel: Mapped[str] = mapped_column(String(128), default="")
+    audience: Mapped[int] = mapped_column(Integer, default=0)
+    payout_method: Mapped[str] = mapped_column(String(16), default="")
+    payout_requisites: Mapped[str] = mapped_column(String(255), default="")
+    payouts_frozen: Mapped[bool] = mapped_column(Boolean, default=False)
+    fraud_note: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class PartnerLink(Base):
+    __tablename__ = "partner_links"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    partner_id: Mapped[int] = mapped_column(ForeignKey("partners.id"), index=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    title: Mapped[str] = mapped_column(String(80), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PartnerClick(Base):
+    """One row per person per link. Opening the bot again does not add another click."""
+
+    __tablename__ = "partner_clicks"
+    __table_args__ = (UniqueConstraint("link_id", "telegram_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    link_id: Mapped[int] = mapped_column(ForeignKey("partner_links.id"), index=True)
+    telegram_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PartnerAccrual(Base):
+    """50% of net revenue for one paid order. order_id is unique so a replayed webhook is a no-op."""
+
+    __tablename__ = "partner_accruals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    partner_id: Mapped[int] = mapped_column(ForeignKey("partners.id"), index=True)
+    link_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    gross: Mapped[str] = mapped_column(String(16), default="0.00")
+    fee: Mapped[str] = mapped_column(String(16), default="0.00")
+    net: Mapped[str] = mapped_column(String(16), default="0.00")
+    share: Mapped[str] = mapped_column(String(16), default="0.00")
+    status: Mapped[str] = mapped_column(String(16), default="held")
+    hold_until: Mapped[datetime] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PartnerPayout(Base):
+    __tablename__ = "partner_payouts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    partner_id: Mapped[int] = mapped_column(ForeignKey("partners.id"), index=True)
+    amount: Mapped[str] = mapped_column(String(16))
+    method: Mapped[str] = mapped_column(String(16), default="rub")
+    requisites: Mapped[str] = mapped_column(String(255), default="")
+    status: Mapped[str] = mapped_column(String(16), default="requested")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class PartnerLogin(Base):
+    """One-time cabinet link from /partner. The widget is the other way in."""
+
+    __tablename__ = "partner_logins"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 

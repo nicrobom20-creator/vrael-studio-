@@ -66,6 +66,7 @@ PUBLIC_COMMANDS = [
     BotCommand(command="terms", description="Пользовательское соглашение"),
     BotCommand(command="paysupport", description="Вопросы по оплате"),
     BotCommand(command="support", description="Поддержка"),
+    BotCommand(command="partner", description="Партнёрская программа"),
     BotCommand(command="help", description="Как пользоваться"),
 ]
 SBP_NOTE = "💡 Удобнее всего оплатить по СБП: быстро и без комиссии Telegram"
@@ -230,6 +231,7 @@ async def cmd_help(message: Message) -> None:
         "/privacy — политика конфиденциальности\n"
         "/terms — пользовательское соглашение\n"
         "/paysupport — вопросы по оплате\n"
+        "/partner — партнёрская программа и кабинет\n"
         "/support — поддержка @vraelstudio\n"
         "Напоминание придёт в выбранное время, если за день не было занятия.\n"
         "Ссылку для друга найдёшь в приложении, в разделе «Друзья».",
@@ -402,6 +404,61 @@ async def cmd_subscription(message: Message) -> None:
     else:
         keyboard = info_keyboard()
     await message.answer(text, reply_markup=keyboard)
+
+
+@router.message(Command("partner"))
+async def cmd_partner(message: Message, command: CommandObject) -> None:
+    if message.from_user is None:
+        return
+    from app.partners import apply_for_program, cabinet_url, issue_login
+    from app.services import ServiceError
+
+    session = _session()
+    try:
+        user, _joined = get_or_create_user(
+            session,
+            message.from_user.id,
+            message.from_user.username or "",
+            message.from_user.first_name or "",
+            "",
+        )
+        session.commit()
+        from sqlalchemy import select
+
+        from app.models import Partner
+
+        partner = session.scalar(select(Partner).where(Partner.user_id == user.id))
+        channel = (command.args or "").strip()
+        if partner is None or partner.status == "rejected":
+            if len(channel) < 2:
+                await message.answer(
+                    "Партнёрская программа Yappo: 50% чистой выручки с покупок по твоей ссылке.\n"
+                    "Чтобы оставить заявку, напиши название канала:\n"
+                    "/partner English Daily"
+                )
+                return
+            try:
+                apply_for_program(session, user, channel)
+            except ServiceError as error:
+                await message.answer(str(error.detail))
+                return
+            await message.answer(
+                "Заявку получили. Обычно смотрим канал в течение суток и пишем сюда, когда кабинет открыт."
+            )
+            return
+        if partner.status == "pending":
+            await message.answer("Заявка ещё на проверке. Как одобрим — пришлю ссылку в кабинет.")
+            return
+        if partner.status != "active":
+            await message.answer("Кабинет сейчас закрыт. Если это ошибка, напиши в @vraelstudio.")
+            return
+        token = issue_login(session, user)
+        await message.answer(
+            "Кабинет партнёра. Ссылка одноразовая и живёт 20 минут.\n"
+            f"{cabinet_url(token)}"
+        )
+    finally:
+        session.close()
 
 
 @router.message(Command("support"))

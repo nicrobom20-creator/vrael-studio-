@@ -314,6 +314,7 @@ def get_or_create_user(
     username: str = "",
     first_name: str = "",
     start_param: str = "",
+    ip: str = "",
 ) -> tuple[User, bool]:
     user = session.scalar(select(User).where(User.telegram_id == telegram_id))
     granted = False
@@ -357,6 +358,9 @@ def get_or_create_user(
         user.public_id = mint_public_id(session)
     if user is None:
         raise ServiceError(500, "Не удалось создать профиль")
+    from app.partners import note_partner_start
+
+    note_partner_start(session, user, created, start_param, ip)
     return user, granted
 
 

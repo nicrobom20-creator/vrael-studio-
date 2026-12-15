@@ -257,6 +257,9 @@ def apply_stars_success(
     payment.payment_id = charge_id[:80]
     if (payment.plan or "") != "gift":
         grant_paid_referral(session, owner, now_n)
+    from app.partners import accrue_for_payment
+
+    accrue_for_payment(session, payment, owner, now=now_n)
     try:
         session.commit()
     except IntegrityError:
@@ -292,6 +295,9 @@ def apply_stars_refund(session: Session, *, charge_id: str, telegram_id: int, no
         holder.premium_until = revised if revised > now_n else now_n
     payment.status = "refunded"
     payment.premium_applied = False
+    from app.partners import cancel_accrual
+
+    cancel_accrual(session, payment.order_id, now_n)
     session.commit()
     return "ok"
 
