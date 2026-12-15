@@ -38,6 +38,7 @@ const MistakesScreen = lazy(() => import("./screens/FeatureScreens").then((m) =>
 const PostcardScreen = lazy(() => import("./screens/FeatureScreens").then((m) => ({ default: m.PostcardScreen })));
 const GiftScreen = lazy(() => import("./screens/FeatureScreens").then((m) => ({ default: m.GiftScreen })));
 const SubscriptionScreen = lazy(() => import("./screens/FeatureScreens").then((m) => ({ default: m.SubscriptionScreen })));
+const PartnersPage = lazy(() => import("./screens/PartnersPage").then((m) => ({ default: m.PartnersPage })));
 
 export function App() {
   const { ready, error, user, boot, toast } = useApp();
@@ -84,6 +85,13 @@ export function App() {
   if (location.pathname === "/support") {
     window.location.replace("https://t.me/vraelstudio");
     return null;
+  }
+  if (location.pathname === "/partners" || location.pathname.startsWith("/partners/")) {
+    return (
+      <Suspense fallback={<Splash label="Открываем кабинет…" />}>
+        <PartnersPage />
+      </Suspense>
+    );
   }
   if (location.pathname === "/privacy" || location.pathname === "/terms" || location.pathname === "/pricing" || location.pathname === "/tariffs") {
     const Page = location.pathname === "/privacy" ? PrivacyPage : location.pathname === "/terms" ? TermsPage : PricingPage;
