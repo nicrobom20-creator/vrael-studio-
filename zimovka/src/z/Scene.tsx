@@ -5,7 +5,7 @@ import { Environment } from "@react-three/drei";
 import { EffectComposer, DepthOfField, GodRays, Vignette, Noise, ChromaticAberration, ToneMapping, N8AO, BrightnessContrast, HueSaturation } from "@react-three/postprocessing";
 import { BlendFunction, ToneMappingMode, KernelSize, type DepthOfFieldEffect } from "postprocessing";
 import * as THREE from "three";
-import { Backdrop, SnowGround, ShadowCatcher, Firs, Props, DenHint, Sun } from "./world";
+import { Backdrop, SnowGround, Tracks, ShadowCatcher, Firs, Props, DenHint, Sun } from "./world";
 import { Section } from "./section";
 import { Hedgehog } from "./hedgehog";
 import { FallingSnow, SnowMorph } from "./particles";
@@ -107,8 +107,9 @@ function World({ hi }: { hi: boolean }) {
       <Director focus={focus} />
       <Environment files="/tex/env_1k.hdr" environmentIntensity={0.85} />
       <Backdrop hi={hi} />
-      <Sun shadowSize={hi ? 2048 : 1024} sunRef={setSun} />
+      <Sun shadowSize={hi ? 4096 : 1024} sunRef={setSun} />
       <SnowGround tex={tex} />
+      <Tracks />
       <ShadowCatcher />
       <Firs big={hi ? 12 : 6} small={hi ? 5 : 3} />
       <Props />

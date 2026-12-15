@@ -1,6 +1,12 @@
 {
  "models/dead_tree_trunk.glb": [
-  "models_dead_tree_trunk.glb.00.b64"
+  "models_dead_tree_trunk.glb.p00.b64",
+  "models_dead_tree_trunk.glb.p01.b64",
+  "models_dead_tree_trunk.glb.p02.b64",
+  "models_dead_tree_trunk.glb.p03.b64",
+  "models_dead_tree_trunk.glb.p04.b64",
+  "models_dead_tree_trunk.glb.p05.b64",
+  "models_dead_tree_trunk.glb.p06.b64"
  ],
  "models/fir_sapling.glb": [
   "models_fir_sapling.glb.00.b64",
@@ -9,11 +15,35 @@
   "models_fir_sapling.glb.03.b64"
  ],
  "models/pine_roots.glb": [
-  "models_pine_roots.glb.00.b64",
-  "models_pine_roots.glb.01.b64"
+  "models_pine_roots.glb.p00.b64",
+  "models_pine_roots.glb.p01.b64",
+  "models_pine_roots.glb.p02.b64",
+  "models_pine_roots.glb.p03.b64",
+  "models_pine_roots.glb.p04.b64",
+  "models_pine_roots.glb.p05.b64",
+  "models_pine_roots.glb.p06.b64"
+ ],
+ "models/rock_moss_set_02.glb": [
+  "models_rock_moss_set_02.glb.p00.b64",
+  "models_rock_moss_set_02.glb.p01.b64",
+  "models_rock_moss_set_02.glb.p02.b64",
+  "models_rock_moss_set_02.glb.p03.b64",
+  "models_rock_moss_set_02.glb.p04.b64",
+  "models_rock_moss_set_02.glb.p05.b64"
  ],
  "models/tree_stump_01.glb": [
-  "models_tree_stump_01.glb.00.b64"
+  "models_tree_stump_01.glb.p00.b64",
+  "models_tree_stump_01.glb.p01.b64",
+  "models_tree_stump_01.glb.p02.b64",
+  "models_tree_stump_01.glb.p03.b64",
+  "models_tree_stump_01.glb.p04.b64",
+  "models_tree_stump_01.glb.p05.b64",
+  "models_tree_stump_01.glb.p06.b64",
+  "models_tree_stump_01.glb.p07.b64",
+  "models_tree_stump_01.glb.p08.b64"
+ ],
+ "tex/bark_ao.webp": [
+  "tex_bark_ao.webp.p00.b64"
  ],
  "tex/bark_arm.webp": [
   "tex_bark_arm.webp.00.b64"
@@ -23,6 +53,9 @@
  ],
  "tex/bark_nor.webp": [
   "tex_bark_nor.webp.00.b64"
+ ],
+ "tex/bark_rough.webp": [
+  "tex_bark_rough.webp.p00.b64"
  ],
  "tex/bg_2k.webp": [
   "tex_bg_2k.webp.00.b64"
@@ -41,19 +74,91 @@
  "tex/litter_nor.webp": [
   "tex_litter_nor.webp.00.b64"
  ],
+ "tex/snow_ao.webp": [
+  "tex_snow_ao.webp.p00.b64"
+ ],
  "tex/snow_arm.webp": [
   "tex_snow_arm.webp.00.b64"
  ],
  "tex/snow_diff.webp": [
   "tex_snow_diff.webp.00.b64"
  ],
+ "tex/snow_disp.webp": [
+  "tex_snow_disp.webp.p00.b64"
+ ],
  "tex/snow_nor.webp": [
   "tex_snow_nor.webp.00.b64"
+ ],
+ "tex/snow_rough.webp": [
+  "tex_snow_rough.webp.p00.b64"
  ],
  "tex/soil_diff.webp": [
   "tex_soil_diff.webp.00.b64"
  ],
  "tex/soil_nor.webp": [
   "tex_soil_nor.webp.00.b64"
+ ],
+ "tex2k/bark_ao.webp": [
+  "tex2k_bark_ao.webp.p00.b64",
+  "tex2k_bark_ao.webp.p01.b64",
+  "tex2k_bark_ao.webp.p02.b64"
+ ],
+ "tex2k/bark_diff.webp": [
+  "tex2k_bark_diff.webp.p00.b64",
+  "tex2k_bark_diff.webp.p01.b64",
+  "tex2k_bark_diff.webp.p02.b64"
+ ],
+ "tex2k/bark_nor.webp": [
+  "tex2k_bark_nor.webp.p00.b64",
+  "tex2k_bark_nor.webp.p01.b64",
+  "tex2k_bark_nor.webp.p02.b64",
+  "tex2k_bark_nor.webp.p03.b64"
+ ],
+ "tex2k/bark_rough.webp": [
+  "tex2k_bark_rough.webp.p00.b64"
+ ],
+ "tex2k/litter_diff.webp": [
+  "tex2k_litter_diff.webp.p00.b64",
+  "tex2k_litter_diff.webp.p01.b64",
+  "tex2k_litter_diff.webp.p02.b64",
+  "tex2k_litter_diff.webp.p03.b64"
+ ],
+ "tex2k/litter_nor.webp": [
+  "tex2k_litter_nor.webp.p00.b64",
+  "tex2k_litter_nor.webp.p01.b64",
+  "tex2k_litter_nor.webp.p02.b64",
+  "tex2k_litter_nor.webp.p03.b64",
+  "tex2k_litter_nor.webp.p04.b64",
+  "tex2k_litter_nor.webp.p05.b64"
+ ],
+ "tex2k/snow_ao.webp": [
+  "tex2k_snow_ao.webp.p00.b64",
+  "tex2k_snow_ao.webp.p01.b64"
+ ],
+ "tex2k/snow_diff.webp": [
+  "tex2k_snow_diff.webp.p00.b64",
+  "tex2k_snow_diff.webp.p01.b64"
+ ],
+ "tex2k/snow_disp.webp": [
+  "tex2k_snow_disp.webp.p00.b64"
+ ],
+ "tex2k/snow_nor.webp": [
+  "tex2k_snow_nor.webp.p00.b64",
+  "tex2k_snow_nor.webp.p01.b64",
+  "tex2k_snow_nor.webp.p02.b64",
+  "tex2k_snow_nor.webp.p03.b64"
+ ],
+ "tex2k/snow_rough.webp": [
+  "tex2k_snow_rough.webp.p00.b64"
+ ],
+ "tex2k/soil_diff.webp": [
+  "tex2k_soil_diff.webp.p00.b64",
+  "tex2k_soil_diff.webp.p01.b64"
+ ],
+ "tex2k/soil_nor.webp": [
+  "tex2k_soil_nor.webp.p00.b64",
+  "tex2k_soil_nor.webp.p01.b64",
+  "tex2k_soil_nor.webp.p02.b64",
+  "tex2k_soil_nor.webp.p03.b64"
  ]
 }

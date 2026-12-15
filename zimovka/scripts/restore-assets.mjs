@@ -9,6 +9,7 @@ for (const [file, parts] of Object.entries(manifest)) {
   const out = path.join("public", file);
   if (fs.existsSync(out)) continue;
   const b64 = parts.map((p) => fs.readFileSync(path.join(dir, p), "utf8")).join("").replace(/\s+/g, "");
+  if (b64.length < 1000) { console.error("ПУСТОЙ/БИТЫЙ ассет", file); process.exit(1); }
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, Buffer.from(b64, "base64"));
   console.log("restored", file, fs.statSync(out).size);

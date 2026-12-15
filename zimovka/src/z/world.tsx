@@ -52,15 +52,60 @@ export function SnowGround({ tex }: { tex: Tex }) {
     }
     geo.setAttribute("color", new THREE.BufferAttribute(col, 4));
     geo.computeVertexNormals();
-    const rep = (t: THREE.Texture) => { const c = t.clone(); c.repeat.set(9, 9); c.needsUpdate = true; return c; };
-    const mat = new THREE.MeshStandardMaterial({
-      map: rep(tex.snow), normalMap: rep(tex.snowN), roughnessMap: rep(tex.snowArm), aoMap: rep(tex.snowArm),
-      normalScale: new THREE.Vector2(0.8, 0.8), roughness: 1, color: "#f4f7fb", vertexColors: true, transparent: true, depthWrite: true,
+    const rep = (t: THREE.Texture) => { const c = t.clone(); c.repeat.set(12, 12); c.needsUpdate = true; return c; };
+    const mat = new THREE.MeshPhysicalMaterial({
+      map: rep(tex.snow), normalMap: rep(tex.snowN), roughnessMap: rep(tex.snowR), aoMap: rep(tex.snowAO), aoMapIntensity: 0.8,
+      displacementMap: rep(tex.snowD), displacementScale: 0.05, displacementBias: -0.025,
+      normalScale: new THREE.Vector2(1.7, 1.7), roughness: 1, color: "#f6f8fc", vertexColors: true, transparent: true, depthWrite: true,
+      // снег рассеивает свет внутри: голубоватый подсвет в тенях + мягкий «блеск ворса»
+      sheen: 0.55, sheenRoughness: 0.45, sheenColor: new THREE.Color("#d6e6ff"), emissive: new THREE.Color("#0e1a2c"), emissiveIntensity: 1,
     });
+    mat.onBeforeCompile = (sh) => {
+      // анти-повтор: два масштаба тайла + плавный шум, крупная вариация яркости; следы зайца — маска вмятин
+      sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", `
+      #ifdef USE_MAP
+        vec2 u1 = vMapUv; vec2 u2 = vMapUv * 0.31 + vec2(0.37, 0.11);
+        float nz = 0.5 + 0.5 * sin(u1.x * 0.83 + sin(u1.y * 0.61) * 2.3) * cos(u1.y * 0.77 + sin(u1.x * 0.47) * 1.9);
+        vec4 s1 = texture2D(map, u1); vec4 s2 = texture2D(map, vec2(u2.y, u2.x));
+        vec4 sc = mix(s1, s2, smoothstep(0.25, 0.75, nz));
+        sc.rgb *= 0.95 + 0.07 * sin(u1.x * 0.21 + 1.3) * sin(u1.y * 0.17);
+        diffuseColor *= sc;
+      #endif
+      `);
+    };
     patch(mat, { cut: true, glints: true });
     return { geo, mat };
   }, [tex]);
   return <mesh geometry={geo} material={mat} receiveShadow renderOrder={1} />;
+}
+
+/** Следы зайца-беляка на снегу: мягкие голубоватые вмятины (2 длинных задних + 2 маленьких передних) */
+export function Tracks() {
+  const mesh = useMemo(() => {
+    const g = new THREE.CircleGeometry(1, 20); g.rotateX(-Math.PI / 2);
+    const m = new THREE.MeshStandardMaterial({ color: "#7d8fa8", roughness: 1, transparent: true, opacity: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    m.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace("#include <opaque_fragment>", "#include <opaque_fragment>\n gl_FragColor.a *= smoothstep(1.0, 0.35, length(vUvT));");
+      sh.vertexShader = "varying vec2 vUvT;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vUvT = position.xz;");
+      sh.fragmentShader = "varying vec2 vUvT;\n" + sh.fragmentShader;
+    };
+    const N = 22 * 4; const im = new THREE.InstancedMesh(g, m, N);
+    const M = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(5.5, 0, 5.5), new THREE.Vector3(2.4, 0, 3.2), new THREE.Vector3(1.6, 0, -0.9), new THREE.Vector3(-1.2, 0, -2.6), new THREE.Vector3(-4.5, 0, -2.2)]);
+    let n = 0;
+    for (let i = 0; i < 22; i++) {
+      const t = i / 21; const p = curve.getPointAt(t); const tan = curve.getTangentAt(t); const side = new THREE.Vector3(-tan.z, 0, tan.x);
+      const ang = Math.atan2(tan.x, tan.z); q.setFromAxisAngle(up, ang);
+      const parts: [number, number, number, number][] = [[0.06, 0.12, 0.05, 0.11], [-0.06, 0.12, 0.05, 0.11], [0.0, -0.1, 0.028, 0.035], [0.012, -0.2, 0.028, 0.035]];
+      for (const [sx, fz, rx, rz] of parts) {
+        const pos = p.clone().addScaledVector(side, sx).addScaledVector(tan, fz); pos.y = 0.012;
+        sc.set(rx, 1, rz); M.compose(pos, q, sc); im.setMatrixAt(n++, M);
+      }
+    }
+    im.renderOrder = 2; im.receiveShadow = true;
+    return im;
+  }, []);
+  return <primitive object={mesh} />;
 }
 
 /** Ловец теней поверх фото-земли */
@@ -151,6 +196,7 @@ export function Props() {
     <group>
       <Model url="/models/tree_stump_01.glb" snowCap={0.55} position={[0.02, -0.06, -0.42]} scale={0.85} rotation={[0, 0.6, 0]} />
       <Model url="/models/pine_roots.glb" snowCap={0.6} position={[0.05, -0.05, -0.55]} scale={0.95} rotation={[0, 2.2, 0]} />
+      <Model url="/models/rock_moss_set_02.glb" snowCap={0.5} position={[2.6, -0.12, -3.2]} scale={0.45} rotation={[0, -0.6, 0]} />
       <Model url="/models/dead_tree_trunk.glb" snowCap={0.45} position={[-1.35, 0.0, -0.9]} scale={1.0} rotation={[0, -0.35, 0.02]} />
       <Model url="/models/dead_tree_trunk.glb" snowCap={0.45} position={[DEN.x + 2.0, 0.55, DEN.z - 0.4]} scale={1.2} rotation={[0, Math.PI / 2 + 0.25, -0.35]} />
     </group>
@@ -205,7 +251,7 @@ export function Sun({ shadowSize, sunRef }: { shadowSize: number; sunRef: React.
   const sp = SUN_DIR.clone().multiplyScalar(95);
   return (
     <group>
-      <directionalLight ref={light} color="#ffd2a6" intensity={4.2} castShadow
+      <directionalLight ref={light} color="#ffd2a6" intensity={4.4} castShadow
         shadow-mapSize-width={shadowSize} shadow-mapSize-height={shadowSize} shadow-bias={-0.0004} shadow-normalBias={0.02}
         shadow-camera-left={-12} shadow-camera-right={12} shadow-camera-top={12} shadow-camera-bottom={-12} shadow-camera-near={1} shadow-camera-far={70} />
       <hemisphereLight args={["#aebfd6", "#4a4038", 0.22]} />

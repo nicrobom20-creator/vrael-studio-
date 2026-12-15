@@ -1,21 +1,25 @@
 "use client";
 import { useTexture } from "@react-three/drei";
 import * as THREE from "three";
+import { S } from "./store";
 
-export type Tex = Record<"snow" | "snowN" | "snowArm" | "bark" | "barkN" | "litter" | "litterN" | "soil" | "soilN", THREE.Texture>;
+type K = "snow" | "snowN" | "snowR" | "snowAO" | "snowD" | "bark" | "barkN" | "barkR" | "barkAO" | "litter" | "litterN" | "soil" | "soilN";
+export type Tex = Record<K, THREE.Texture>;
 
-/** PBR-текстуры Poly Haven (CC0), пережаты в WebP 1K */
+/** Фотосканы Poly Haven (CC0), полный PBR-набор. Десктоп — 2K, телефон — 1K. */
 export function useTex(): Tex {
+  const hi = S.tier === "high";
+  const d = hi ? "/tex2k/" : "/tex/";
   const t = useTexture({
-    snow: "/tex/snow_diff.webp", snowN: "/tex/snow_nor.webp", snowArm: "/tex/snow_arm.webp",
-    bark: "/tex/bark_diff.webp", barkN: "/tex/bark_nor.webp",
-    litter: "/tex/litter_diff.webp", litterN: "/tex/litter_nor.webp",
-    soil: "/tex/soil_diff.webp", soilN: "/tex/soil_nor.webp",
+    snow: d + "snow_diff.webp", snowN: d + "snow_nor.webp", snowR: d + "snow_rough.webp", snowAO: d + "snow_ao.webp", snowD: d + "snow_disp.webp",
+    bark: d + "bark_diff.webp", barkN: d + "bark_nor.webp", barkR: d + "bark_rough.webp", barkAO: d + "bark_ao.webp",
+    litter: d + "litter_diff.webp", litterN: d + "litter_nor.webp",
+    soil: d + "soil_diff.webp", soilN: d + "soil_nor.webp",
   }) as unknown as Tex;
   for (const [k, tx] of Object.entries(t)) {
     tx.wrapS = tx.wrapT = THREE.RepeatWrapping;
-    tx.anisotropy = 8;
-    tx.colorSpace = k === "snow" || k === "bark" || k === "litter" || k === "soil" ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    tx.anisotropy = hi ? 16 : 4;
+    tx.colorSpace = ["snow", "bark", "litter", "soil"].includes(k) ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   }
   return t;
 }

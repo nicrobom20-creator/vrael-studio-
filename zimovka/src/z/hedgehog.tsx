@@ -37,7 +37,7 @@ export function Hedgehog({ count }: { count: number }) {
   const phase = useRef(0);
   const { spines, spineMat, furMat, pawMat } = useMemo(() => {
     const geo = spineGeometry();
-    const spineMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0, envMapIntensity: 0.9 }), { thermal: true });
+    const spineMat = patch(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.38, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.4, envMapIntensity: 1.0 }), { thermal: true });
     const furMat = patch(new THREE.MeshStandardMaterial({ color: "#2b211b", roughness: 1 }), { thermal: true });
     const pawMat = patch(new THREE.MeshStandardMaterial({ color: "#6e5646", roughness: 0.8 }), { thermal: true });
     const spines = new THREE.InstancedMesh(geo, spineMat, count);
