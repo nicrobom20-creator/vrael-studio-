@@ -53,7 +53,7 @@ const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 /** Подземные корни: модель pine_roots (Poly Haven, CC0), повёрнута вертикально и «срезана» плоскостью разреза */
 function UndergroundRoots() {
-  const g = useGLTF("/models/pine_roots.glb", false, true) as unknown as { scene: THREE.Group };
+  const g = useGLTF(S.tier === "high" ? "/models/pine_roots.glb" : "/models/pine_roots_lo.glb", false, true) as unknown as { scene: THREE.Group };
   const items = useMemo(() => {
     const list: { p: [number, number, number]; r: [number, number, number]; s: number }[] = [
       { p: [0.08, -0.08, 0.01], r: [-1.3, 0.4, 0.15], s: 0.62 },
@@ -62,7 +62,7 @@ function UndergroundRoots() {
       { p: [-0.1, -0.62, 0.0], r: [-1.5, 1.4, 0.2], s: 0.45 },
       { p: [0.35, -0.7, 0.0], r: [-1.45, -2.0, 0.1], s: 0.4 },
     ];
-    return list.map((it) => {
+    return (S.tier === "high" ? list : list.slice(0, 3)).map((it) => {
       const c = g.scene.clone(true);
       c.traverse((o) => {
         const m = o as THREE.Mesh;

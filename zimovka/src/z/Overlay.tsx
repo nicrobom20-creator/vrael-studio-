@@ -42,6 +42,7 @@ export default function Overlay({ onJump }: { onJump: (i: number) => void }) {
     const els = new Map<string, HTMLElement>();
     root.current?.querySelectorAll<HTMLElement>("[data-cap]").forEach((e) => els.set(e.dataset.cap!, e));
     const ctx = ecg.current?.getContext("2d");
+    const lastOp = new Map<string, number>(); let lastBar = "", lastT = -1, lastP = -1, lastB = -1, lastFade = -1;
     const loop = () => {
       const p = S.p;
       for (const c of CAPS) {
@@ -49,16 +50,18 @@ export default function Overlay({ onJump }: { onJump: (i: number) => void }) {
         const a = win(p, c.w[0], c.w[1], 0.012);
         const on = a > 0.5;
         if (e.classList.contains("on") !== on) e.classList.toggle("on", on);
-        e.style.opacity = String(Math.min(1, a * 1.6));
-        e.style.visibility = a < 0.01 ? "hidden" : "visible";
+        const op = Math.round(Math.min(1, a * 1.6) * 100) / 100;
+        if (lastOp.get(c.id) !== op) { lastOp.set(c.id, op); e.style.opacity = String(op); e.style.visibility = a < 0.01 ? "hidden" : "visible"; }
       }
-      if (bar.current) bar.current.style.transform = "scaleX(" + p.toFixed(4) + ")";
+      const bs = "scaleX(" + p.toFixed(4) + ")";
+      if (bar.current && bs !== lastBar) { lastBar = bs; bar.current.style.transform = bs; }
       const v = S.vitals;
-      if (tempR.current) tempR.current.textContent = Math.round(v.temp).toString();
-      if (pulseR.current) pulseR.current.textContent = Math.round(v.pulse).toString();
-      if (breathR.current) breathR.current.textContent = Math.round(v.breath).toString();
+      const rt = Math.round(v.temp), rp = Math.round(v.pulse), rb = Math.round(v.breath);
+      if (tempR.current && rt !== lastT) { lastT = rt; tempR.current.textContent = String(rt); }
+      if (pulseR.current && rp !== lastP) { lastP = rp; pulseR.current.textContent = String(rp); }
+      if (breathR.current && rb !== lastB) { lastB = rb; breathR.current.textContent = String(rb); }
       // кардиограмма тонкой линией: удары реже вместе с пульсом
-      if (ctx && ecg.current) {
+      if (ctx && ecg.current && p > 0.6 && p < 0.84) { // кардиограмма рисуется только пока видна панель показателей
         const W2 = ecg.current.width, H = ecg.current.height;
         const step = 2;
         for (let k = 0; k < 2; k++) {
@@ -72,7 +75,8 @@ export default function Overlay({ onJump }: { onJump: (i: number) => void }) {
       }
       let ch = 0; CHAPTERS.forEach((c, i) => { if (p >= c.at - 0.04) ch = i; });
       if (ch !== lastCh) { lastCh = ch; setChapter(ch); }
-      if (fade.current) fade.current.style.opacity = String(Math.max(0, (p - 0.975) / 0.02));
+      const fo = Math.round(Math.max(0, (p - 0.975) / 0.02) * 100) / 100;
+      if (fade.current && fo !== lastFade) { lastFade = fo; fade.current.style.opacity = String(fo); }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);

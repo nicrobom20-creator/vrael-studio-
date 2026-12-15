@@ -45,6 +45,7 @@ export function FallingSnow({ count }: { count: number }) {
     return { geo, mat };
   }, [count]);
   useFrame(() => {
+    geo.setDrawRange(0, S.lvl >= 1 ? Math.floor(count * 0.5) : count);
     mat.uniforms.uT.value = S.t * (S.reduced ? 0.3 : 1);
     mat.uniforms.uCam.value.copy(camera.position);
     mat.uniforms.uPR.value = gl.getPixelRatio();
@@ -108,6 +109,7 @@ export function SnowMorph({ count }: { count: number }) {
     return { geo, mat };
   }, [count]);
   useFrame(() => {
+    geo.setDrawRange(0, S.lvl >= 1 ? Math.floor(count * 0.5) : count);
     const p = S.p;
     const u = mat.uniforms;
     u.uT.value = S.t;

@@ -1,7 +1,7 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, advance } from "@react-three/fiber";
-import { PerformanceMonitor, useProgress } from "@react-three/drei";
+import { useProgress } from "@react-three/drei";
 import * as THREE from "three";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -31,18 +31,30 @@ export default function Experience() {
   const scroller = useRef<HTMLDivElement>(null);
   const [cfg] = useState(() => {
     const q = typeof window !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams();
-    const coarse = typeof window !== "undefined" && (matchMedia("(pointer: coarse)").matches || innerWidth < 820);
-    const tier = q.get("tier") === "low" ? "low" : q.get("tier") === "high" ? "high" : coarse ? "low" : "high";
-    const reduced = q.get("reduced") === "1" || (typeof window !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const w = typeof window !== "undefined";
+    const coarse = w && (matchMedia("(pointer: coarse)").matches || innerWidth < 820);
+    // телефон/планшет: iOS и Android по UA, iPadOS «под Mac» по касаниям
+    const mobile = w && (coarse || /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+    const tier = q.get("tier") === "low" ? "low" : q.get("tier") === "high" ? "high" : mobile ? "low" : "high";
+    const reduced = q.get("reduced") === "1" || (w && matchMedia("(prefers-reduced-motion: reduce)").matches);
     const capture = q.get("capture") === "1";
     const p0 = q.get("p");
-    return { tier, reduced, capture, p0: p0 ? parseFloat(p0) : null };
+    const auto = q.get("auto") !== "0" && !capture;
+    // тир нужен уже при первом рендере сцены (текстуры/модели выбираются по нему)
+    S.tier = tier as "high" | "low"; S.mobile = mobile; S.lvl = 0;
+    return { tier, mobile, reduced, capture, auto, p0: p0 ? parseFloat(p0) : null };
   });
-  const [dpr, setDpr] = useState(cfg.tier === "high" ? 1.75 : 1.25);
+  // потолок DPR: телефон ≤ 1.25 (штатно) → 1.0 → 0.85; десктоп high 1.75 → 1.1 → 0.9
+  const [lvl, setLvl] = useState(0);
+  const dprMax = (cfg.tier === "high" && !cfg.mobile ? [1.75, 1.1, 0.9] : [cfg.mobile ? 1.25 : 1.25, 1.0, 0.85])[lvl];
+  const dprRange = useMemo<[number, number]>(() => [Math.min(1, dprMax), dprMax], [dprMax]);
+  const glProps = useMemo(() => ({ antialias: false, powerPreference: "high-performance" as const, toneMapping: THREE.NoToneMapping, preserveDrawingBuffer: cfg.capture, stencil: false }), [cfg.capture]);
+  const shadowProps = useMemo(() => ({ type: THREE.PCFShadowMap }), []);
+  const camProps = useMemo(() => ({ fov: 38, near: 0.008, far: 400, position: [0, 22, 1] as [number, number, number] }), []);
   const fadeRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    S.tier = cfg.tier as "high" | "low"; S.reduced = cfg.reduced; S.capture = cfg.capture;
+    S.tier = cfg.tier as "high" | "low"; S.reduced = cfg.reduced; S.capture = cfg.capture; S.mobile = cfg.mobile;
     if (cfg.p0 !== null) { S.p = S.target = cfg.p0; }
     if (cfg.capture) {
       document.body.classList.add("capture");
@@ -71,9 +83,23 @@ export default function Experience() {
       },
     });
     if (cfg.p0 !== null) window.scrollTo(0, cfg.p0 * (document.documentElement.scrollHeight - innerHeight));
-    // fps
+    // fps + авто-понижение качества: окна по 2 с; две подряд просадки (<42 fps на телефоне, <32 на десктопе) → уровень +1 (макс. 2).
+    // Вверх не поднимаем (иначе дёргание ресайзами). Выкл: ?auto=0
     let frames = 0, last = performance.now(), fps = 0, worst = 0, prev = performance.now(), raf = 0;
-    const loop = () => { const now = performance.now(); worst = Math.max(worst, now - prev); prev = now; frames++; if (now - last > 1000) { fps = (frames * 1000) / (now - last); S.fps = fps; frames = 0; last = now; } raf = requestAnimationFrame(loop); };
+    let strikes = 0, lvlNow = 0, lastStep = performance.now() + 3500;
+    const limit = cfg.mobile ? 42 : 32;
+    const loop = () => {
+      const now = performance.now(); worst = Math.max(worst, now - prev); prev = now; frames++;
+      if (now - last > 2000 || (now - last > 1000 && !cfg.auto)) {
+        fps = (frames * 1000) / (now - last); S.fps = fps; frames = 0; last = now;
+        const ready = !useProgress.getState().active && useProgress.getState().progress >= 100;
+        if (cfg.auto && ready && !document.hidden && lvlNow < 2 && now - lastStep > 3500) {
+          if (fps < limit) strikes++; else strikes = 0;
+          if (strikes >= 2) { strikes = 0; lvlNow++; lastStep = now; S.lvl = lvlNow; setLvl(lvlNow); }
+        } else if (document.hidden) strikes = 0;
+      }
+      raf = requestAnimationFrame(loop);
+    };
     raf = requestAnimationFrame(loop);
     window.__zim = { render: () => {}, ready: () => true, fps: () => fps, frameMs: () => { const w = worst; worst = 0; return w; } };
     return () => { st.kill(); cancelAnimationFrame(raf); };
@@ -104,13 +130,12 @@ export default function Experience() {
       <div className="stage" aria-hidden>
         <Canvas
           frameloop={cfg.capture ? "never" : "always"}
-          dpr={cfg.capture ? 1 : [1, dpr]}
-          shadows={{ type: THREE.PCFShadowMap }}
-          camera={{ fov: 38, near: 0.008, far: 400, position: [0, 22, 1] }}
-          gl={{ antialias: false, powerPreference: "high-performance", toneMapping: THREE.NoToneMapping, preserveDrawingBuffer: cfg.capture, stencil: false }}
+          dpr={cfg.capture ? 1 : dprRange}
+          shadows={shadowProps}
+          camera={camProps}
+          gl={glProps}
         >
-          <PerformanceMonitor onDecline={() => setDpr((d) => Math.max(0.85, d - 0.25))} onIncline={() => setDpr((d) => Math.min(hi ? 2 : 1.5, d + 0.15))} />
-          <Scene hi={hi} />
+          <Scene hi={hi} lvl={lvl} />
         </Canvas>
       </div>
       <Overlay onJump={jump} />

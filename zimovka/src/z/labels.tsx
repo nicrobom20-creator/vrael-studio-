@@ -1,5 +1,5 @@
 "use client";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import { S, win } from "./store";
@@ -15,7 +15,11 @@ const L: { t: string; p: [number, number, number]; side: "l" | "r" }[] = [
 /** Подписи слоёв разреза: появляются со сдвигом, как этикетки на диораме */
 export function LayerLabels() {
   const wrap = useRef<HTMLDivElement[]>([]);
+  // подписи (drei <Html>) пересчитывают проекцию каждый кадр — монтируем только пока они могут быть видны
+  const [mounted, setMounted] = useState(false);
   useFrame(() => {
+    const near = S.p > 0.55 && S.p < 0.93;
+    if (near !== mounted) { setMounted(near); return; }
     const a = Math.max(win(S.p, 0.6, 0.665, 0.012), win(S.p, 0.86, 0.905, 0.012));
     wrap.current.forEach((el, i) => {
       if (!el) return;
@@ -24,6 +28,7 @@ export function LayerLabels() {
       el.style.transitionDelay = (on ? i * 120 : 0) + "ms";
     });
   });
+  if (!mounted) return null;
   return (
     <>
       {L.map((l, i) => (

@@ -9,6 +9,9 @@ import { DEN, SUN_DIR } from "./rig";
 import { S, seg } from "./store";
 import type { Tex } from "./textures";
 
+/** Лёгкие копии тяжёлых моделей (упрощённая сетка ≈30 %, текстуры 1K) для телефонов и слабых устройств */
+const mu = (name: string) => (S.tier === "high" ? "/models/" + name + ".glb" : "/models/" + name + "_lo.glb");
+
 function rng(seed: number) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
 /** Фото-фон: HDRI «snowy_forest_path_01» (Poly Haven, CC0), спроецированный на землю */
@@ -18,7 +21,7 @@ export function Backdrop({ hi }: { hi: boolean }) {
   useEffect(() => {
     tex.mapping = THREE.EquirectangularReflectionMapping;
     tex.colorSpace = THREE.SRGBColorSpace;
-    const sky = new GroundedSkybox(tex, 3.2, 110, 96);
+    const sky = new GroundedSkybox(tex, 3.2, 110, S.tier === "high" ? 96 : 40);
     sky.position.y = 3.2 - 0.012;
     sky.rotation.y = 0.0;
     const m = sky.material as THREE.MeshBasicMaterial;
@@ -34,7 +37,8 @@ export function Backdrop({ hi }: { hi: boolean }) {
 /** Снежный покров вокруг пня: PBR-снег, сугробы, мягкий край переходит в фото */
 export function SnowGround({ tex }: { tex: Tex }) {
   const { geo, mat } = useMemo(() => {
-    const geo = new THREE.PlaneGeometry(30, 30, 220, 220);
+    const hiQ = S.tier === "high";
+    const geo = new THREE.PlaneGeometry(30, 30, hiQ ? 220 : 100, hiQ ? 220 : 100); // телефон: ~20 тыс. треугольников вместо ~97 тыс.
     geo.rotateX(-Math.PI / 2);
     const pos = geo.getAttribute("position");
     const col = new Float32Array(pos.count * 4);
@@ -53,13 +57,16 @@ export function SnowGround({ tex }: { tex: Tex }) {
     geo.setAttribute("color", new THREE.BufferAttribute(col, 4));
     geo.computeVertexNormals();
     const rep = (t: THREE.Texture) => { const c = t.clone(); c.repeat.set(12, 12); c.needsUpdate = true; return c; };
-    const mat = new THREE.MeshPhysicalMaterial({
+    const opts = {
       map: rep(tex.snow), normalMap: rep(tex.snowN), roughnessMap: rep(tex.snowR), aoMap: rep(tex.snowAO), aoMapIntensity: 0.8,
-      displacementMap: rep(tex.snowD), displacementScale: 0.05, displacementBias: -0.025,
       normalScale: new THREE.Vector2(1.7, 1.7), roughness: 1, color: "#f6f8fc", vertexColors: true, transparent: true, depthWrite: true,
-      // снег рассеивает свет внутри: голубоватый подсвет в тенях + мягкий «блеск ворса»
-      sheen: 0.55, sheenRoughness: 0.45, sheenColor: new THREE.Color("#d6e6ff"), emissive: new THREE.Color("#0e1a2c"), emissiveIntensity: 1,
-    });
+      emissive: new THREE.Color("#0e1a2c"), emissiveIntensity: 1,
+    };
+    // десктоп: PBR с displacement-картой и «блеском ворса» (sheen). Телефон: Standard без displacement/sheen (дешёвый фрагментный и вершинный шейдер)
+    const mat: THREE.MeshStandardMaterial = hiQ
+      ? new THREE.MeshPhysicalMaterial({ ...opts, displacementMap: rep(tex.snowD), displacementScale: 0.05, displacementBias: -0.025,
+          sheen: 0.55, sheenRoughness: 0.45, sheenColor: new THREE.Color("#d6e6ff") })
+      : new THREE.MeshStandardMaterial(opts);
     mat.onBeforeCompile = (sh) => {
       // анти-повтор: два масштаба тайла + плавный шум, крупная вариация яркости; следы зайца — маска вмятин
       sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", `
@@ -135,7 +142,7 @@ function prepModel(root: THREE.Object3D, snowCap: number | undefined, cut: boole
 
 /** Ели-подросты (fir_sapling, Poly Haven CC0) и высокие ели из тех же моделей */
 export function Firs({ big, small }: { big: number; small: number }) {
-  const g = useGLTF("/models/fir_sapling.glb", false, true) as unknown as GLTFNodes;
+  const g = useGLTF(mu("fir_sapling"), false, true) as unknown as GLTFNodes;
   const variants = useMemo(() => {
     const root = g.scene.clone(true);
     prepModel(root, 0.5, true);
@@ -194,11 +201,11 @@ function Model({ url, snowCap, cut = true, ...props }: { url: string; snowCap?: 
 export function Props() {
   return (
     <group>
-      <Model url="/models/tree_stump_01.glb" snowCap={0.55} position={[0.02, -0.06, -0.42]} scale={0.85} rotation={[0, 0.6, 0]} />
-      <Model url="/models/pine_roots.glb" snowCap={0.6} position={[0.05, -0.05, -0.55]} scale={0.95} rotation={[0, 2.2, 0]} />
-      <Model url="/models/rock_moss_set_02.glb" snowCap={0.5} position={[2.6, -0.12, -3.2]} scale={0.45} rotation={[0, -0.6, 0]} />
-      <Model url="/models/dead_tree_trunk.glb" snowCap={0.45} position={[-1.35, 0.0, -0.9]} scale={1.0} rotation={[0, -0.35, 0.02]} />
-      <Model url="/models/dead_tree_trunk.glb" snowCap={0.45} position={[DEN.x + 2.0, 0.55, DEN.z - 0.4]} scale={1.2} rotation={[0, Math.PI / 2 + 0.25, -0.35]} />
+      <Model url={mu("tree_stump_01")} snowCap={0.55} position={[0.02, -0.06, -0.42]} scale={0.85} rotation={[0, 0.6, 0]} />
+      <Model url={mu("pine_roots")} snowCap={0.6} position={[0.05, -0.05, -0.55]} scale={0.95} rotation={[0, 2.2, 0]} />
+      <Model url={mu("rock_moss_set_02")} snowCap={0.5} position={[2.6, -0.12, -3.2]} scale={0.45} rotation={[0, -0.6, 0]} />
+      <Model url={mu("dead_tree_trunk")} snowCap={0.45} position={[-1.35, 0.0, -0.9]} scale={1.0} rotation={[0, -0.35, 0.02]} />
+      <Model url={mu("dead_tree_trunk")} snowCap={0.45} position={[DEN.x + 2.0, 0.55, DEN.z - 0.4]} scale={1.2} rotation={[0, Math.PI / 2 + 0.25, -0.35]} />
     </group>
   );
 }
@@ -241,10 +248,12 @@ export function DenHint({ tex }: { tex: Tex }) {
 export function Sun({ shadowSize, sunRef }: { shadowSize: number; sunRef: React.Ref<THREE.Mesh> }) {
   const light = useRef<THREE.DirectionalLight>(null!);
   const scene = useThree((s) => s.scene);
+  const c = useMemo(() => new THREE.Vector3(), []);
+  const zero = useMemo(() => new THREE.Vector3(), []);
   useEffect(() => { scene.add(light.current.target); }, [scene]);
   useFrame(() => {
-    // тень следует за зоной интереса
-    const c = S.p > 0.88 ? new THREE.Vector3().lerpVectors(new THREE.Vector3(), DEN, seg(S.p, 0.9, 1)) : new THREE.Vector3(0, 0, 0);
+    // тень следует за зоной интереса (векторы переиспользуются, без аллокаций в кадре)
+    if (S.p > 0.88) c.lerpVectors(zero, DEN, seg(S.p, 0.9, 1)); else c.set(0, 0, 0);
     light.current.position.copy(c).addScaledVector(SUN_DIR, 30);
     light.current.target.position.copy(c);
   });

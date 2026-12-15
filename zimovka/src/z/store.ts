@@ -11,6 +11,8 @@ export const S = {
   vitals: { temp: 35, pulse: 190, breath: 50 },
   audioOn: false,
   fps: 0,
+  mobile: false, // телефон/планшет (по UA и касанию)
+  lvl: 0, // авто-понижение качества при просадке fps: 0 — штатно, 1 — легче, 2 — минимум
 };
 
 export const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));

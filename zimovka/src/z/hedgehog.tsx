@@ -1,17 +1,56 @@
 "use client";
-import { useMemo, useRef } from "react";
+import { Component, useMemo, useRef, type ReactNode } from "react";
 import { useFrame } from "@react-three/fiber";
+import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { patch } from "./patch";
 import { NEST } from "./rig";
 import { S } from "./store";
 
-/** Спящий европейский ёж (Erinaceus europaeus), свёрнутый в плотный клубок ~18 см.
- *  Процедурный: подшёрсток + тысячи инстанс-игл (кремовое основание, тёмно-бурая полоса, светлый кончик),
- *  у каждой иглы своя длина, толщина, наклон и оттенок. Мордочка спрятана внутрь клубка. */
+// клубок слегка приплюснут и вытянут
+export const BODY_R = new THREE.Vector3(0.094, 0.078, 0.086);
+
+const PLACE: [number, number, number] = [0.05, -0.5, 0.12];
+
+/** Дыхание: частота из живых показателей (≈50 → ≤13 вдохов/мин), амплитуда тоже падает. Масштаб всего узла. */
+function useBreath(group: React.RefObject<THREE.Group>, phase: React.MutableRefObject<number>) {
+  useFrame(() => {
+    phase.current += S.dt * (S.vitals.breath / 60) * Math.PI * 2;
+    const b = 0.5 - 0.5 * Math.cos(phase.current);
+    const amp = 0.012 + 0.018 * (S.vitals.breath / 50);
+    group.current?.scale.set(1 + amp * b * 0.5, 1 + amp * b, 1 + amp * b * 0.7);
+  });
+}
+
+/** Спящий европейский ёж, свёрнутый в плотный клубок ~18 см. Модель сделана в Blender 5.3 (Geometry Nodes):
+ *  subsurf-тело со скульпт-шумом + ~17 000 (hi) / ~6 000 (lo) игл-конусов, у каждой своя длина, наклон и оттенок;
+ *  цвет игл — vertex colors (кремовое основание → тёмная полоса → светлый кончик); мордочка и лапка спрятаны в «шве» клубка.
+ *  GLB со сжатием Draco (декодер лежит локально в /draco/, работает офлайн). */
+function GltfHedgehog({ lo }: { lo: boolean }) {
+  const g = useGLTF(lo ? "/models/hedgehog_lo.glb" : "/models/hedgehog_hi.glb", "/draco/", true) as unknown as { scene: THREE.Group };
+  const group = useRef<THREE.Group>(null!);
+  const phase = useRef(0);
+  const scene = useMemo(() => {
+    const mat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0, envMapIntensity: 1.0, side: THREE.FrontSide }), { thermal: true });
+    const s = g.scene.clone(true);
+    s.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) { m.material = mat; m.castShadow = !lo; m.receiveShadow = true; m.frustumCulled = false; } // на телефоне ёж в теневой проход не идёт
+    });
+    return s;
+  }, [g]);
+  useBreath(group, phase);
+  return (
+    <group position={NEST} rotation={PLACE}>
+      <group ref={group}><primitive object={scene} /></group>
+    </group>
+  );
+}
+
+/* ───── запасной процедурный ёж (если GLB не загрузился) ───── */
 function spineGeometry() {
-  const L = 1; // длина нормирована, масштаб в матрице
-  const g = new THREE.CylinderGeometry(0.0, 1, L, 5, 8, false); // острый кончик вверху
+  const L = 1;
+  const g = new THREE.CylinderGeometry(0.0, 1, L, 5, 8, false);
   g.translate(0, L / 2, 0);
   const pos = g.getAttribute("position");
   const col = new Float32Array(pos.count * 3);
@@ -29,20 +68,16 @@ function spineGeometry() {
   return g;
 }
 
-// клубок слегка приплюснут и вытянут
-export const BODY_R = new THREE.Vector3(0.094, 0.078, 0.086);
-
-export function Hedgehog({ count }: { count: number }) {
+export function ProceduralHedgehog({ count }: { count: number }) {
   const group = useRef<THREE.Group>(null!);
   const phase = useRef(0);
-  const { spines, spineMat, furMat, pawMat } = useMemo(() => {
+  const { spines, furMat, pawMat } = useMemo(() => {
     const geo = spineGeometry();
     const spineMat = patch(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.38, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.4, envMapIntensity: 1.0 }), { thermal: true });
     const furMat = patch(new THREE.MeshStandardMaterial({ color: "#2b211b", roughness: 1 }), { thermal: true });
     const pawMat = patch(new THREE.MeshStandardMaterial({ color: "#6e5646", roughness: 0.8 }), { thermal: true });
     const spines = new THREE.InstancedMesh(geo, spineMat, count);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-    // «шов» клубка: там спрятаны мордочка и лапы (низ-перед), иглы сходятся к нему
     const seam = new THREE.Vector3(0.55, -0.83, 0.1).normalize();
     const golden = Math.PI * (3 - Math.sqrt(5));
     const c = new THREE.Color();
@@ -50,13 +85,11 @@ export function Hedgehog({ count }: { count: number }) {
     for (let i = 0; i < count * 1.25 && n < count; i++) {
       const y = 1 - (i / (count * 1.25 - 1)) * 2; const r = Math.sqrt(Math.max(0, 1 - y * y)); const th = golden * i;
       const dir = new THREE.Vector3(Math.cos(th) * r, y, Math.sin(th) * r);
-      // лёгкий шум положения, чтобы не было видно спирали Фибоначчи
       dir.x += (Math.random() - 0.5) * 0.03; dir.y += (Math.random() - 0.5) * 0.03; dir.z += (Math.random() - 0.5) * 0.03; dir.normalize();
       const ds = dir.dot(seam);
-      if (ds > 0.86) continue; // узкая щель снизу, мордочки не видно
+      if (ds > 0.86) continue;
       const p = new THREE.Vector3(dir.x * BODY_R.x, dir.y * BODY_R.y, dir.z * BODY_R.z).multiplyScalar(0.93);
       const nrm = new THREE.Vector3(dir.x / BODY_R.x, dir.y / BODY_R.y, dir.z / BODY_R.z).normalize();
-      // иглы торчат почти радиально, перекрещиваясь; у шва — ложатся к нему
       const tang = seam.clone().sub(nrm.clone().multiplyScalar(seam.dot(nrm))).normalize();
       const d = nrm.clone()
         .addScaledVector(tang, 0.25 + Math.max(0, ds) * 0.9)
@@ -68,7 +101,6 @@ export function Hedgehog({ count }: { count: number }) {
       s.set(w, len, w);
       m.compose(p, q, s);
       spines.setMatrixAt(n, m);
-      // оттенок: от светлых «седых» до тёмных игл
       const t = Math.random();
       c.setRGB(1, 1, 1).multiplyScalar(t < 0.12 ? 1.18 : t > 0.85 ? 0.7 : 0.88 + Math.random() * 0.2);
       spines.setColorAt(n, c);
@@ -77,25 +109,16 @@ export function Hedgehog({ count }: { count: number }) {
     spines.count = n;
     spines.castShadow = true; spines.receiveShadow = true;
     spines.instanceMatrix.needsUpdate = true;
-    return { spines, spineMat, furMat, pawMat };
+    return { spines, furMat, pawMat };
   }, [count]);
-
-  useFrame(() => {
-    // мягкое дыхание: частота из живых показателей (≈50 → ≤13 вдохов/мин), амплитуда тоже падает
-    phase.current += S.dt * (S.vitals.breath / 60) * Math.PI * 2;
-    const b = 0.5 - 0.5 * Math.cos(phase.current);
-    const amp = 0.012 + 0.018 * (S.vitals.breath / 50);
-    group.current.scale.set(1 + amp * b * 0.5, 1 + amp * b, 1 + amp * b * 0.7);
-  });
-
+  useBreath(group, phase);
   return (
-    <group position={NEST} rotation={[0.05, -0.5, 0.12]}>
+    <group position={NEST} rotation={PLACE}>
       <group ref={group}>
         <mesh material={furMat} scale={BODY_R} castShadow receiveShadow>
           <sphereGeometry args={[0.97, 48, 32]} />
         </mesh>
         <primitive object={spines} />
-        {/* кончик носа и лапка чуть видны в щели клубка */}
         <mesh material={pawMat} position={[0.045, -0.07, 0.014]} rotation={[0.3, 0, -0.8]} scale={[0.012, 0.007, 0.01]}>
           <sphereGeometry args={[1, 16, 10]} />
         </mesh>
@@ -105,6 +128,23 @@ export function Hedgehog({ count }: { count: number }) {
         </mesh>
       </group>
     </group>
+  );
+}
+
+/** Если GLB не загрузился/не декодировался — рисуем запасного процедурного ежа, а не роняем сцену. */
+class Fallback extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(e: unknown) { console.warn("hedgehog GLB failed, fallback to procedural", e); }
+  render() { return this.state.failed ? this.props.fallback : this.props.children; }
+}
+
+export function Hedgehog({ count }: { count: number }) {
+  const lo = count < 9000; // low-tier (телефон) → лёгкая модель ~1 МБ
+  return (
+    <Fallback fallback={<ProceduralHedgehog count={count} />}>
+      <GltfHedgehog lo={lo} />
+    </Fallback>
   );
 }
 
