@@ -6,6 +6,9 @@ export const U = {
   uCut: { value: new THREE.Vector4(0, 0.9, 0, 0) },
   // отверстие гнезда в задней стенке: cx, cy, rx, ry
   uHole: { value: new THREE.Vector4(0, -0.37, 0.23, 0.155) },
+  // камера суслика: cx, cy, rx, ry; лаз — отрезок a→b (xy) и радиус
+  uHole2: { value: new THREE.Vector4(0.56, -0.8, 0.165, 0.105) },
+  uTun: { value: new THREE.Vector4(0.66, -0.77, 0.9, -0.33) },
   // тепловизор
   uScan: { value: -10 },
   uThermal: { value: 0 },
@@ -18,12 +21,12 @@ type PatchOpts = { cutBias?: number; cut?: boolean; snowCap?: number; thermal?: 
 const VERT_DECL = "varying vec3 vCutW;\nvarying vec3 vWN;\n";
 const VERT_MAIN = "\n{ vec4 cw = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n cw = instanceMatrix * cw;\n#endif\n cw = modelMatrix * cw; vCutW = cw.xyz; vWN = normalize(mat3(modelMatrix) * normal); }\n";
 
-const FRAG_DECL = "varying vec3 vCutW;\nvarying vec3 vWN;\nuniform vec4 uCut;\nuniform vec4 uHole;\nuniform float uScan;\nuniform float uThermal;\nuniform float uTemp01;\nuniform float uTime;\nfloat zhash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n" +
+const FRAG_DECL = "varying vec3 vCutW;\nvarying vec3 vWN;\nuniform vec4 uCut;\nuniform vec4 uHole;\nuniform vec4 uHole2;\nuniform vec4 uTun;\nuniform float uScan;\nuniform float uThermal;\nuniform float uTemp01;\nuniform float uTime;\nfloat zhash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n" +
   // природная палитра тепловизора: сланец → серо-голубой → охра → ржавчина → солома (без неона)
   "vec3 thermalPal(float h){ h = clamp(h,0.0,1.0);\n vec3 c0=vec3(0.035,0.055,0.085), c1=vec3(0.11,0.16,0.21), c2=vec3(0.36,0.26,0.13), c3=vec3(0.48,0.15,0.06), c4=vec3(0.72,0.55,0.30);\n if(h<0.3) return mix(c0,c1,h/0.3); if(h<0.6) return mix(c1,c2,(h-0.3)/0.3); if(h<0.85) return mix(c2,c3,(h-0.6)/0.25); return mix(c3,c4,(h-0.85)/0.15); }\n";
 
 const CUT_DISCARD = "\n if (uCut.w > 0.001 && abs(vCutW.x - uCut.x) < uCut.y && vCutW.z > uCut.z + 0.001 && vCutW.z < uCut.z + uCut.w && vCutW.y > -1.12) discard;\n";
-const HOLE_DISCARD = "\n if (vWN.z > 0.5) { vec2 hq = (vCutW.xy - uHole.xy) / uHole.zw; float an = atan(hq.y, hq.x); float edge = 1.0 + 0.09 * sin(an * 5.0 + 1.3) + 0.05 * sin(an * 11.0) + 0.03 * sin(an * 23.0 + 2.0); if (length(hq) < edge) discard; }\n";
+const HOLE_DISCARD = "\n if (vWN.z > 0.5) { vec2 hq = (vCutW.xy - uHole.xy) / uHole.zw; float an = atan(hq.y, hq.x); float edge = 1.0 + 0.09 * sin(an * 5.0 + 1.3) + 0.05 * sin(an * 11.0) + 0.03 * sin(an * 23.0 + 2.0); if (length(hq) < edge) discard;\n vec2 h2 = (vCutW.xy - uHole2.xy) / uHole2.zw; float a2 = atan(h2.y, h2.x); if (length(h2) < 1.0 + 0.07 * sin(a2 * 6.0 + 0.5) + 0.04 * sin(a2 * 13.0)) discard;\n vec2 ta = vCutW.xy - uTun.xy, tb = uTun.zw - uTun.xy; float th = clamp(dot(ta, tb) / dot(tb, tb), 0.0, 1.0); if (length(ta - tb * th) < 0.043 + 0.004 * sin(th * 40.0)) discard; }\n";
 
 export function patch(m: THREE.Material, o: PatchOpts) {
   const mm = m as THREE.MeshStandardMaterial;

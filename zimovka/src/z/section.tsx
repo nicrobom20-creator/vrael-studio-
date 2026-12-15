@@ -7,6 +7,7 @@ import { patch, U } from "./patch";
 import { NEST } from "./rig";
 import { S, seg, ease } from "./store";
 import type { Tex } from "./textures";
+import { SuslikBurrow } from "./sets";
 
 const HALF_W = 0.9, FLOOR = -1.1, DEPTH = 1.7;
 
@@ -129,6 +130,7 @@ function Nest({ leaves }: { leaves: number }) {
 
 export function Section({ tex, leaves }: { tex: Tex; leaves: number }) {
   const side = useRef<THREE.Group>(null!);
+  const root = useRef<THREE.Group>(null!);
   const lamp = useRef<THREE.SpotLight>(null!);
   const { back, sideM, floorM, hollowM } = useMemo(() => {
     const back = layeredMaterial(tex, true);
@@ -140,17 +142,18 @@ export function Section({ tex, leaves }: { tex: Tex; leaves: number }) {
   }, [tex]);
 
   useFrame(() => {
-    const k = ease(seg(S.p, 0.505, 0.57));
+    const k = S.g > 10.6 ? 0 : ease(seg(S.p, 0.505, 0.57)); // после части про ежа и суслика траншея закрывается
     U.uCut.value.w = k * DEPTH;
     side.current.visible = k > 0.001;
     side.current.scale.z = Math.max(0.001, k);
     lamp.current.target.position.copy(NEST); lamp.current.target.updateMatrixWorld();
     lamp.current.intensity = 7.0 * seg(S.p, 0.53, 0.6) * (1 - seg(S.p, 0.95, 1));
+    root.current.visible = S.g < 10.6;
   });
 
   const H = -FLOOR;
   return (
-    <group>
+    <group ref={root}>
       <mesh material={back} position={[0, FLOOR / 2, 0]} receiveShadow>
         <planeGeometry args={[HALF_W * 2, H, 1, 1]} />
       </mesh>
@@ -160,6 +163,7 @@ export function Section({ tex, leaves }: { tex: Tex; leaves: number }) {
       </mesh>
       <Nest leaves={leaves} />
       <UndergroundRoots />
+      <SuslikBurrow tex={tex} />
       <group ref={side}>
         <mesh material={sideM} position={[-HALF_W, FLOOR / 2, DEPTH / 2]} rotation={[0, Math.PI / 2, 0]} receiveShadow>
           <planeGeometry args={[DEPTH, H]} />

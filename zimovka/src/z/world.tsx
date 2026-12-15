@@ -174,6 +174,7 @@ export function Firs({ big, small }: { big: number; small: number }) {
       const x = Math.cos(a) * d, z = Math.sin(a) * d;
       if (x > -1.5 && x < 5 && z > -0.5 && z < 10) continue;
       if (Math.hypot(x - DEN.x, z - DEN.z) < 3) continue;
+      if (x < -1.5 && x > -10.5 && z > -0.8 && z < 5.5) continue; // коридор камеры к берлоге
       if (out.some((o) => Math.hypot(o.p[0] - x, o.p[2] - z) < 2.6)) continue;
       out.push({ p: [x, 0, z], s: 6.5 + r() * 3, ry: r() * 6.28, v: Math.floor(r() * 3) });
     }
@@ -205,7 +206,7 @@ export function Props() {
       <Model url={mu("pine_roots")} snowCap={0.6} position={[0.05, -0.05, -0.55]} scale={0.95} rotation={[0, 2.2, 0]} />
       <Model url={mu("rock_moss_set_02")} snowCap={0.5} position={[2.6, -0.12, -3.2]} scale={0.45} rotation={[0, -0.6, 0]} />
       <Model url={mu("dead_tree_trunk")} snowCap={0.45} position={[-1.35, 0.0, -0.9]} scale={1.0} rotation={[0, -0.35, 0.02]} />
-      <Model url={mu("dead_tree_trunk")} snowCap={0.45} position={[DEN.x + 2.0, 0.55, DEN.z - 0.4]} scale={1.2} rotation={[0, Math.PI / 2 + 0.25, -0.35]} />
+      <Model url={mu("dead_tree_trunk")} snowCap={0.45} position={[DEN.x - 0.9, 1.05, DEN.z - 1.4]} scale={1.15} rotation={[0, 0.35, -0.12]} cut={false} />
     </group>
   );
 }
@@ -253,7 +254,7 @@ export function Sun({ shadowSize, sunRef }: { shadowSize: number; sunRef: React.
   useEffect(() => { scene.add(light.current.target); }, [scene]);
   useFrame(() => {
     // тень следует за зоной интереса (векторы переиспользуются, без аллокаций в кадре)
-    if (S.p > 0.88) c.lerpVectors(zero, DEN, seg(S.p, 0.9, 1)); else c.set(0, 0, 0);
+    if (S.g > 10.2) c.set(S.focus[0], S.focus[1] > 100 ? 0 : S.focus[1], S.focus[2]); else if (S.p > 0.88) c.lerpVectors(zero, DEN, seg(S.p, 0.9, 1)); else c.set(0, 0, 0);
     light.current.position.copy(c).addScaledVector(SUN_DIR, 30);
     light.current.target.position.copy(c);
   });

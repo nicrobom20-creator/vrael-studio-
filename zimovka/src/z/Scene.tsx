@@ -5,14 +5,16 @@ import { Environment } from "@react-three/drei";
 import { EffectComposer, DepthOfField, GodRays, Vignette, Noise, ChromaticAberration, ToneMapping, N8AO, BrightnessContrast, HueSaturation } from "@react-three/postprocessing";
 import { BlendFunction, ToneMappingMode, KernelSize, type DepthOfFieldEffect } from "postprocessing";
 import * as THREE from "three";
-import { Backdrop, SnowGround, Tracks, ShadowCatcher, Firs, Props, DenHint, Sun } from "./world";
+import { Backdrop, SnowGround, Tracks, ShadowCatcher, Firs, Props, Sun } from "./world";
+import { GateG, DenSet, SquirrelSet, ActiveSet, MuseumVoid, GlobeSet, GroupsSet } from "./sets";
+import { oldP } from "./slides";
 import { Section } from "./section";
 import { Hedgehog } from "./hedgehog";
 import { FallingSnow, SnowMorph } from "./particles";
 import { Flake } from "./flake";
 import { useTex } from "./textures";
 import { LayerLabels } from "./labels";
-import { cameraAt, flakeAt, focusAt } from "./rig";
+import { cameraG, flakeAt, focusAt } from "./rig";
 import { S, seg, vitalsAt, lerp, smooth } from "./store";
 import { U } from "./patch";
 
@@ -24,13 +26,15 @@ function Director({ focus }: { focus: THREE.Vector3 }) {
   const flake = useMemo(() => new THREE.Vector3(), []);
   const look = useMemo(() => new THREE.Vector3(), []);
   const fog = useMemo(() => new THREE.FogExp2("#c3ccd8", 0.03), []);
+  const camOut = useMemo(() => ({ fade: 0, custom: false }), []);
   useMemo(() => { scene.fog = fog; gl.info.autoReset = false; }, [scene, fog, gl]);
   useMemo(() => { if (typeof location !== "undefined" && location.search.includes("dbg=1")) (window as unknown as { __dbg?: unknown }).__dbg = { scene, gl }; }, [scene, gl]);
   useFrame((_, delta) => {
     const dt = S.capture ? S.dt : Math.min(delta, 1 / 20);
     if (!S.capture) { S.dt = dt; S.t += dt; }
     // инерция: догон скролла (критически демпфированный), в reduced — без пролёта
-    if (!S.capture && !S.reduced) S.p += (S.target - S.p) * (1 - Math.exp(-dt * 2.6));
+    if (!S.capture) S.g = S.reduced ? S.target : S.g + (S.target - S.g) * (1 - Math.exp(-dt * 2.2));
+    S.p = oldP(S.g);
     const p = S.p;
     const v = vitalsAt(p);
     S.vitals.temp = v.temp; S.vitals.pulse = v.pulse; S.vitals.breath = v.breath;
@@ -42,7 +46,8 @@ function Director({ focus }: { focus: THREE.Vector3 }) {
     U.uScan.value = lerp(-0.2, 0.32, Math.min(1, cyc * 1.3));
     U.uTime.value = S.t;
     flakeAt(p, S.t, flake);
-    const pose = cameraAt(p, S.t, flake);
+    const pose = cameraG(S.g, S.t, flake, camOut);
+    S.fade = camOut.fade;
     camera.position.copy(pose.pos);
     look.copy(pose.look);
     camera.lookAt(look);
@@ -53,10 +58,10 @@ function Director({ focus }: { focus: THREE.Vector3 }) {
       fov = Math.min(78, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(h / 2) / camera.aspect)));
     }
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
-    focusAt(p, flake, focus);
+    if (camOut.custom) { focus.copy(pose.look); S.focus[0] = pose.look.x; S.focus[1] = pose.look.y; S.focus[2] = pose.look.z; } else focusAt(p, flake, focus);
     // под землёй туман теплее и плотнее, в общем плане — воздушная перспектива
     const under = smooth(seg(p, 0.52, 0.6)) * (1 - smooth(seg(p, 0.9, 0.95)));
-    fog.density = lerp(lerp(0.016, 0.011, smooth(seg(p, 0.12, 0.2))), 0.035, under);
+    fog.density = pose.pos.y > 100 ? 0 : lerp(lerp(0.016, 0.011, smooth(seg(p, 0.12, 0.2))), 0.035, under);
     fog.color.setRGB(lerp(0.55, 0.36, under), lerp(0.6, 0.35, under), lerp(0.68, 0.34, under));
     // автосброс выключен: за кадр копятся все проходы (тени + сцена + постобработка), читаем итог прошлого кадра и обнуляем
     (window as unknown as { __info?: unknown }).__info = { calls: gl.info.render.calls, tris: gl.info.render.triangles, geos: gl.info.memory.geometries, tex: gl.info.memory.textures };
@@ -148,8 +153,13 @@ function World({ hi, lvl }: { hi: boolean; lvl: number }) {
       <Gate hide={[0.6, 0.88]}>
         <Firs big={hi ? 12 : 3} small={hi ? 5 : 2} />
         <Props />
-        <DenHint tex={tex} />
       </Gate>
+      <GateG on={[[0, 4.6], [7.5, 14.6], [20.5, 23]]}><DenSet tex={tex} /></GateG>
+      <GateG on={[[13.4, 16.5], [20.5, 23]]}><SquirrelSet tex={tex} /></GateG>
+      <GateG on={[[17.4, 18.6], [20.5, 23]]}><ActiveSet tex={tex} /></GateG>
+      <GateG on={[[15.4, 21.5]]}><MuseumVoid /></GateG>
+      <GateG on={[[15.4, 18.5]]}><GlobeSet /></GateG>
+      <GateG on={[[18.4, 21.5]]}><GroupsSet /></GateG>
       <Section tex={tex} leaves={hi ? 1600 : 450} />
       <LayerLabels />
       <Hedgehog count={hi ? 9000 : 4000} />

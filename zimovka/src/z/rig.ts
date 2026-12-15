@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { seg, smooth, ease, lerp, win } from "./store";
+import { seg, smooth, ease, lerp, win, clamp } from "./store";
+import { SLIDES, N_SLIDES, oldP } from "./slides";
 
 /** Мир: гнездо ежа под корнями пня, в центре. Плоскость разреза z = 0. */
 export const NEST = new THREE.Vector3(0, -0.37, -0.05);
@@ -93,4 +94,75 @@ export function focusAt(p: number, flake: THREE.Vector3, out: THREE.Vector3) {
   if (p > 0.33 && p < 0.5) out.lerp(v(0, 0.16, 0.05), smooth(seg(p, 0.33, 0.37)) * (1 - smooth(seg(p, 0.47, 0.5))));
   if (p > 0.56 && p < 0.9) out.lerp(NEST, smooth(seg(p, 0.56, 0.6)));
   return out;
+}
+
+// ───────── Новые сцены сценария: места действия ─────────
+export const SUS = new THREE.Vector3(0.56, -0.8, -0.07); // камера-нора суслика в той же стенке разреза
+export const DEN_B = new THREE.Vector3(-9.0, 0, 1.6); // основание берлоги (разрез по плоскости x = DEN_B.x, срез смотрит на +x)
+export const DEN_S = 0.85;
+export const SQ = new THREE.Vector3(3.0, 0, 1.6); // белка и тайники
+export const AC = new THREE.Vector3(1.4, 0, 5.0); // лиса, заяц, синицы
+export const GLOBE = new THREE.Vector3(0, 200, 0); // «музейный зал» над миром: глобус
+export const GR = new THREE.Vector3(40, 200, 0); // сравнение: снег собирается в 5 групп
+
+const C = (pos: THREE.Vector3, look: THREE.Vector3, fov: number): Pose => ({ pos, look, fov });
+const add = (a: THREE.Vector3, x: number, y: number, z: number) => a.clone().add(v(x, y, z));
+const CUSTOM: Record<string, Pose> = {
+  suslik: C(v(0.9, -0.56, 1.05), v(0.5, -0.8, -0.05), 30),
+  q2: C(v(0.62, -0.42, 1.25), v(0.35, -0.62, -0.05), 38),
+  den: C(v(-6.55, 1.05, 2.75), v(-9.15, 0.42, 1.5), 40),
+  compare: C(v(-7.25, 0.72, 2.05), v(-9.3, 0.36, 1.45), 36),
+  q3: C(v(-6.2, 1.35, 3.3), v(-9.0, 0.5, 1.55), 42),
+  stores: C(add(SQ, 0.78, 0.36, 1.15), add(SQ, -0.22, 0.1, 0.08), 32),
+  sprout: C(add(SQ, 0.4, 0.6, 0.95), add(SQ, -0.06, 0.03, 0.02), 36),
+  migration: C(add(GLOBE, 0.15, 0.25, 3.9), add(GLOBE, -0.75, 0.05, 0), 36),
+  q4: C(add(GLOBE, 0.0, 0.7, 4.7), add(GLOBE, 0, 0.12, 0), 40),
+  active: C(add(AC, 0.4, 0.62, 1.75), add(AC, 0.05, 0.08, 0), 38),
+  groups: C(add(GR, 0, 0.3, 5.6), add(GR, 0, 0.1, 0), 40),
+  nobest: C(add(GR, 0, 0.55, 6.6), add(GR, 0, 0.35, 0), 40),
+  outro: C(v(5.4, 2.5, 11.8), v(0.2, 1.0, 1.0), 42),
+  q5: C(v(4.6, 2.0, 10.2), v(0.0, 1.15, 0.5), 40),
+};
+const CUT_IN = new Set(["stores"]);
+const pc = (p: Pose): Pose => ({ pos: p.pos.clone(), look: p.look.clone(), fov: p.fov });
+
+function poseAt(k: number, g: number, t: number, flake: THREE.Vector3): Pose {
+  const s = SLIDES[k];
+  const c = CUSTOM[s.id];
+  if (c) return pc(c);
+  return cameraAt(oldP(g), t, flake);
+}
+export function isCut(i: number) {
+  if (i < 0 || i >= N_SLIDES - 1) return false;
+  const a = SLIDES[i], b = SLIDES[i + 1];
+  return a.set !== b.set || CUT_IN.has(b.id);
+}
+
+/** Камера по слайдам: старый пролёт (лес → ёж → берлога) + позы новых сцен; дальние переходы — монтажная склейка через затемнение */
+export function cameraG(g: number, t: number, flake: THREE.Vector3, out: { fade: number; custom: boolean }): Pose {
+  const gg = clamp(g, 0, N_SLIDES - 1);
+  const i = Math.min(N_SLIDES - 2, Math.floor(gg)), f = gg - i;
+  const A = SLIDES[i], B = SLIDES[i + 1];
+  let pose: Pose;
+  out.fade = 0; out.custom = !!(CUSTOM[A.id] || CUSTOM[B.id]);
+  if (isCut(i)) {
+    pose = f < 0.5 ? poseAt(i, i, t, flake) : poseAt(i + 1, i + 1, t, flake);
+    out.fade = smooth(clamp(1 - Math.abs(f - 0.5) / 0.3));
+    out.custom = f < 0.5 ? !!CUSTOM[A.id] : !!CUSTOM[B.id];
+  } else if (!CUSTOM[A.id] && !CUSTOM[B.id]) {
+    return cameraAt(oldP(gg), t, flake);
+  } else {
+    pose = poseAt(i, gg, t, flake);
+    const pb = poseAt(i + 1, gg, t, flake);
+    mixPose(pose, pb, ease(f));
+  }
+  if (out.custom) {
+    // дыхание стедикама + медленный дрейф (кадр живой, даже когда докладчик говорит)
+    const d = pose.pos.distanceTo(pose.look);
+    const amp = 0.0045 * Math.min(d, 6);
+    pose.pos.x += Math.sin(t * 0.37) * amp * 2.2 + Math.sin(t * 1.71) * amp * 0.3;
+    pose.pos.y += Math.sin(t * 0.29 + 1.3) * amp;
+    pose.pos.z += Math.sin(t * 0.23 + 0.4) * amp * 1.5;
+  }
+  return pose;
 }

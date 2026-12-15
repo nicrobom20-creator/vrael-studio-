@@ -107,6 +107,78 @@ body.capture { overflow: hidden; }
 .lbl.on i { width: 36px; }
 .lbl-l { flex-direction: row-reverse; translate: -100% 0; }
 
+
+/* ── слайды сценария ── */
+.cutfade { position: absolute; inset: 0; background: #0b0d0f; opacity: 0; z-index: -2; pointer-events: none; }
+.who { position: absolute; top: 20px; left: clamp(22px, 3vw, 40px); display: grid; gap: 3px; animation: whoIn .9s cubic-bezier(.2,.7,.2,1); }
+.who b { font-family: var(--serif); font-weight: 500; font-size: clamp(17px, 1.5vw, 22px); letter-spacing: .02em; }
+.who .role { font-family: var(--serif); font-style: italic; font-size: 14px; color: var(--soft); }
+.who::before { content: ""; position: absolute; left: -14px; top: 4px; bottom: 4px; width: 1px; background: var(--rule); }
+@keyframes whoIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.team-line { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--soft); margin: 0; }
+.cap-left { left: clamp(22px, 5.5vw, 84px); right: auto; }
+.cap-q { left: 0; right: 0; top: 0; bottom: 0; display: grid; place-content: center; text-align: center; padding: 0 6vw; }
+.cap-q::before { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(65% 55% at 50% 50%, rgba(6, 9, 12, 0.66), rgba(6, 9, 12, 0.2) 75%); }
+.qwrap { max-width: 1000px; margin: 0 auto; }
+.q { font-family: var(--serif); font-weight: 500; font-size: clamp(30px, 4.2vw, 62px); line-height: 1.12; letter-spacing: .01em; margin: 18px 0 0; }
+.cap-q .rule { margin: 26px auto 22px; transform-origin: center; width: 96px; }
+.ans { font-family: var(--serif); font-style: italic; font-size: clamp(20px, 2.2vw, 32px); margin: 0 auto; max-width: 34ch; animation: ansIn .8s cubic-bezier(.2,.7,.2,1); }
+.ans.fin { font-style: normal; font-size: clamp(30px, 4vw, 58px); letter-spacing: .04em; }
+.ans .team { display: block; margin-top: 18px; font: 500 12px/1.6 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--soft); }
+@keyframes ansIn { from { opacity: 0; transform: translateY(10px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+.btn.reveal { margin: 0 auto; font-size: 12px; padding: 13px 20px; border-color: rgba(255,255,255,.7); }
+.btn.reveal span { color: var(--rule); margin-left: 6px; }
+.cap-top { left: clamp(22px, 5.5vw, 84px); top: clamp(86px, 13vh, 130px); max-width: min(900px, 88vw); }
+.navbar { position: absolute; right: clamp(16px, 3vw, 44px); bottom: 18px; display: flex; align-items: center; gap: 10px; }
+.navbar .btn { min-width: 44px; font-size: 14px; letter-spacing: 0; }
+.count { font: 500 12px/1 var(--sans); letter-spacing: .2em; color: var(--soft); font-variant-numeric: tabular-nums; }
+.notes { position: absolute; left: clamp(16px, 3vw, 44px); right: clamp(16px, 3vw, 44px); bottom: 70px; max-width: 760px; padding: 16px 20px 14px; background: rgba(10, 13, 16, 0.9); border-top: 1px solid var(--rule); text-shadow: none; z-index: 3; }
+.notes .nt { font-family: var(--serif); font-size: 18px; line-height: 1.5; margin: 10px 0 6px; }
+.notes .tiny { font-style: normal; font-family: var(--sans); }
+/* схема суслика */
+.graph { width: 100%; height: auto; margin: 14px 0 4px; overflow: visible; }
+.graph .gl { stroke: rgba(255,255,255,.25); stroke-width: 1; stroke-dasharray: 3 4; }
+.graph .gp { fill: none; stroke: #fff; stroke-width: 1.6; stroke-linejoin: round; }
+.graph .gt { fill: rgba(255,255,255,.78); font: 500 9.5px var(--sans); letter-spacing: .1em; text-transform: uppercase; }
+/* сравнение ёж / медведь */
+.cap-cmp { right: clamp(22px, 5vw, 84px); top: 50%; transform: translateY(-50%); width: min(460px, 88vw); }
+.cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 0 26px; margin-top: 12px; }
+.cc { border-top: 1px solid var(--line); padding-top: 12px; opacity: 0; transform: translateY(12px); transition: opacity .6s, transform .8s cubic-bezier(.2,.7,.2,1); transition-delay: calc(var(--i, 0) * 100ms); }
+.cap.on .cc { opacity: 1; transform: none; }
+.cc h3 { margin: 0; font-family: var(--serif); font-weight: 500; font-size: 28px; letter-spacing: .06em; display: grid; }
+.cc h3 span { font-style: italic; font-size: 15px; letter-spacing: 0; color: var(--soft); margin-top: 2px; }
+.cc ul { list-style: none; padding: 0; margin: 10px 0 0; }
+.cc li { font-size: 12.5px; line-height: 1.45; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,.16); }
+.therm { position: relative; height: 6px; background: rgba(255,255,255,.12); margin: 14px 0 4px; }
+.therm i { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--from) * 100%); background: linear-gradient(90deg, #4a5a66, #8a6c45, #c8aa76); transition: width 2.2s cubic-bezier(.4,0,.2,1) .5s; }
+.cap.on .therm i { width: calc(var(--to) * 100%); }
+/* подписи групп сравнения */
+.glbl { display: grid; justify-items: center; gap: 4px; text-align: center; white-space: nowrap; opacity: 0; transform: translateY(8px); transition: opacity .7s, transform .9s cubic-bezier(.2,.7,.2,1); text-shadow: 0 1px 3px rgba(0,0,0,.8); }
+.glbl.on { opacity: 1; transform: none; }
+.glbl b { font: 500 10px/1 var(--sans); letter-spacing: .2em; color: var(--rule); }
+.glbl span { font-family: var(--serif); font-size: clamp(14px, 1.3vw, 19px); }
+.glbl em { font-family: var(--serif); font-size: 13px; color: var(--soft); }
+@media (max-width: 820px) {
+  .who { top: 12px; left: 22px; } .who b { font-size: 15px; } .who .role { font-size: 12px; } .who .kick { font-size: 9.5px; }
+  .tools { top: auto; bottom: 14px; left: 12px; right: auto; }
+  .tools .btn:nth-child(2) { display: none; }
+  .navbar { bottom: 12px; right: 10px; gap: 6px; }
+  .navbar .btn { min-width: 38px; }
+  .cap-top { top: 92px; left: 20px; right: 20px; }
+  .cap-cmp { left: 20px; right: 20px; width: auto; top: auto; bottom: 70px; transform: none; }
+  .cc h3 { font-size: 21px; } .cc li { font-size: 11px; padding: 4px 0; }
+  .cap-lower, .cap-side { bottom: 70px; }
+  .cap-vitals { bottom: 64px; }
+  .notes { bottom: 62px; } .notes .nt { font-size: 15px; }
+  .glbl span { font-size: 11px; white-space: normal; max-width: 70px; } .glbl em { display: none; }
+  .team-line { font-size: 10px; padding: 0 20px; }
+  .graph { max-height: 92px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cc, .glbl, .who, .ans { transition: opacity .4s !important; transform: none !important; animation: none !important; }
+  .therm i { transition: none !important; }
+}
+
 /* мобильная версия */
 @media (max-width: 820px) {
   .brand { display: none; }

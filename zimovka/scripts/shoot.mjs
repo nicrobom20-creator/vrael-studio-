@@ -12,7 +12,7 @@ const page = await browser.newPage({ viewport: { width: W, height: H }, deviceSc
 const errors = [];
 page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning" || m.text().startsWith("MAT")) errors.push(m.type() + ": " + m.text().slice(0, 300)); });
 page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
-await page.goto("http://localhost:3456/?capture=1&tier=" + tier + "&p=0" + extra, { waitUntil: "load" });
+await page.goto("http://localhost:3456/?capture=1&tier=" + tier + "&g=0" + extra, { waitUntil: "load" });
 await page.waitForFunction(() => window.__zim && window.__zim.ready(), null, { timeout: 180000 });
 await page.evaluate(() => { window.__zim.render(0.01, 0.5); window.__zim.render(0.01, 0.6); });
 await page.waitForTimeout(1500);
@@ -37,7 +37,7 @@ if (video) {
     const ms = Date.now() - tA;
     await page.waitForTimeout(1600);
     await page.evaluate(([p]) => window.__zim.render(p, 3.25, 1 / 30), [p]);
-    await page.screenshot({ path: out + "_" + p.toFixed(3) + ".png" });
+    await page.screenshot({ timeout: 180000, path: out + "_" + p.toFixed(3) + ".png" });
     console.log("shot", p, JSON.stringify(await page.evaluate(() => window.__info)));
   }
 }
