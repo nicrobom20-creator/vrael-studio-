@@ -1,14 +1,31 @@
 const PUNCT = /[^\p{L}\p{N}\s]/gu;
 const HAN = /\p{Script=Han}/u;
 
-const TONE: Record<string, string> = {
-  ā: "a", á: "a", ǎ: "a", à: "a",
-  ē: "e", é: "e", ě: "e", è: "e",
-  ī: "i", í: "i", ǐ: "i", ì: "i",
-  ō: "o", ó: "o", ǒ: "o", ò: "o",
-  ū: "u", ú: "u", ǔ: "u", ù: "u",
-  ǖ: "v", ǘ: "v", ǚ: "v", ǜ: "v", ü: "v",
-};
+const MARKS = /\p{M}/gu;
+
+/** Speech engines write "I am" and "I'm" in turns, so both spellings meet in one form. */
+const CONTRACTIONS: Array<[RegExp, string]> = [
+  [/\bcan't\b/g, "can not"],
+  [/\bcannot\b/g, "can not"],
+  [/\bwon't\b/g, "will not"],
+  [/\bshan't\b/g, "shall not"],
+  [/\b(\w+)n't\b/g, "$1 not"],
+  [/\bi'm\b/g, "i am"],
+  [/\b(you|we|they)'re\b/g, "$1 are"],
+  [/\b(i|you|he|she|it|we|they|that|there|who)'ll\b/g, "$1 will"],
+  [/\b(i|you|we|they|would|should|could|who)'ve\b/g, "$1 have"],
+  [/\b(i|you|he|she|it|we|they|who)'d\b/g, "$1 would"],
+  [/\b(it|that|what|there|here|he|she|who|where)'s\b/g, "$1 is"],
+  [/\blet's\b/g, "let us"],
+  [/\bwanna\b/g, "want to"],
+  [/\bgonna\b/g, "going to"],
+  [/\bgotta\b/g, "got to"],
+];
+
+const NUMBER_WORDS = [
+  "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+  "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+];
 
 /** Readings for the lesson characters. Unknown characters stay as themselves. */
 const PINYIN: Record<string, string> = {
@@ -30,10 +47,13 @@ const PINYIN: Record<string, string> = {
 const STOP = new Set(["a", "an", "the", "please", "to", "of"]);
 
 export function normalizePhrase(value: string): string {
-  const folded = (value || "").toLowerCase().replace(PUNCT, " ");
-  let out = "";
-  for (const char of folded) out += TONE[char] || char;
-  return out.replace(/\s+/g, " ").trim();
+  let text = (value || "").normalize("NFKC").toLowerCase().replace(/[‘’ʼ`´]/g, "'");
+  for (const [pattern, to] of CONTRACTIONS) text = text.replace(pattern, to);
+  text = text.replace(/'/g, "").replace(/ß/g, "ss").replace(PUNCT, " ");
+  // é, ñ, ü and Chinese tone marks fall back to the plain letter
+  text = text.normalize("NFD").replace(MARKS, "");
+  text = text.replace(/\b\d{1,2}\b/g, (digits) => NUMBER_WORDS[Number(digits)] ?? digits);
+  return text.replace(/\s+/g, " ").trim();
 }
 
 function hasHan(value: string): boolean {

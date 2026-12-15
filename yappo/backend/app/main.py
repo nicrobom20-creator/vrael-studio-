@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -103,6 +104,10 @@ class ProfileIn(BaseModel):
     kids_mode: bool | None = None
     look_name: str | None = None
     look_tint: str | None = None
+    age_band: str | None = None
+    consent_terms: bool | None = None
+    consent_voice: bool | None = None
+    reminders: bool | None = None
 
 
 class AccountIn(BaseModel):
@@ -313,6 +318,9 @@ async def _reminder_loop(stop: asyncio.Event) -> None:
             session = SessionLocal()
             try:
                 await dispatch_reminders(get_bot(), session)
+                from app.bot import dispatch_care
+
+                await dispatch_care(get_bot(), session)
             except Exception:
                 logger.exception("reminder loop")
             finally:
@@ -762,7 +770,9 @@ def create_app() -> FastAPI:
 
         if grant_weekly_freeze(user):
             session.commit()
-        return serialize_user(session, user)
+        payload = serialize_user(session, user)
+        session.commit()
+        return payload
 
     @app.post("/api/onboarding")
     def onboarding(body: ProfileIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
@@ -944,6 +954,139 @@ def create_app() -> FastAPI:
     @app.post("/api/billing/sync")
     async def billing_sync(body: SyncIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
         return await sync_checkout(session, user, body.order_id)
+
+    class MistakeIn(BaseModel):
+        phrase: str = ""
+        translation: str = ""
+        ok: bool = True
+
+    class GiftIn(BaseModel):
+        code: str = ""
+
+    @app.get("/api/pet")
+    def pet_get(user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.engagement import pet_view
+        from app.reminders import local_today
+
+        payload = pet_view(user, local_today(user.timezone, datetime.now(timezone.utc)))
+        session.commit()
+        payload["user"] = serialize_user(session, user)
+        return payload
+
+    @app.post("/api/pet/feed")
+    def pet_feed(user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.engagement import feed_pet
+        from app.reminders import local_today
+
+        try:
+            pet = feed_pet(user, local_today(user.timezone, datetime.now(timezone.utc)))
+            session.commit()
+        except ServiceError as error:
+            _raise(error)
+        return {"pet": pet, "user": serialize_user(session, user)}
+
+    @app.get("/api/shield")
+    def shield_get(user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.engagement import rescue_steps, shield_snapshot
+
+        return {
+            "shield": shield_snapshot(session, user, datetime.now(timezone.utc)),
+            "lesson": rescue_steps(),
+        }
+
+    @app.post("/api/shield")
+    def shield_buy(user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.engagement import buy_shield
+
+        try:
+            result = buy_shield(session, user)
+        except ServiceError as error:
+            _raise(error)
+        result["user"] = serialize_user(session, user)
+        return result
+
+    @app.post("/api/rescue/complete")
+    def rescue_complete(user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.clock import naive_utc
+        from app.engagement import grant_cracker, in_rescue_window
+        from app.reminders import local_today
+        from app.services import _add_xp, _mark_studied
+
+        now = datetime.now(timezone.utc)
+        today = local_today(user.timezone, now)
+        if user.last_study_date == today:
+            return {"user": serialize_user(session, user), "saved": True}
+        if not in_rescue_window(user, now):
+            _raise(ServiceError(400, "Быстрый урок открыт в последние часы дня, когда серия вот-вот погаснет."))
+        _mark_studied(user, naive_utc(now), today)
+        _add_xp(session, user, 8, "rescue", naive_utc(now))
+        grant_cracker(user, today)
+        session.commit()
+        return {"user": serialize_user(session, user), "saved": True, "xp": 8}
+
+    @app.get("/api/mistakes")
+    def mistakes_get(user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.engagement import mistake_tray
+
+        return {"items": mistake_tray(session, user, 8)}
+
+    @app.post("/api/mistakes")
+    def mistakes_post(body: MistakeIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.engagement import grade_mistake, note_mistake
+
+        if body.phrase and body.ok is False:
+            note_mistake(session, user, body.phrase, body.translation)
+        elif body.phrase:
+            note_mistake(session, user, body.phrase, body.translation)
+        return {"ok": True}
+
+    @app.post("/api/mistakes/grade")
+    def mistakes_grade(body: MistakeIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.engagement import grade_mistake
+
+        grade_mistake(session, user, body.phrase, body.ok)
+        return {"ok": True}
+
+    @app.get("/api/subscription")
+    def subscription_get(user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.engagement import subscription_view
+
+        return subscription_view(session, user)
+
+    @app.post("/api/subscription/cancel")
+    async def subscription_cancel(user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.engagement import cancel_autorenew
+
+        try:
+            return await cancel_autorenew(session, user)
+        except ServiceError as error:
+            _raise(error)
+
+    @app.get("/api/gifts")
+    def gifts_mine(user: User = Depends(current_user), session: Session = Depends(get_session)):
+        row = session.scalar(
+            select(Payment)
+            .where(Payment.user_id == user.id, Payment.plan == "gift")
+            .order_by(Payment.id.desc())
+        )
+        settings = get_settings()
+        username = (settings.bot_username or "YappoLang_Bot").lstrip("@")
+        code = row.gift_code if row and row.status == "paid" else ""
+        return {
+            "status": row.status if row else "",
+            "code": code,
+            "claimed": bool(row and row.gift_claimed_by),
+            "link": f"https://t.me/{username}?startapp=gift_{code}" if code else "",
+        }
+
+    @app.post("/api/gifts/claim")
+    def gifts_claim(body: GiftIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.engagement import claim_gift
+
+        try:
+            return claim_gift(session, user, body.code)
+        except ServiceError as error:
+            _raise(error)
 
     @app.post("/api/billing/checkout")
     async def checkout(body: CheckoutIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
@@ -1211,6 +1354,180 @@ def create_app() -> FastAPI:
         update = Update.model_validate(payload, context={"bot": bot})
         await get_admin_dispatcher().feed_update(bot, update)
         return {"ok": True}
+
+    class PartnerApplyIn(BaseModel):
+        channel: str
+        audience: int = 0
+
+    class PartnerLinkIn(BaseModel):
+        title: str = ""
+
+    class PartnerPayIn(BaseModel):
+        method: str
+        requisites: str
+
+    class PartnerPayoutIn(BaseModel):
+        amount: str = ""
+
+    class PartnerTokenIn(BaseModel):
+        token: str
+
+    @app.get("/api/partners/offer")
+    def partners_offer():
+        from app.partners import public_offer
+
+        return public_offer()
+
+    @app.post("/api/partners/auth/widget")
+    async def partners_widget(request: Request, session: Session = Depends(get_session)):
+        from app.partners import verify_login_widget
+
+        payload = await request.json()
+        if not isinstance(payload, dict) or not verify_login_widget(payload, settings.bot_token):
+            raise HTTPException(status_code=401, detail="Не удалось проверить Telegram")
+        try:
+            user, _joined = get_or_create_user(
+                session,
+                int(payload["id"]),
+                str(payload.get("username") or ""),
+                str(payload.get("first_name") or ""),
+                "",
+            )
+            session.commit()
+        except ServiceError as error:
+            _raise(error)
+        return {"token": _token(user)}
+
+    @app.post("/api/partners/auth/link")
+    def partners_link_login(body: PartnerTokenIn, session: Session = Depends(get_session)):
+        from app.partners import consume_login
+
+        try:
+            user = consume_login(session, body.token)
+        except ServiceError as error:
+            _raise(error)
+        return {"token": _token(user)}
+
+    @app.get("/api/partners/me")
+    def partners_me(
+        period: str = "half",
+        user: User = Depends(current_user),
+        session: Session = Depends(get_session),
+    ):
+        from app.partners import dashboard, partner_view
+
+        now = datetime.utcnow()
+        if period == "month":
+            start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        elif now.day <= 15:
+            start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        else:
+            start = now.replace(day=16, hour=0, minute=0, second=0, microsecond=0)
+        if period == "month" or now.day > 15:
+            month = start.month + 1
+            year = start.year + (1 if month == 13 else 0)
+            month = 1 if month == 13 else month
+            end = start.replace(year=year, month=month, day=1)
+        else:
+            end = start.replace(day=16)
+        try:
+            if period == "card":
+                return partner_view(session, user)
+            return dashboard(session, user, start, end)
+        except ServiceError as error:
+            if error.status == 403:
+                return partner_view(session, user)
+            _raise(error)
+
+    @app.post("/api/partners/apply")
+    def partners_apply(body: PartnerApplyIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.partners import apply_for_program, partner_view
+
+        try:
+            apply_for_program(session, user, body.channel, body.audience)
+        except ServiceError as error:
+            _raise(error)
+        return partner_view(session, user)
+
+    @app.post("/api/partners/links")
+    def partners_add_link(body: PartnerLinkIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.partners import add_link, partner_view
+
+        try:
+            add_link(session, user, body.title)
+        except ServiceError as error:
+            _raise(error)
+        return partner_view(session, user)
+
+    @app.post("/api/partners/requisites")
+    def partners_requisites(body: PartnerPayIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.partners import partner_view, save_requisites
+
+        try:
+            save_requisites(session, user, body.method, body.requisites)
+        except ServiceError as error:
+            _raise(error)
+        return partner_view(session, user)
+
+    @app.get("/api/partners/payouts")
+    def partners_payouts(user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.partners import partner_view, payout_history
+
+        return {"items": payout_history(session, user), "profile": partner_view(session, user)}
+
+    @app.post("/api/partners/payouts")
+    def partners_payout_request(body: PartnerPayoutIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.partners import partner_view, payout_history, request_payout
+
+        try:
+            request_payout(session, user, body.amount)
+        except ServiceError as error:
+            _raise(error)
+        return {"items": payout_history(session, user), "profile": partner_view(session, user)}
+
+    @app.get("/api/admin/partners")
+    def admin_partners(_staff: Access = Depends(staff_user), session: Session = Depends(get_session)):
+        from app.partners import admin_snapshot
+
+        return admin_snapshot(session)
+
+    @app.post("/api/admin/partners/{partner_id}/approve")
+    def admin_partner_approve(partner_id: int, _staff: Access = Depends(staff_user), session: Session = Depends(get_session)):
+        from app.partners import admin_snapshot, approve_partner
+
+        try:
+            approve_partner(session, partner_id)
+        except ServiceError as error:
+            _raise(error)
+        return admin_snapshot(session)
+
+    @app.post("/api/admin/partners/{partner_id}/reject")
+    def admin_partner_reject(partner_id: int, _staff: Access = Depends(staff_user), session: Session = Depends(get_session)):
+        from app.partners import admin_snapshot, reject_partner
+
+        try:
+            reject_partner(session, partner_id)
+        except ServiceError as error:
+            _raise(error)
+        return admin_snapshot(session)
+
+    @app.post("/api/admin/partner-payouts/{payout_id}/{action}")
+    def admin_payout_action(
+        payout_id: int,
+        action: str,
+        _staff: Access = Depends(staff_user),
+        session: Session = Depends(get_session),
+    ):
+        from app.partners import admin_snapshot, set_payout_status
+
+        status = {"approve": "approved", "reject": "rejected", "paid": "paid"}.get(action)
+        if status is None:
+            raise HTTPException(status_code=404, detail="Нет такого действия")
+        try:
+            set_payout_status(session, payout_id, status)
+        except ServiceError as error:
+            _raise(error)
+        return admin_snapshot(session)
 
     static_dir = settings.static_dir
     if static_dir and Path(static_dir).is_dir():

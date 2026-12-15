@@ -61,10 +61,12 @@ PUBLIC_COMMANDS = [
     BotCommand(command="premium", description="Оплатить Premium"),
     BotCommand(command="pricing", description="Тарифы"),
     BotCommand(command="reminders", description="Напоминания"),
+    BotCommand(command="subscription", description="Подписка"),
     BotCommand(command="privacy", description="Политика конфиденциальности"),
     BotCommand(command="terms", description="Пользовательское соглашение"),
     BotCommand(command="paysupport", description="Вопросы по оплате"),
     BotCommand(command="support", description="Поддержка"),
+    BotCommand(command="partner", description="Партнёрская программа"),
     BotCommand(command="help", description="Как пользоваться"),
 ]
 SBP_NOTE = "💡 Удобнее всего оплатить по СБП: быстро и без комиссии Telegram"
@@ -225,9 +227,11 @@ async def cmd_help(message: Message) -> None:
         "/premium — оплатить Premium звёздами. Карта или СБП — последняя кнопка.\n"
         "/pricing — тарифы\n"
         "/reminders on или off — напоминания\n"
+        "/subscription — статус подписки и отмена\n"
         "/privacy — политика конфиденциальности\n"
         "/terms — пользовательское соглашение\n"
         "/paysupport — вопросы по оплате\n"
+        "/partner — партнёрская программа и кабинет\n"
         "/support — поддержка @vraelstudio\n"
         "Напоминание придёт в выбранное время, если за день не было занятия.\n"
         "Ссылку для друга найдёшь в приложении, в разделе «Друзья».",
@@ -385,6 +389,78 @@ async def cmd_reminders(message: Message, command: CommandObject) -> None:
         session.close()
 
 
+@router.message(Command("subscription"))
+async def cmd_subscription(message: Message) -> None:
+    url = get_settings().webapp_url.strip().rstrip("/")
+    text = (
+        "Подписка Yappo.\n"
+        "Статус, следующее списание и отмена — в приложении. "
+        "После отмены доступ остаётся до конца оплаченного срока, новые списания не идут."
+    )
+    if url.startswith("https://"):
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="Открыть подписку", web_app=WebAppInfo(url=f"{url}/subscription")),
+        ]])
+    else:
+        keyboard = info_keyboard()
+    await message.answer(text, reply_markup=keyboard)
+
+
+@router.message(Command("partner"))
+async def cmd_partner(message: Message, command: CommandObject) -> None:
+    if message.from_user is None:
+        return
+    from app.partners import apply_for_program, cabinet_url, issue_login
+    from app.services import ServiceError
+
+    session = _session()
+    try:
+        user, _joined = get_or_create_user(
+            session,
+            message.from_user.id,
+            message.from_user.username or "",
+            message.from_user.first_name or "",
+            "",
+        )
+        session.commit()
+        from sqlalchemy import select
+
+        from app.models import Partner
+
+        partner = session.scalar(select(Partner).where(Partner.user_id == user.id))
+        channel = (command.args or "").strip()
+        if partner is None or partner.status == "rejected":
+            if len(channel) < 2:
+                await message.answer(
+                    "Партнёрская программа Yappo: 50% чистой выручки с покупок по твоей ссылке.\n"
+                    "Чтобы оставить заявку, напиши название канала:\n"
+                    "/partner English Daily"
+                )
+                return
+            try:
+                apply_for_program(session, user, channel)
+            except ServiceError as error:
+                await message.answer(str(error.detail))
+                return
+            await message.answer(
+                "Заявку получили. Обычно смотрим канал в течение суток и пишем сюда, когда кабинет открыт."
+            )
+            return
+        if partner.status == "pending":
+            await message.answer("Заявка ещё на проверке. Как одобрим — пришлю ссылку в кабинет.")
+            return
+        if partner.status != "active":
+            await message.answer("Кабинет сейчас закрыт. Если это ошибка, напиши в @vraelstudio.")
+            return
+        token = issue_login(session, user)
+        await message.answer(
+            "Кабинет партнёра. Ссылка одноразовая и живёт 20 минут.\n"
+            f"{cabinet_url(token)}"
+        )
+    finally:
+        session.close()
+
+
 @router.message(Command("support"))
 async def cmd_support(message: Message) -> None:
     await message.answer("Поддержка: @vraelstudio", reply_markup=info_keyboard())
@@ -455,6 +531,67 @@ async def dispatch_reminders(bot: Bot, session: Session, now=None) -> list[int]:
         await asyncio.sleep(0.05)
     session.commit()
     return sent
+
+
+async def dispatch_care(bot: Bot, session: Session, now=None) -> list[int]:
+    """Streak rescue and the daily «Повторим 5 слов?» note. /reminders off skips both."""
+    from datetime import datetime, timezone
+
+    from sqlalchemy import func, select
+
+    from app.engagement import in_rescue_window
+    from app.models import Mistake, User
+    from app.reminders import streak_ping_text
+
+    moment = now or datetime.now(timezone.utc)
+    users = session.scalars(select(User).where(User.onboarded.is_(True))).all()
+    sent: list[int] = []
+    for user in users:
+        if not user.telegram_id or user.telegram_id <= 0 or user.telegram_id >= DEMO_ID_BASE:
+            continue
+        if user.reminders_on is False:
+            continue
+        today = local_today(user.timezone or "Europe/Moscow", moment)
+        if in_rescue_window(user, moment) and user.streak_ping_date != today:
+            text = streak_ping_text(int(user.streak or 0))
+            if await _send_care(bot, user, text):
+                user.streak_ping_date = today
+                sent.append(int(user.telegram_id))
+        local = moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+        try:
+            from zoneinfo import ZoneInfo
+
+            hour = local.astimezone(ZoneInfo(user.timezone or "Europe/Moscow")).hour
+        except Exception:
+            hour = 0
+        if hour >= 18 and user.mistake_ping != today:
+            count = session.scalar(
+                select(func.count()).select_from(Mistake).where(Mistake.user_id == user.id, Mistake.misses > 0)
+            ) or 0
+            if int(count) > 0 and await _send_care(bot, user, "Повторим 5 слов? Яппо отложил то, что сегодня не село."):
+                user.mistake_ping = today
+                sent.append(int(user.telegram_id))
+    session.commit()
+    return sent
+
+
+async def _send_care(bot: Bot, user, text: str) -> bool:
+    try:
+        await bot.send_message(user.telegram_id, text, reply_markup=open_keyboard())
+    except TelegramRetryAfter as error:
+        await asyncio.sleep(float(getattr(error, "retry_after", 1)) + 0.2)
+        try:
+            await bot.send_message(user.telegram_id, text, reply_markup=open_keyboard())
+        except Exception:
+            logger.exception("care retry failed for %s", user.id)
+            return False
+    except TelegramForbiddenError:
+        return False
+    except Exception:
+        logger.exception("care failed for %s", user.id)
+        return False
+    await asyncio.sleep(0.05)
+    return True
 
 
 def _payment_extra(message: Message) -> dict:

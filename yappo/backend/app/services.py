@@ -181,7 +181,7 @@ def usage_view(session: Session, user: User, now: datetime | None = None) -> dic
         "hints": row.hints or 0,
         "hints_limit": 10 if caps["premium"] else 5,
         "call_seconds": int(row.call_seconds or 0),
-        "call_limit": 15 * 60 if caps["premium"] else 2 * 60,
+        "call_limit": None if caps["premium"] else 180,
     }
 
 
@@ -276,7 +276,17 @@ def serialize_user(session: Session, user: User, now: datetime | None = None) ->
         "access": _access_view(session, user),
         "usage": usage_view(session, user, now_n),
         "achievements": achievements,
+        "home": _home(session, user, now_n),
     }
+
+
+def _home(session: Session, user: User, now: datetime) -> dict:
+    from app.engagement import home_extra
+
+    try:
+        return home_extra(session, user, now)
+    except Exception:
+        return {}
 
 
 def pet_view(xp: int) -> dict:
@@ -304,6 +314,7 @@ def get_or_create_user(
     username: str = "",
     first_name: str = "",
     start_param: str = "",
+    ip: str = "",
 ) -> tuple[User, bool]:
     user = session.scalar(select(User).where(User.telegram_id == telegram_id))
     granted = False
@@ -347,6 +358,9 @@ def get_or_create_user(
         user.public_id = mint_public_id(session)
     if user is None:
         raise ServiceError(500, "Не удалось создать профиль")
+    from app.partners import note_partner_start
+
+    note_partner_start(session, user, created, start_param, ip)
     return user, granted
 
 
@@ -505,6 +519,24 @@ def _apply_profile(user: User, data: dict, *, require: bool) -> None:
         user.placement_level = placement
     if "kids_mode" in data and data.get("kids_mode") is not None:
         user.kids_mode = bool(data["kids_mode"])
+    age = data.get("age_band", None)
+    if age:
+        if age not in {"under14", "teen", "adult"}:
+            raise ServiceError(400, "Неизвестная возрастная группа")
+        user.age_band = age
+        if age == "under14":
+            user.kids_mode = True
+    consent_terms = data.get("consent_terms", None)
+    consent_voice = data.get("consent_voice", None)
+    if require and (age or consent_terms is not None or consent_voice is not None):
+        if age not in {"under14", "teen", "adult"} or not consent_terms or not consent_voice:
+            raise ServiceError(400, "Нужны возраст и согласие на условия и обработку голоса")
+    if consent_terms:
+        user.consent_terms_at = naive_utc()
+    if consent_voice:
+        user.consent_voice_at = naive_utc()
+    if "reminders" in data and data.get("reminders") is not None:
+        user.reminders_on = bool(data["reminders"])
     look_name = data.get("look_name", None)
     if look_name is not None:
         user.look_name = str(look_name).strip()[:32]
@@ -795,6 +827,9 @@ def complete_lesson(session: Session, user: User, lesson_id: str, mistakes: int,
         ))
         already = False
         user.coins = (user.coins or 0) + 8
+        from app.engagement import grant_cracker
+
+        grant_cracker(user, today)
         if user.boost_double:
             gained *= 2
             user.boost_double -= 1
@@ -1002,7 +1037,7 @@ async def voice_turn(
     now_n = naive_utc(now)
     today = _today(user, now or datetime.now(timezone.utc))
     row = _usage(session, user, today)
-    limit = 15 * 60 if is_premium(user, now_n) else 2 * 60
+    limit = None if is_premium(user, now_n) else 180
     used = int(row.call_seconds or 0)
     clean_history = []
     for item in (history or [])[-6:]:
@@ -1021,7 +1056,7 @@ async def voice_turn(
             "call_limit": limit,
             "user": serialize_user(session, user, now_n),
         }
-    if used >= limit:
+    if limit is not None and used >= limit:
         raise ServiceError(429, {
             "code": "call",
             "message": "Минуты на сегодня закончились. Завтра снова можно позвонить.",
@@ -1044,7 +1079,7 @@ async def voice_turn(
         )
     except (asyncio.TimeoutError, KeyError):
         result = demo_reply(user.language, scene, clean_history, text.strip())
-    row.call_seconds = min(limit, used + 12)
+    row.call_seconds = used + 12 if limit is None else min(limit, used + 12)
     session.commit()
     return {
         "reply": result.get("reply") or "",
@@ -1184,19 +1219,23 @@ def render_stats(stats: dict) -> str:
 
 async def start_checkout(session: Session, user: User, plan: str) -> dict:
     settings = get_settings()
-    if plan not in {"month", "year"}:
+    if plan not in {"month", "year", "gift"}:
         raise ServiceError(400, "Неизвестный тариф")
     if not settings.rollypay_api_key and not (settings.demo_mode and settings.rollypay_test):
         return {
             "pay_url": "",
             "order_id": "",
             "test": False,
-            "amount": settings.premium_month_rub if plan == "month" else settings.premium_year_rub,
+            "amount": settings.premium_year_rub if plan == "year" else settings.premium_month_rub,
             "plan": plan,
             "available": False,
             "message": "Оплата скоро заработает",
         }
     payment = create_local_payment(session, user, plan, settings)
+    if plan == "gift" and not payment.gift_code:
+        from app.engagement import new_gift_code
+
+        payment.gift_code = new_gift_code()
     if not settings.rollypay_api_key:
         payment.pay_url = "/premium?demo=1"
         payment.payment_id = "demo_" + payment.order_id
@@ -1207,6 +1246,7 @@ async def start_checkout(session: Session, user: User, plan: str) -> dict:
             "test": True,
             "amount": payment.amount,
             "plan": payment.plan,
+            "gift_code": payment.gift_code or "",
         }
     session.commit()
     try:
@@ -1229,6 +1269,7 @@ async def start_checkout(session: Session, user: User, plan: str) -> dict:
         "test": payment.is_test,
         "amount": payment.amount,
         "plan": payment.plan,
+        "gift_code": payment.gift_code or "",
     }
 
 

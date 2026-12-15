@@ -28,6 +28,8 @@ def due_reminders(session: Session, now: datetime) -> list[tuple[User, str, str]
     """Reminders that are due and have not been recorded yet."""
     due: list[tuple[User, str, str]] = []
     for user in _real_users(session):
+        if user.reminders_on is False:
+            continue
         kind = reminder_kind(now, user.premium_until, user.timezone)
         if not kind:
             continue

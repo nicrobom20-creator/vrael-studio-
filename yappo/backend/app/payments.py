@@ -39,7 +39,7 @@ def telegram_return_url(settings: Settings, payload: str) -> str:
 def plan_terms(settings: Settings, plan: str) -> tuple[str, int]:
     if plan == "year":
         return settings.premium_year_rub, settings.premium_year_days
-    if plan == "month":
+    if plan in {"month", "gift"}:
         return settings.premium_month_rub, settings.premium_month_days
     raise ValueError("unknown plan")
 
@@ -63,7 +63,12 @@ def create_local_payment(session: Session, user: User, plan: str, settings: Sett
 
 
 async def create_rollypay_payment(payment: Payment, user: User, settings: Settings) -> dict:
-    description = "Yappo Premium · год" if payment.plan == "year" else "Yappo Premium · месяц"
+    if payment.plan == "year":
+        description = "Yappo Premium · год"
+    elif payment.plan == "gift":
+        description = "Yappo Premium в подарок · месяц"
+    else:
+        description = "Yappo Premium · месяц"
     payload = {
         "amount": payment.amount,
         "payment_currency": "RUB",
@@ -243,11 +248,20 @@ def apply_payment_event(session: Session, event: dict, *, now: datetime | None =
             user = session.get(User, payment.user_id)
             if user is None:
                 return "unknown_order"
-            user.premium_until = extend_premium(user.premium_until, payment.days, now)
+            if (payment.plan or "") == "gift":
+                if not payment.gift_code:
+                    from app.engagement import new_gift_code
+
+                    payment.gift_code = new_gift_code()
+            else:
+                user.premium_until = extend_premium(user.premium_until, payment.days, now)
+                grant_paid_referral(session, user, now)
             payment.status = "paid"
             payment.premium_applied = True
             payment.paid_at = now
-            grant_paid_referral(session, user, now)
+            from app.partners import accrue_for_payment
+
+            accrue_for_payment(session, payment, user, event=event, now=now)
         return "ok"
 
     if event_type in {"payment.canceled", "payment.expired"} and payment.status == "pending":
@@ -255,12 +269,18 @@ def apply_payment_event(session: Session, event: dict, *, now: datetime | None =
         return "ok"
 
     if event_type in {"payment.refunded", "payment.chargeback"} and payment.status == "paid":
-        user = session.get(User, payment.user_id)
+        holder_id = payment.gift_claimed_by if (payment.plan or "") == "gift" and payment.gift_claimed_by else payment.user_id
+        if (payment.plan or "") == "gift" and not payment.gift_claimed_by:
+            holder_id = None
+        user = session.get(User, holder_id) if holder_id else None
         if user and user.premium_until and payment.premium_applied:
             revised = user.premium_until - timedelta(days=payment.days)
             user.premium_until = revised if revised > now else now
         payment.status = "refunded" if event_type.endswith("refunded") else "chargeback"
         payment.premium_applied = False
+        from app.partners import cancel_accrual
+
+        cancel_accrual(session, payment.order_id, now)
         return "ok"
 
     return "ignored"

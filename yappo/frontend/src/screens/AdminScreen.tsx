@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useApp } from "../state";
+import { AdminPartners } from "./AdminPartners";
 
-type Tab = "stats" | "people" | "money" | "channel";
+type Tab = "stats" | "people" | "money" | "channel" | "partners";
 
 interface Stats {
   users: number;
@@ -44,6 +45,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "people", label: "Люди" },
   { id: "money", label: "Деньги" },
   { id: "channel", label: "Канал" },
+  { id: "partners", label: "Партнёры" },
 ];
 
 export function AdminScreen() {
@@ -245,6 +247,8 @@ export function AdminScreen() {
           </section>
         </div>
       )}
+
+      {tab === "partners" && <AdminPartners notify={notify} />}
 
       {tab === "channel" && (
         <div className="mt-4">

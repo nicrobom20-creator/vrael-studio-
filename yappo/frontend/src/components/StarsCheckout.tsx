@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, followCheckout } from "../api";
 import { Star } from "./icons";
@@ -45,11 +45,17 @@ export function useStarsPrices() {
 }
 
 /** Shared Stars-first checkout: invoice via Stars API, card/SBP via RollyPay. */
-export function useStarsCheckout(plan: StarsPlan) {
+export function useStarsCheckout(plan: StarsPlan, onPremium?: () => void) {
   const navigate = useNavigate();
   const { notify, setUser } = useApp();
   const [busy, setBusy] = useState(false);
   const [starsNote, setStarsNote] = useState("");
+  const onPremiumRef = useRef(onPremium);
+  onPremiumRef.current = onPremium;
+
+  function opened(user: User | null | undefined) {
+    if (user?.premium) onPremiumRef.current?.();
+  }
 
   async function pay() {
     setBusy(true);
@@ -69,7 +75,10 @@ export function useStarsCheckout(plan: StarsPlan) {
       try {
         const me = await api<User>("/api/me");
         setUser(me);
-        if (me.premium) return true;
+        if (me.premium) {
+          opened(me);
+          return true;
+        }
       } catch {
         // keep polling
       }
@@ -98,7 +107,8 @@ export function useStarsCheckout(plan: StarsPlan) {
           try {
             const me = await api<User>("/api/me");
             setUser(me);
-            if (!me.premium) await pollPremium();
+            if (me.premium) opened(me);
+            else await pollPremium();
           } catch {
             await pollPremium();
           }

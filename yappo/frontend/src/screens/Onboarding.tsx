@@ -27,7 +27,8 @@ const GOALS = [
 
 const MINUTES = [5, 10, 15];
 
-type Phase = "langs" | "level" | "goal" | "time" | "ask" | "quiz" | "results" | "account" | "trial";
+type Phase = "age" | "langs" | "level" | "goal" | "time" | "ask" | "quiz" | "results" | "account" | "trial";
+type AgeBand = "under14" | "teen" | "adult";
 
 interface Question {
   id: string;
@@ -42,7 +43,12 @@ export function Onboarding() {
   const { starsPrices, starsPricesState } = useStarsPrices();
   const rubMonth = rubPrice(config?.prices.month);
   const rubYear = rubPrice(config?.prices.year);
-  const [phase, setPhase] = useState<Phase>("langs");
+  const [phase, setPhase] = useState<Phase>("age");
+  const [age, setAge] = useState<AgeBand | "">("");
+  const [termsOk, setTermsOk] = useState(false);
+  const [voiceOk, setVoiceOk] = useState(false);
+  const [parentOk, setParentOk] = useState(false);
+  const [remindersOk, setRemindersOk] = useState(false);
   const [languages, setLanguages] = useState<string[]>(["en"]);
   const [level, setLevel] = useState("start");
   const [goal, setGoal] = useState("fun");
@@ -235,6 +241,10 @@ export function Onboarding() {
           study_goal: goal,
           languages,
           placement_level: planLevel,
+          age_band: age || "adult",
+          consent_terms: termsOk,
+          consent_voice: voiceOk,
+          reminders: remindersOk,
         }),
       });
       setUser(saved);
@@ -246,6 +256,7 @@ export function Onboarding() {
   }
 
   const prompt = {
+    age: "Сколько вам лет?",
     langs: "Какие языки хочешь учить? Можно до трёх. Сейчас открыт английский.",
     level: "Как сам оценишь английский? Можно не угадывать — есть короткий тест.",
     goal: "Зачем тебе английский?",
@@ -261,6 +272,33 @@ export function Onboarding() {
       : "Три дня Premium открываются через Telegram. По почте его можно подключить в профиле.",
   }[phase];
   const plan = LEVEL_COPY[planLevel] || LEVEL_COPY.start;
+  const ageReady = Boolean(age) && termsOk && voiceOk && (age !== "under14" || parentOk);
+
+  if (phase === "age") {
+    return (
+      <div className="age-screen">
+        <img src="/mascots/parrot-point.webp" alt="" style={{ width: 140, display: "block", marginLeft: "auto" }} />
+        <p className="nw-bubble" style={{ position: "relative", top: -80, width: 180 }}>Привет! Я Яппо. Давай познакомимся?</p>
+        <h1>Сколько вам лет?</h1>
+        <p className="fine">Подберу уроки и включу нужные настройки безопасности</p>
+        <div className="profile-grid" style={{ marginTop: 16 }}>
+          {([["under14", "до 14"], ["teen", "14–17"], ["adult", "18+"]] as const).map(([id, label]) => (
+            <button key={id} type="button" className={`age-choice ${age === id ? "is-on" : ""}`} onClick={() => setAge(id)}>{label}</button>
+          ))}
+        </div>
+        <div className="glass-card" style={{ marginTop: 16 }}>
+          <div className="checks"><button type="button" className={termsOk ? "is-on" : ""} onClick={() => setTermsOk((v) => !v)} aria-pressed={termsOk}>{termsOk ? "✓" : ""}</button><span>Принимаю <a href="/terms">Условия использования</a> и <a href="/privacy">Политику конфиденциальности</a></span></div>
+          <div className="checks" style={{ marginTop: 12 }}><button type="button" className={voiceOk ? "is-on" : ""} onClick={() => setVoiceOk((v) => !v)} aria-pressed={voiceOk}>{voiceOk ? "✓" : ""}</button><span>Согласен, что мой голос обрабатывается для проверки произношения. Запись не хранится</span></div>
+          <div className="checks" style={{ marginTop: 12 }}><button type="button" className={remindersOk ? "is-on" : ""} onClick={() => setRemindersOk((v) => !v)} aria-pressed={remindersOk}>{remindersOk ? "✓" : ""}</button><span>Хочу получать напоминания об уроках от Яппо в Telegram</span></div>
+          {age === "under14" && (
+            <div className="checks" style={{ marginTop: 12 }}><button type="button" className={parentOk ? "is-on" : ""} onClick={() => setParentOk((v) => !v)} aria-pressed={parentOk}>{parentOk ? "✓" : ""}</button><span>Рядом взрослый, он согласен. Включим детский режим.</span></div>
+          )}
+        </div>
+        <button type="button" className="nw-go" disabled={!ageReady} onClick={() => setPhase("langs")}>Поехали</button>
+        <p className="fine">Если вам нет 14 лет, занятия пойдут в детском режиме — темы спокойнее, и нужен взрослый рядом.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="relative min-h-dvh overflow-hidden">

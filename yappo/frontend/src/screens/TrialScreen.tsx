@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Fire, Lightbulb, Play, Star } from "../components/icons";
 import { useNavigate, useParams } from "react-router-dom";
 import { ApiError, api, haptic } from "../api";
@@ -11,6 +11,7 @@ import { SpeakGate } from "../components/SpeakGate";
 import { GoldButton, StarBurst } from "../components/World";
 import { StarsPayActions, StarsPlanTiles, useStarsCheckout, useStarsPrices } from "../components/StarsCheckout";
 import type { StarsPlan } from "../lib/stars";
+import { lessonLimitBlocked } from "../lib/lessonGate";
 import { markUnlock, prefersReducedMotion } from "../lib/motion";
 import { gentleLine, praiseLine } from "../lib/praise";
 import { chime, phraseHit, preloadSpeech, speakAloud } from "../lib/speech";
@@ -46,25 +47,48 @@ export function TrialScreen() {
   const [clock, setClock] = useState(0);
   const [burst, setBurst] = useState(0);
   const [done, setDone] = useState<{ xp: number; next?: { id: string; kind: string; title: string } | null } | null>(null);
+  const [forceLoad, setForceLoad] = useState(0);
+  const loadedFor = useRef("");
+  const forceSeen = useRef(0);
 
   useEffect(() => {
+    let cancel = false;
+    if (lessonLimitBlocked(user)) {
+      setBlocked("limit");
+      return () => {
+        cancel = true;
+      };
+    }
+    setBlocked((current) => (current === "limit" ? "" : current));
+    const bumped = forceLoad !== forceSeen.current;
+    if (bumped) forceSeen.current = forceLoad;
+    if (!bumped && loadedFor.current === id) {
+      return () => {
+        cancel = true;
+      };
+    }
     setLesson(null);
     setIndex(0);
     setMistakes(0);
     setDone(null);
-    if (user?.usage.lessons_limit != null && user.usage.lessons >= user.usage.lessons_limit) {
-      setBlocked("limit");
-      return;
-    }
     api<Lesson>(`/api/lessons/${id}`)
       .then((data) => {
+        if (cancel) return;
+        loadedFor.current = id;
         setLesson(shuffleChoices(data));
         setBlocked("");
         setCombo(0);
         setHearts(5);
       })
-      .catch((error: ApiError) => setBlocked(error.message));
-  }, [id]);
+      .catch((error: ApiError) => {
+        if (cancel) return;
+        loadedFor.current = "";
+        setBlocked(error.message);
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [id, user?.premium, user?.usage?.lessons_limit, forceLoad]);
 
   const step = lesson?.steps[index];
   const rightOrder = useMemo(() => (step?.type === "match" ? shuffle(step.pairs?.map((_, i) => i) || []) : []), [step]);
@@ -304,8 +328,12 @@ export function TrialScreen() {
     return (
       <LimitNote
         text="На сегодня бесплатные испытания закончились. Premium открывает путь без лимита."
-        onPremium={() => navigate("/premium")}
         onBack={() => navigate("/")}
+        onPaid={() => {
+          setBlocked("");
+          loadedFor.current = "";
+          setForceLoad((value) => value + 1);
+        }}
       />
     );
   }
@@ -314,6 +342,29 @@ export function TrialScreen() {
   }
   if (!lesson || !step) {
     return <div className="grid min-h-dvh place-items-center text-cream/70">Открываем урок…</div>;
+  }
+
+  if (!done && step.type === "speak") {
+    const total = Math.max(1, lesson.steps.length);
+    return (
+      <SpeakGate
+        variant="stage"
+        phrase={step.phrase || ""}
+        translation={step.translation || ""}
+        lang={lesson.tts}
+        title={lesson.title}
+        kicker={`${(user.city || "Город").toUpperCase()} · ТЕМА ${index + 1}`}
+        xp={lesson.xp}
+        stepIndex={index}
+        stepCount={total}
+        onClose={() => navigate("/")}
+        onPass={() => {
+          right();
+          window.setTimeout(advance, 450);
+        }}
+        onDefer={() => deferPhrase(step.phrase || "phrase", step.translation || "")}
+      />
+    );
   }
 
   const pose = done || (praise && combo > 0) ? "celebrate" : praise && combo === 0 ? "think" : step.type === "speak" ? "wave" : "idle";
@@ -762,12 +813,12 @@ function wordsWord(count: number) {
   return "слов";
 }
 
-function LimitNote({ text, onBack, onPremium }: { text: string; onBack: () => void; onPremium?: () => void }) {
+function LimitNote({ text, onBack, onPaid }: { text: string; onBack: () => void; onPaid?: () => void }) {
   const { user } = useApp();
   const [plan, setPlan] = useState<StarsPlan>("year");
   const [left, setLeft] = useState(() => formatReset(user?.timezone || "Europe/Moscow"));
   const { starsPrices, starsPricesState } = useStarsPrices();
-  const { busy, starsNote, checking, pay, payStars } = useStarsCheckout(plan);
+  const { busy, starsNote, checking, pay, payStars } = useStarsCheckout(plan, onPaid);
 
   useEffect(() => {
     const tick = () => setLeft(formatReset(user?.timezone || "Europe/Moscow"));
@@ -787,7 +838,7 @@ function LimitNote({ text, onBack, onPremium }: { text: string; onBack: () => vo
           <h1 className="font-display text-3xl leading-tight">На сегодня уроки кончились</h1>
           <p className="mt-2 text-sm text-cream/75">{text}</p>
           <p className="mt-2 text-xs text-gold2">сброс лимита через {left}</p>
-          {onPremium && (
+          {onPaid && (
             <>
               {starsNote && (
                 <div className="mt-3 text-sm text-cream" role="status">

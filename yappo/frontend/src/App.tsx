@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { lazy, Suspense, type ReactNode } from "react";
-import { useLocation, useRoutes } from "react-router-dom";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
+import { useLocation, useNavigate, useRoutes } from "react-router-dom";
+import { readStartParam } from "./api";
 import { CityScene } from "./components/CityScene";
 import { BottomNav } from "./components/Shell";
 import { OPEN_IN_BOT } from "./api";
@@ -31,11 +32,25 @@ const ChestScreen = lazy(() => import("./screens/ChestScreen").then((m) => ({ de
 const CertificateScreen = lazy(() => import("./screens/CertificateScreen").then((m) => ({ default: m.CertificateScreen })));
 const CreatorScreen = lazy(() => import("./screens/CreatorScreen").then((m) => ({ default: m.CreatorScreen })));
 const GamesScreen = lazy(() => import("./screens/GamesScreen").then((m) => ({ default: m.GamesScreen })));
+const PetScreen = lazy(() => import("./screens/FeatureScreens").then((m) => ({ default: m.PetScreen })));
+const RescueScreen = lazy(() => import("./screens/FeatureScreens").then((m) => ({ default: m.RescueScreen })));
+const MistakesScreen = lazy(() => import("./screens/FeatureScreens").then((m) => ({ default: m.MistakesScreen })));
+const PostcardScreen = lazy(() => import("./screens/FeatureScreens").then((m) => ({ default: m.PostcardScreen })));
+const GiftScreen = lazy(() => import("./screens/FeatureScreens").then((m) => ({ default: m.GiftScreen })));
+const SubscriptionScreen = lazy(() => import("./screens/FeatureScreens").then((m) => ({ default: m.SubscriptionScreen })));
+const PartnersPage = lazy(() => import("./screens/PartnersPage").then((m) => ({ default: m.PartnersPage })));
 
 export function App() {
   const { ready, error, user, boot, toast } = useApp();
   const location = useLocation();
-  const hideNav = /^\/(trial|story|premium|friends|settings|board|admin|call)/.test(location.pathname);
+  const navigate = useNavigate();
+  const hideNav = /^\/(trial|story|premium|friends|settings|board|admin|call|subscription|pet|postcard|gift|mistakes|rescue)/.test(location.pathname);
+
+  useEffect(() => {
+    const start = readStartParam();
+    if (start === "subscription") navigate("/subscription");
+    else if (start.startsWith("gift_")) navigate(`/gift/${start.slice(5)}`);
+  }, [navigate]);
 
   const element = useRoutes([
     { path: "/", element: <MapScreen /> },
@@ -58,11 +73,25 @@ export function App() {
     { path: "/certificate", element: <CertificateScreen /> },
     { path: "/creator", element: <CreatorScreen /> },
     { path: "/games", element: <GamesScreen /> },
+    { path: "/pet", element: <PetScreen /> },
+    { path: "/rescue", element: <RescueScreen /> },
+    { path: "/mistakes", element: <MistakesScreen /> },
+    { path: "/postcard/:city", element: <PostcardScreen /> },
+    { path: "/gift/:code", element: <GiftScreen /> },
+    { path: "/gift", element: <GiftScreen /> },
+    { path: "/subscription", element: <SubscriptionScreen /> },
   ]);
 
   if (location.pathname === "/support") {
     window.location.replace("https://t.me/vraelstudio");
     return null;
+  }
+  if (location.pathname === "/partners" || location.pathname.startsWith("/partners/")) {
+    return (
+      <Suspense fallback={<Splash label="Открываем кабинет…" />}>
+        <PartnersPage />
+      </Suspense>
+    );
   }
   if (location.pathname === "/privacy" || location.pathname === "/terms" || location.pathname === "/pricing" || location.pathname === "/tariffs") {
     const Page = location.pathname === "/privacy" ? PrivacyPage : location.pathname === "/terms" ? TermsPage : PricingPage;
@@ -114,7 +143,7 @@ export function App() {
   }
 
   return (
-    <div className={`mx-auto min-h-dvh max-w-[480px] overflow-x-hidden bg-ink ${user.kids_mode ? "kids" : ""}`}>
+    <div className={`night mx-auto min-h-dvh max-w-[480px] overflow-x-hidden bg-ink ${user.kids_mode ? "kids" : ""}`}>
       <AnimatePresence mode="wait">
         <motion.div
           key={location.pathname}

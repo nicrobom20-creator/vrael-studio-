@@ -32,7 +32,7 @@ interface CallResult {
   reply: string;
   hint_ru?: string;
   call_seconds: number;
-  call_limit: number;
+  call_limit: number | null;
   user?: User;
 }
 
@@ -72,7 +72,7 @@ export function CallScreen() {
       body: JSON.stringify({ scene: "cafe", text: "", history: [] }),
     }).then((result) => {
       if (!live) return;
-      setLeft(Math.max(0, result.call_limit - result.call_seconds));
+      setLeft(result.call_limit == null ? null : Math.max(0, result.call_limit - result.call_seconds));
       if (result.user) setUser(result.user);
     }).catch(() => {});
     return () => {
@@ -102,7 +102,7 @@ export function CallScreen() {
         method: "POST",
         body: JSON.stringify({ scene: sceneId, text: heard, history: history.current.slice(0, -1) }),
       });
-      setLeft(Math.max(0, result.call_limit - result.call_seconds));
+      setLeft(result.call_limit == null ? null : Math.max(0, result.call_limit - result.call_seconds));
       if (result.user) setUser(result.user);
       if (result.hint_ru) setHint(result.hint_ru);
       const said = result.reply || "Sorry, once more?";
@@ -124,9 +124,9 @@ export function CallScreen() {
       return;
     }
     setListening(true);
-    setMicNote("Запись 0:00. Нажми ещё раз, чтобы остановить.");
+    setMicNote("Включаю микрофон…");
     const capture = startCapture(voice, (ms) => {
-      setMicNote(`Запись ${clock(ms)}. Нажми ещё раз, чтобы остановить.`);
+      setMicNote(`Говори. Запись ${clock(ms)}. Остановится сама, когда замолчишь.`);
     });
     liveCapture.current = capture;
     try {
@@ -158,7 +158,7 @@ export function CallScreen() {
         <h1 className="font-display text-4xl">Позвонить</h1>
         <div className="text-right text-xs text-cream/70">
           {minutes == null ? (
-            "2 мин бесплатно"
+            user.premium ? "Premium · без лимита" : "3 минуты в день"
           ) : minutes > 0 ? (
             `ещё ${minutes} мин`
           ) : (
