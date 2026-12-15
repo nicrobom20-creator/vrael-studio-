@@ -212,5 +212,41 @@
  "models/rock_moss_set_02_lo.glb": [
   "models_rock_moss_set_02_lo.glb.p00.b64",
   "models_rock_moss_set_02_lo.glb.p01.b64"
+ ],
+ "models/bear.glb": [
+  "models_bear.glb.v3p00.b64"
+ ],
+ "models/cub.glb": [
+  "models_cub.glb.v3p00.b64"
+ ],
+ "models/fox.glb": [
+  "models_fox.glb.v3p00.b64"
+ ],
+ "models/suslik.glb": [
+  "models_suslik.glb.v3p00.b64"
+ ],
+ "models/hare.glb": [
+  "models_hare.glb.v3p00.b64"
+ ],
+ "models/squirrel.glb": [
+  "models_squirrel.glb.v3p00.b64"
+ ],
+ "models/tit.glb": [
+  "models_tit.glb.v3p00.b64"
+ ],
+ "models/den.glb": [
+  "models_den.glb.v3p00.b64"
+ ],
+ "models/stork.glb": [
+  "models_stork.glb.v3p00.b64"
+ ],
+ "tex/earth_2k.webp": [
+  "tex_earth_2k.webp.v3p00.b64"
+ ],
+ "tex/earth_1k.webp": [
+  "tex_earth_1k.webp.v3p00.b64"
+ ],
+ "tex/earth_rough.webp": [
+  "tex_earth_rough.webp.v3p00.b64"
  ]
 }
