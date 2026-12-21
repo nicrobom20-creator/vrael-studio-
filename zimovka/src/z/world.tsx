@@ -206,7 +206,7 @@ export function Props() {
       <Model url={mu("pine_roots")} snowCap={0.6} position={[0.05, -0.05, -0.55]} scale={0.95} rotation={[0, 2.2, 0]} />
       <Model url={mu("rock_moss_set_02")} snowCap={0.5} position={[2.6, -0.12, -3.2]} scale={0.45} rotation={[0, -0.6, 0]} />
       <Model url={mu("dead_tree_trunk")} snowCap={0.45} position={[-1.35, 0.0, -0.9]} scale={1.0} rotation={[0, -0.35, 0.02]} />
-      <Model url={mu("dead_tree_trunk")} snowCap={0.45} position={[DEN.x - 0.9, 1.05, DEN.z - 1.4]} scale={1.15} rotation={[0, 0.35, -0.12]} cut={false} />
+      <Model url={mu("dead_tree_trunk")} snowCap={0.45} position={[DEN.x - 1.45, 0.08, DEN.z - 1.85]} scale={1.0} rotation={[0.02, 0.55, -0.05]} cut={false} />
     </group>
   );
 }

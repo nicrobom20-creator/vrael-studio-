@@ -151,7 +151,7 @@ function World({ hi, lvl }: { hi: boolean; lvl: number }) {
       <ShadowCatcher />
       <ShadowPacer />
       <Gate hide={[0.6, 0.88]}>
-        <Firs big={hi ? 12 : 3} small={hi ? 5 : 2} />
+        <Firs big={hi ? 8 : 3} small={hi ? 5 : 2} />
         <Props />
       </Gate>
       <GateG on={[[0, 4.6], [7.5, 14.6], [20.5, 23]]}><DenSet tex={tex} /></GateG>
@@ -162,10 +162,10 @@ function World({ hi, lvl }: { hi: boolean; lvl: number }) {
       <GateG on={[[18.4, 21.5]]}><GroupsSet /></GateG>
       <Section tex={tex} leaves={hi ? 1600 : 450} />
       <LayerLabels />
-      <Hedgehog count={hi ? 9000 : 4000} />
+      <GateG on={[[3.5, 10.6]]}><Hedgehog count={hi ? 7000 : 4000} /></GateG>
       <Flake />
-      <SnowMorph count={hi ? 26000 : 5000} />
-      <FallingSnow count={hi ? 7000 : 1500} />
+      <SnowMorph count={hi ? 18000 : 5000} />
+      <FallingSnow count={hi ? 5000 : 1500} />
       <Post hi={hi} lvl={lvl} sun={sun} focus={focus} />
     </>
   );

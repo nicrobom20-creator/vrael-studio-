@@ -45,7 +45,7 @@ function Near({ at, children }: { at: [number, number]; children: ReactNode }) {
 
 /** Трипланарная фототекстура по мировым координатам (для объектов без UV: берлога) */
 const SOIL_GL = "float h31(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }\nfloat vn3(vec3 x){ vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(h31(i), h31(i + vec3(1.0,0.0,0.0)), f.x), mix(h31(i + vec3(0.0,1.0,0.0)), h31(i + vec3(1.0,1.0,0.0)), f.x), f.y), mix(mix(h31(i + vec3(0.0,0.0,1.0)), h31(i + vec3(1.0,0.0,1.0)), f.x), mix(h31(i + vec3(0.0,1.0,1.0)), h31(i + vec3(1.0,1.0,1.0)), f.x), f.y), f.z); }\nfloat fb3(vec3 p){ return vn3(p) * 0.5 + vn3(p * 2.03) * 0.25 + vn3(p * 4.1) * 0.125 + vn3(p * 8.3) * 0.0625; }\n";
-const SOIL_BODY = "\n { vec3 P = vCutW; float n = fb3(P * 3.0);\n   vec3 L = (P - vec3(__CX__, 0.0, __CZ__)) / vec3(1.66, 1.23, 1.49); float d = length(L) + (n - 0.5) * 0.2;\n   vec3 c2 = texture2D(tTri, wp.zy * 0.31).rgb * bw.x + texture2D(tTri, wp.xz * 0.31).rgb * bw.y + texture2D(tTri, wp.xy * 0.31).rgb * bw.z;\n   vec3 tx = c * 0.55 + c2 * 0.45;\n   vec3 humus = vec3(0.15, 0.11, 0.085), loam = vec3(0.34, 0.255, 0.18), clay = vec3(0.47, 0.385, 0.29);\n   vec3 lay = mix(clay, loam, smoothstep(0.5, 0.7, d)); lay = mix(lay, humus, smoothstep(0.8, 0.93, d));\n   lay *= 0.94 + 0.06 * sin(d * 85.0 + n * 7.0);\n   lay *= 0.75 + 0.5 * fb3(P * 9.0);\n   vec3 sc = P * 10.0; vec3 si = floor(sc); float sh = h31(si + 0.37); vec3 so = vec3(h31(si + 7.1), h31(si + 3.3), h31(si + 5.7)) * 0.5 + 0.25;\n   float stone = step(0.88, sh) * smoothstep(0.2, 0.13, length(fract(sc) - so) * (0.8 + sh * 0.4)) * smoothstep(0.45, 0.6, d);\n   float rt = fb3(P * vec3(4.0, 1.6, 4.0) + 3.0); float rl = (1.0 - smoothstep(0.0, 0.014, abs(rt - 0.5))) * smoothstep(0.55, 0.85, d);\n   float rt2 = fb3(P * vec3(9.0, 3.5, 9.0) + 11.0); rl = max(rl, (1.0 - smoothstep(0.0, 0.01, abs(rt2 - 0.5))) * 0.7);\n   vec3 col = lay * tx * 1.15; col = mix(vec3(dot(col, vec3(0.333))), col, 0.7);\n   col = mix(col, vec3(0.40, 0.38, 0.35) * (0.6 + 0.6 * tx.r), stone);\n   col = mix(col, vec3(0.085, 0.06, 0.045), rl * 0.85);\n   diffuseColor.rgb = col; }\n";
+const SOIL_BODY = "\n { vec3 P = vCutW; float n = fb3(P * 3.0);\n   vec3 L = (P - vec3(__CX__, 0.0, __CZ__)) / vec3(1.66, 1.23, 1.49); float d = length(L) + (n - 0.5) * 0.2;\n   vec3 c2 = texture2D(tTri, wp.zy * 0.31).rgb * bw.x + texture2D(tTri, wp.xz * 0.31).rgb * bw.y + texture2D(tTri, wp.xy * 0.31).rgb * bw.z;\n   vec3 tx = c * 0.55 + c2 * 0.45;\n   vec3 humus = vec3(0.15, 0.11, 0.085), loam = vec3(0.34, 0.255, 0.18), clay = vec3(0.47, 0.385, 0.29);\n   vec3 lay = mix(clay, loam, smoothstep(0.5, 0.7, d)); lay = mix(lay, humus, smoothstep(0.8, 0.93, d));\n   lay *= 0.94 + 0.06 * sin(d * 85.0 + n * 7.0);\n   lay *= 0.75 + 0.5 * fb3(P * 9.0);\n   vec3 sc = P * 10.0; vec3 si = floor(sc); float sh = h31(si + 0.37); vec3 so = vec3(h31(si + 7.1), h31(si + 3.3), h31(si + 5.7)) * 0.5 + 0.25;\n   float stone = step(0.88, sh) * smoothstep(0.2, 0.13, length(fract(sc) - so) * (0.8 + sh * 0.4)) * smoothstep(0.45, 0.6, d);\n   float rt = fb3(P * vec3(4.0, 1.6, 4.0) + 3.0); float rl = (1.0 - smoothstep(0.0, 0.014, abs(rt - 0.5))) * smoothstep(0.55, 0.85, d);\n   float rt2 = fb3(P * vec3(9.0, 3.5, 9.0) + 11.0); rl = max(rl, (1.0 - smoothstep(0.0, 0.01, abs(rt2 - 0.5))) * 0.7);\n   vec3 col = lay * tx * 0.90; col = mix(vec3(dot(col, vec3(0.333))), col, 0.7);\n   col = mix(col, vec3(0.40, 0.38, 0.35) * (0.6 + 0.6 * tx.r), stone);\n   col = mix(col, vec3(0.085, 0.06, 0.045), rl * 0.85);\n   diffuseColor.rgb = col; }\n";
 function triMat(map: THREE.Texture, nrm: THREE.Texture, tint: string, scale: number, dissolve: boolean, soil = false) {
   const m = new THREE.MeshStandardMaterial({ color: soil ? "#ffffff" : tint, roughness: 0.95, normalMap: nrm, normalScale: new THREE.Vector2(0.6, 0.6) });
   const uni = { tTri: { value: map }, uDis: { value: 0 } };
@@ -87,7 +87,7 @@ function Bedding({ n, c, r, y, seed = 3, blade = 0.09, wide = 0.0025, ring = 0 }
 
 // ───────── Суслик: зимовочная камера в той же стенке разреза ─────────
 export function SuslikBurrow({ tex }: { tex: Tex }) {
-  const sus = useAnimal("/models/suslik.glb", { len: 0.008, density: 480, comb: [0, -0.3, 0], shells: [18, 8], bright: 1.5 });
+  const sus = useAnimal("/models/suslik.glb", { len: 0.012, density: 320, comb: [0, -0.3, 0], shells: [10, 6], tip: 1.25, bright: 1.65 });
   const { hollowM, tun } = useMemo(() => {
     const soil = tex.soil.clone(); soil.repeat.set(3, 3); soil.needsUpdate = true;
     const hollowM = new THREE.MeshStandardMaterial({ map: soil, normalMap: tex.soilN, roughness: 1, side: THREE.BackSide, color: "#7a6352" });
@@ -120,8 +120,8 @@ export function SuslikBurrow({ tex }: { tex: Tex }) {
 type DenNodes = { nodes: Record<string, THREE.Mesh> };
 export function DenSet({ tex }: { tex: Tex }) {
   const g = useGLTF("/models/den.glb", "/draco/", true) as unknown as DenNodes;
-  const bear = useAnimal("/models/bear.glb", { len: 0.07, density: 70, comb: [-0.25, -0.4, 0], shells: [22, 9], tip: 1.3, bright: 2.1 });
-  const cubA = useAnimal("/models/cub.glb", { len: 0.022, density: 220, comb: [-0.2, -0.3, 0], shells: [18, 8], tip: 1.25, bright: 1.9 });
+  const bear = useAnimal("/models/bear.glb", { len: 0.072, density: 68, comb: [-0.25, -0.4, 0], shells: [12, 7], tip: 1.4, bright: 2.4 });
+  const cubA = useAnimal("/models/cub.glb", { len: 0.024, density: 195, comb: [-0.2, -0.3, 0], shells: [10, 6], tip: 1.35, bright: 2.15 });
   const cubB = useMemo(() => cubA.clone(true), [cubA]);
   const mats = useMemo(() => {
     const snowB = triMat(tex.snow, tex.snowN, "#eef2f7", 0.9, false);
@@ -139,15 +139,19 @@ export function DenSet({ tex }: { tex: Tex }) {
   const breath = useRef<THREE.Group>(null!);
   const lamp = useRef<THREE.SpotLight>(null!);
   const warm = useRef<THREE.PointLight>(null!);
+  const rim = useRef<THREE.PointLight>(null!);
   useEffect(() => { lamp.current.target.position.set(DEN_B.x - 0.3, 0.35, DEN_B.z); lamp.current.target.updateMatrixWorld(); }, []);
   useFrame(() => {
     const i = idx("den");
-    const d = smooth(seg(S.g, i - 0.85, i - 0.15));
+    const inDen = S.g > i - 1.2 && S.g < i + 3.4;
+    const d = S.g > i + 3.4 ? 0 : smooth(seg(S.g, i - 0.85, i - 0.15));
     mats.snowF.uni.uDis.value = d; mats.earthF.uni.uDis.value = d;
     front.current.visible = d < 0.999;
-    animals.current.visible = S.g > i - 1.2;
-    lamp.current.intensity = 30 * smooth(seg(S.g, i - 0.8, i)) * (1 - smooth(seg(S.g, i + 2.5, i + 3)));
-    warm.current.intensity = 2.2 * smooth(seg(S.g, i - 0.8, i)) * (1 - smooth(seg(S.g, i + 2.5, i + 3)));
+    animals.current.visible = inDen;
+    const kL = smooth(seg(S.g, i - 0.8, i)) * (1 - smooth(seg(S.g, i + 2.5, i + 3)));
+    lamp.current.intensity = 28 * kL;
+    warm.current.intensity = 2.8 * kL;
+    rim.current.intensity = 2.9 * kL;
     // медленное дыхание медведицы: ~8–10 вдохов в минуту в покое ниже обычного
     const b = Math.sin(S.t * 0.9) * 0.5 + 0.5;
     breath.current.scale.set(1, 1 + b * 0.025, 1 + b * 0.012);
@@ -173,7 +177,8 @@ export function DenSet({ tex }: { tex: Tex }) {
       </group>
       <DenRoots />
       <DenRootlets />
-      <pointLight ref={warm} position={[DEN_B.x - 0.1, 0.75, DEN_B.z + 0.45]} color="#ffcf9c" intensity={0} distance={2.4} decay={1.4} />
+      <pointLight ref={warm} position={[DEN_B.x + 0.05, 0.65, DEN_B.z + 0.55]} color="#ffd5a6" intensity={0} distance={2.5} decay={1.3} />
+      <pointLight ref={rim} position={[DEN_B.x - 0.85, 0.88, DEN_B.z - 0.35]} color="#ffe6c8" intensity={0} distance={2.2} decay={1.3} />
       <spotLight ref={lamp} position={[DEN_B.x + 2.6, 2.3, DEN_B.z + 1.9]} angle={0.5} penumbra={0.9} decay={1.2} distance={9} color="#ffd8b0" intensity={0} castShadow={false} />
       <Near at={[idx("den"), idx("compare")]}>
         <Tag p={[DEN_B.x - 0.75, 0.75, DEN_B.z - 0.2]} t="Медведица" side="l" at={[idx("den") - 0.3, idx("den") + 0.35]} />
@@ -195,17 +200,17 @@ function DenRootlets() {
       const dir = v3(Math.sin(th) * Math.cos(ph), Math.cos(th), Math.sin(th) * Math.sin(ph));
       const p0 = v3(C.x + dir.x * rx * 0.98, C.y + dir.y * ry * 0.98, C.z + dir.z * rz * 0.98);
       if (p0.x > DEN_B.x - 0.02) continue;
-      const len = 0.08 + R() * 0.32, pts: THREE.Vector3[] = [];
+      const len = 0.06 + R() * 0.21, pts: THREE.Vector3[] = [];
       const wob = v3(R() - 0.5, 0, R() - 0.5).multiplyScalar(0.12);
       for (let k = 0; k <= 6; k++) { const t = k / 6; pts.push(v3(p0.x + wob.x * t * t + Math.sin(t * 7 + i) * 0.01, p0.y - len * t, p0.z + wob.z * t * t + Math.cos(t * 6 + i) * 0.01)); }
-      const tg = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 10, 0.006 + R() * 0.008, 5, false);
+      const tg = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 10, 0.004 + R() * 0.005, 5, false);
       // сужение к кончику
       const pa = tg.getAttribute("position"), segs = 11;
       for (let v = 0; v < pa.count; v++) { const ring = Math.floor(v / 6); const t = ring / (segs - 1); const k = 1 - t * 0.8; const cpt = new THREE.CatmullRomCurve3(pts).getPoint(t); pa.setXYZ(v, cpt.x + (pa.getX(v) - cpt.x) * k, cpt.y + (pa.getY(v) - cpt.y) * k, cpt.z + (pa.getZ(v) - cpt.z) * k); }
       geos.push(tg);
     }
     const merged = mergeGeometries(geos)!; merged.computeVertexNormals();
-    const m = new THREE.Mesh(merged, new THREE.MeshStandardMaterial({ color: "#3a2a1f", roughness: 0.85 }));
+    const m = new THREE.Mesh(merged, new THREE.MeshStandardMaterial({ color: "#1a120d", roughness: 0.97, envMapIntensity: 0.25 }));
     m.castShadow = true; m.receiveShadow = true;
     return m;
   }, []);
@@ -231,7 +236,7 @@ function DenRoots() {
 
 // ───────── Белка и тайники; весной часть семян прорастает ─────────
 export function SquirrelSet({ tex }: { tex: Tex }) {
-  const sq = useAnimal("/models/squirrel.glb", { len: 0.014, density: 300, comb: [0, -0.2, 0], shells: [18, 8], tip: 1.15 });
+  const sq = useAnimal("/models/squirrel.glb", { len: 0.024, density: 185, comb: [0, -0.22, 0], shells: [11, 6], tip: 1.35, bright: 1.25 });
   const caches = useMemo(() => [[0.18, 0.1], [-0.25, 0.22], [0.32, -0.2], [-0.12, -0.28], [0.05, 0.35], [-0.38, -0.05]].map(([x, z]) => v3(SQ.x + x, 0, SQ.z + z)), []);
   const { nuts, holes, litter } = useMemo(() => {
     const R = rng(7);
@@ -288,6 +293,7 @@ export function SquirrelSet({ tex }: { tex: Tex }) {
     return grp;
   }, [caches]);
   const tail = useRef<THREE.Group>(null!);
+  const sqRim = useRef<THREE.PointLight>(null!);
   useFrame(() => {
     const i = idx("sprout");
     const k = smooth(seg(S.g, i - 0.7, i - 0.05));
@@ -298,6 +304,7 @@ export function SquirrelSet({ tex }: { tex: Tex }) {
     const t = S.t;
     tail.current.rotation.y = 0.35 + Math.sin(t * 0.7) * 0.06 + (Math.sin(t * 3.1) > 0.97 ? 0.08 : 0);
     tail.current.position.y = Math.max(0, Math.sin(t * 5.0) * 0.002);
+    sqRim.current.intensity = 1.6 * clamp(1 - Math.abs(S.g - idx("stores") - 0.5) / 1.4);
   });
   return (
     <group>
@@ -307,6 +314,7 @@ export function SquirrelSet({ tex }: { tex: Tex }) {
       </mesh>
       <primitive object={nuts} />
       <primitive object={sprouts} />
+      <pointLight ref={sqRim} position={[SQ.x - 0.35, 0.55, SQ.z - 0.45]} color="#ffe2bd" intensity={0} distance={2.2} decay={1.4} />
       <group ref={tail} position={[SQ.x, 0, SQ.z]} rotation={[0, 0.35, 0]}>
         <primitive object={sq} scale={1.3} />
       </group>
@@ -320,9 +328,9 @@ export function SquirrelSet({ tex }: { tex: Tex }) {
 
 // ───────── Активная зимовка: лиса, заяц-беляк, синицы ─────────
 export function ActiveSet({ tex }: { tex: Tex }) {
-  const fox = useAnimal("/models/fox.glb", { len: 0.04, density: 140, comb: [-0.3, -0.25, 0], shells: [22, 9], tip: 1.2 });
-  const hare = useAnimal("/models/hare.glb", { len: 0.028, density: 170, comb: [-0.35, -0.2, 0], shells: [20, 8], tip: 1.05 });
-  const titA = useAnimal("/models/tit.glb", { len: 0.005, density: 700, comb: [-0.5, -0.2, 0], shells: [12, 6], tip: 1.1 });
+  const fox = useAnimal("/models/fox.glb", { len: 0.046, density: 115, comb: [-0.3, -0.25, 0], shells: [12, 7], tip: 1.3, bright: 1.15 });
+  const hare = useAnimal("/models/hare.glb", { len: 0.032, density: 135, comb: [-0.35, -0.2, 0], shells: [11, 6], tip: 1.12, bright: 1.05 });
+  const titA = useAnimal("/models/tit.glb", { len: 0.007, density: 520, comb: [-0.5, -0.2, 0], shells: [8, 5], tip: 1.2, bright: 1.35 });
   const titB = useMemo(() => titA.clone(true), [titA]);
   const titC = useMemo(() => titA.clone(true), [titA]);
   const { tracks, branch } = useMemo(() => {
@@ -345,7 +353,7 @@ export function ActiveSet({ tex }: { tex: Tex }) {
     }
     im.renderOrder = 2; im.receiveShadow = true;
     // ветка для синиц
-    const curve = new THREE.CatmullRomCurve3([v3(AC.x - 1.7, 0.8, AC.z - 0.95), v3(AC.x - 0.8, 0.7, AC.z - 0.6), v3(AC.x + 0.05, 0.66, AC.z - 0.42), v3(AC.x + 0.5, 0.72, AC.z - 0.36)]);
+    const curve = new THREE.CatmullRomCurve3([v3(AC.x - 1.65, 0.60, AC.z - 0.65), v3(AC.x - 0.75, 0.48, AC.z - 0.35), v3(AC.x + 0.05, 0.43, AC.z - 0.16), v3(AC.x + 0.52, 0.48, AC.z - 0.08)]);
     const bg = new THREE.TubeGeometry(curve, 60, 0.02, 8, false);
     { const pp = bg.getAttribute("position"); const n = 61, rs = 9; for (let i = 0; i < n; i++) { const k = 1 - (i / (n - 1)) * 0.6; for (let j = 0; j < rs; j++) { const id = i * rs + j; const c = curve.getPointAt(i / (n - 1)); pp.setXYZ(id, c.x + (pp.getX(id) - c.x) * k, c.y + (pp.getY(id) - c.y) * k, c.z + (pp.getZ(id) - c.z) * k); } } bg.computeVertexNormals(); }
     const bark = tex.bark.clone(); bark.repeat.set(4, 0.4); bark.needsUpdate = true;
@@ -368,14 +376,14 @@ export function ActiveSet({ tex }: { tex: Tex }) {
       <primitive object={fox} position={[AC.x - 0.5, 0, AC.z + 0.05]} rotation={[0, -1.0, 0]} scale={1.05} />
       <primitive object={hare} position={[AC.x + 0.42, 0, AC.z + 0.22]} rotation={[0, -2.45, 0]} scale={1.3} />
       <group ref={birds}>
-        <group position={tp(0.62)} userData={{ ry: 0.4 }}><primitive object={titA} /></group>
-        <group position={tp(0.8)} userData={{ ry: 2.6 }}><primitive object={titB} /></group>
-        <group position={[AC.x + 0.05, 0.004, AC.z + 0.55]} userData={{ ry: 1.2 }}><primitive object={titC} /></group>
+        <group position={tp(0.62)} userData={{ ry: 0.4 }} scale={1.6}><primitive object={titA} /></group>
+        <group position={tp(0.82)} userData={{ ry: 2.5 }} scale={1.55}><primitive object={titB} /></group>
+        <group position={[AC.x + 0.06, 0.004, AC.z + 0.52]} userData={{ ry: 1.2 }} scale={1.45}><primitive object={titC} /></group>
       </group>
       <Near at={[idx("active"), idx("active")]}>
         <Tag p={[AC.x - 0.55, 0.22, AC.z + 0.1]} t="Лиса · мех + хвост-«одеяло»" side="l" at={[idx("active") - 0.3, idx("active") + 0.4]} />
         <Tag p={[AC.x + 0.5, 0.42, AC.z + 0.2]} t="Заяц-беляк · белый мех" side="r" at={[idx("active") - 0.3, idx("active") + 0.4]} />
-        <Tag p={[AC.x + 0.25, 0.8, AC.z - 0.4]} t="Синица · перья, ищет корм" side="r" at={[idx("active") - 0.3, idx("active") + 0.4]} />
+        <Tag p={[AC.x + 0.26, 0.58, AC.z - 0.12]} t="Синица · перья, ищет корм" side="r" at={[idx("active") - 0.3, idx("active") + 0.4]} />
       </Near>
     </group>
   );
@@ -417,17 +425,17 @@ export function GlobeSet() {
     [[53, 21], [47, 25], [41, 29], [35, 33], [27, 32], [18, 33], [8, 33], [-2, 34], [-14, 32], [-25, 28]],
   ].map((pts) => new THREE.CatmullRomCurve3(pts.map(([la, lo]) => ll(la, lo, R * 1.012)))), []);
   const { tubes, flock, mixers, atm, pins } = useMemo(() => {
-    const tm = new THREE.MeshBasicMaterial({ color: "#d9b26a", transparent: true, opacity: 0.9, fog: false });
-    const tubes = routes.map((c) => { const g = new THREE.TubeGeometry(c, 160, 0.0045, 6, false); const m = new THREE.Mesh(g, tm); return m; });
+    const tm = new THREE.MeshBasicMaterial({ color: "#ecc87a", transparent: true, opacity: 0.95, fog: false });
+    const tubes = routes.map((c) => { const g = new THREE.TubeGeometry(c, 160, 0.0095, 7, false); const m = new THREE.Mesh(g, tm); return m; });
     const flock: { o: THREE.Object3D; r: number; off: number; sp: number; h: number }[] = [];
     const mixers: THREE.AnimationMixer[] = [];
     const clip = stork.animations[0];
     for (let i = 0; i < (hi ? 9 : 6); i++) {
       const o = stork.scene.clone(true);
-      o.traverse((x) => { const me = x as THREE.Mesh; if (me.isMesh) { const mm = (me.material as THREE.MeshStandardMaterial).clone(); mm.fog = false; me.material = mm; } });
-      o.scale.setScalar(0.00042);
+      o.traverse((x) => { const me = x as THREE.Mesh; if (me.isMesh) { const mm = (me.material as THREE.MeshStandardMaterial).clone(); mm.fog = false; mm.emissive = new THREE.Color("#2b323b"); mm.roughness = 0.45; me.material = mm; } });
+      o.scale.setScalar(0.0011);
       const mx = new THREE.AnimationMixer(o); const a = mx.clipAction(clip); a.time = Math.random() * clip.duration; a.play(); mixers.push(mx);
-      flock.push({ o, r: i % 2, off: (i * 0.137) % 1, sp: 0.035 + (i % 3) * 0.006, h: 0.03 + (i % 3) * 0.012 });
+      flock.push({ o, r: i % 2, off: (i * 0.137) % 1, sp: 0.035 + (i % 3) * 0.006, h: 0.045 + (i % 3) * 0.016 });
     }
     const atm = new THREE.ShaderMaterial({
       transparent: true, side: THREE.BackSide, depthWrite: false, fog: false, blending: THREE.NormalBlending,

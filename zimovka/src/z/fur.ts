@@ -42,7 +42,7 @@ export function useAnimal(url: string, o: { len: number; density: number; comb?:
         for (let i = 0; i <= n; i++) { sh[i] = i / n; im.setMatrixAt(i, new THREE.Matrix4()); }
         geo.setAttribute("aShell", new THREE.InstancedBufferAttribute(sh, 1));
         im.instanceMatrix.needsUpdate = true;
-        im.receiveShadow = true; im.castShadow = false; im.frustumCulled = false;
+        im.receiveShadow = true; im.castShadow = false; im.frustumCulled = true;
         root.add(im);
         // тень отбрасывает только «кожа» без оболочек
         const base = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
