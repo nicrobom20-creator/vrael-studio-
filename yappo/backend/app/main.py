@@ -101,6 +101,7 @@ class ProfileIn(BaseModel):
     study_goal: str | None = None
     languages: list[str] | None = None
     placement_level: str | None = None
+    level_override: str | None = None
     kids_mode: bool | None = None
     look_name: str | None = None
     look_tint: str | None = None
@@ -159,6 +160,25 @@ class DuelJoin(BaseModel):
 class CompleteIn(BaseModel):
     mistakes: int = 0
     combo: int = 0
+
+
+class LessonNextIn(BaseModel):
+    lesson_id: str = ""
+    topic: str = ""
+
+
+class LessonAnswerIn(BaseModel):
+    lesson_id: str = ""
+    step_id: str
+    result: float = 0
+    ms: int = 0
+    error_type: str = ""
+    hinted: bool = False
+
+
+class CertIssueIn(BaseModel):
+    level: str
+    name: str = ""
 
 
 class HintIn(BaseModel):
@@ -703,6 +723,9 @@ def create_app() -> FastAPI:
     def placement_post(body: PlacementIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
         result = grade_placement(body.answers)
         user.placement_level = result["level"]
+        from app.adaptive import ensure_ratings
+
+        ensure_ratings(session, user)
         session.commit()
         return result
 
@@ -717,7 +740,90 @@ def create_app() -> FastAPI:
 
     @app.get("/api/certificate")
     def certificate(user: User = Depends(current_user), session: Session = Depends(get_session)):
-        return certificate_payload(session, user)
+        payload = certificate_payload(session, user)
+        from app.cefr_certs import list_certificates
+
+        payload["cefr"] = list_certificates(session, user)
+        session.commit()
+        return payload
+
+    @app.get("/api/level")
+    def level_get(user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.adaptive import next_lesson_meta, rating_payload
+
+        payload = rating_payload(session, user)
+        payload["next"] = next_lesson_meta(session, user)
+        session.commit()
+        return payload
+
+    @app.post("/api/lesson/next")
+    def lesson_next(body: LessonNextIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.adaptive import assemble_lesson, rating_payload
+        from app.practice import shuffle_steps
+
+        key = (body.lesson_id or "adaptive-next").strip()[:64] or "adaptive-next"
+        assembled = assemble_lesson(session, user, key, topic=body.topic or None)
+        session.commit()
+        return {
+            "id": key,
+            "title": "Адаптивный урок",
+            "skill": "adaptive",
+            "xp": 12,
+            "tts": "en-US",
+            "language": user.language or "en",
+            "band": assembled["cefr"],
+            "cefr": assembled["cefr"],
+            "badge": assembled["badge"],
+            "hide_ru": assembled["hide_ru"],
+            "adaptive": True,
+            "steps": shuffle_steps(assembled["steps"]),
+            "rating": rating_payload(session, user),
+        }
+
+    @app.post("/api/lesson/answer")
+    def lesson_answer(body: LessonAnswerIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.adaptive import record_answer
+
+        result = record_answer(
+            session,
+            user,
+            lesson_key=(body.lesson_id or "adaptive-next")[:64],
+            step_id=body.step_id,
+            result=body.result,
+            ms=body.ms,
+            error_type=body.error_type,
+            hinted=body.hinted,
+        )
+        session.commit()
+        return result
+
+    @app.get("/api/certificates")
+    def certificates_list(user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.cefr_certs import list_certificates
+
+        payload = list_certificates(session, user)
+        session.commit()
+        return payload
+
+    @app.post("/api/certificates/issue")
+    def certificates_issue(body: CertIssueIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.cefr_certs import issue_certificate
+
+        try:
+            payload = issue_certificate(session, user, body.level, body.name)
+            session.commit()
+        except ServiceError as error:
+            _raise(error)
+        return payload
+
+    @app.get("/api/certificates/{code_or_id}")
+    def certificates_verify(code_or_id: str, session: Session = Depends(get_session)):
+        from app.cefr_certs import verify_certificate
+
+        try:
+            return verify_certificate(session, code_or_id)
+        except ServiceError as error:
+            _raise(error)
 
     @app.get("/api/chest")
     def chest_get(user: User = Depends(current_user)):

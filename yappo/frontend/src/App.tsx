@@ -29,6 +29,7 @@ const LeagueScreen = lazy(() => import("./screens/LeagueScreen").then((m) => ({ 
 const DuelScreen = lazy(() => import("./screens/DuelScreen").then((m) => ({ default: m.DuelScreen })));
 const ChestScreen = lazy(() => import("./screens/ChestScreen").then((m) => ({ default: m.ChestScreen })));
 const CertificateScreen = lazy(() => import("./screens/CertificateScreen").then((m) => ({ default: m.CertificateScreen })));
+const CertVerifyScreen = lazy(() => import("./screens/CertVerifyScreen").then((m) => ({ default: m.CertVerifyScreen })));
 const CreatorScreen = lazy(() => import("./screens/CreatorScreen").then((m) => ({ default: m.CreatorScreen })));
 const GamesScreen = lazy(() => import("./screens/GamesScreen").then((m) => ({ default: m.GamesScreen })));
 const PetScreen = lazy(() => import("./screens/FeatureScreens").then((m) => ({ default: m.PetScreen })));
@@ -43,7 +44,7 @@ export function App() {
   const { ready, error, user, boot, toast } = useApp();
   const location = useLocation();
   const navigate = useNavigate();
-  const hideNav = /^\/(trial|story|premium|friends|settings|board|admin|call|subscription|pet|postcard|gift|mistakes|rescue)/.test(location.pathname);
+  const hideNav = /^\/(trial|story|premium|friends|settings|board|admin|call|subscription|pet|postcard|gift|mistakes|rescue|certificate|cert)/.test(location.pathname);
 
   useEffect(() => {
     const start = readStartParam();
@@ -70,6 +71,7 @@ export function App() {
     { path: "/duel", element: <DuelScreen /> },
     { path: "/chest", element: <ChestScreen /> },
     { path: "/certificate", element: <CertificateScreen /> },
+    { path: "/cert/:code", element: <CertVerifyScreen /> },
     { path: "/creator", element: <CreatorScreen /> },
     { path: "/games", element: <GamesScreen /> },
     { path: "/pet", element: <PetScreen /> },
@@ -84,6 +86,13 @@ export function App() {
   if (location.pathname === "/support") {
     window.location.replace("https://t.me/vraelstudio");
     return null;
+  }
+  if (location.pathname.startsWith("/cert/")) {
+    return (
+      <Suspense fallback={<Splash label="Проверяем грамоту…" />}>
+        <CertVerifyScreen />
+      </Suspense>
+    );
   }
   if (location.pathname === "/partners" || location.pathname.startsWith("/partners/")) {
     return (

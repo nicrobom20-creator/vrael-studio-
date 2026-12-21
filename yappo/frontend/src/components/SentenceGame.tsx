@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { useMemo, useState } from "react";
 import { Companion } from "./Companion";
 import { Lightbulb } from "./icons";
@@ -115,7 +115,7 @@ export function SentenceGame({
         </div>
         <button type="button" className="choice-btn flex-1 px-3 py-2 text-left" onClick={() => speakAloud(phrase, tts)}>
           <div className="text-[11px] text-gold2">▶ {step.ru}</div>
-          <div className="mt-1 text-sm leading-snug">{phrase}</div>
+          {sheet?.ok && <div className="mt-1 text-sm leading-snug">{phrase}</div>}
         </button>
       </div>
       <div className="mt-3 min-h-16 rounded-2xl border border-dashed border-gold/40 p-2">
@@ -134,19 +134,16 @@ export function SentenceGame({
         </div>
       </div>
       <div className="mt-3 flex min-h-12 flex-wrap gap-2">
-        <AnimatePresence>
-          {bank.map((tile) => (
-            <motion.button
-              key={tile.id}
-              layout={motionOff ? undefined : true}
-              type="button"
-              onClick={() => take(tile)}
-              className={`tile-token ${glow === tile.id ? "tile-hint" : ""}`}
-            >
-              {tile.text}
-            </motion.button>
-          ))}
-        </AnimatePresence>
+        {bank.map((tile) => (
+          <button
+            key={tile.id}
+            type="button"
+            onClick={() => take(tile)}
+            className={`tile-token ${glow === tile.id ? "tile-hint" : ""}`}
+          >
+            {tile.text}
+          </button>
+        ))}
       </div>
       {!sheet && (
         <div className="mt-4">

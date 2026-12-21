@@ -81,6 +81,10 @@ class User(Base):
     # First-touch partner. No FK: partners.user_id already points at users.
     partner_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     partner_link_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cefr: Mapped[str] = mapped_column(String(8), default="")
+    level_override: Mapped[str] = mapped_column(String(8), default="")
+    adaptive_answers: Mapped[int] = mapped_column(Integer, default=0)
+    last_lesson_key: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
@@ -211,6 +215,9 @@ class Mistake(Base):
     translation: Mapped[str] = mapped_column(String(180), default="")
     misses: Mapped[int] = mapped_column(Integer, default=1)
     last_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    error_type: Mapped[str] = mapped_column(String(16), default="")
+    interval_days: Mapped[int] = mapped_column(Integer, default=1)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class GameResult(Base):
@@ -472,3 +479,62 @@ class ReferralReward(Base):
     kind: Mapped[str] = mapped_column(String(32))
     amount: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class SkillRating(Base):
+    """Elo 0–1000 for one of the four English skills."""
+
+    __tablename__ = "skill_rating"
+    __table_args__ = (UniqueConstraint("user_id", "skill"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    skill: Mapped[str] = mapped_column(String(16))
+    score: Mapped[int] = mapped_column(Integer, default=140)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class SeenItem(Base):
+    """Phrase ids already shown to this learner, so lessons do not repeat."""
+
+    __tablename__ = "seen_items"
+    __table_args__ = (UniqueConstraint("user_id", "item_id", "lesson_key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    item_id: Mapped[str] = mapped_column(String(64), index=True)
+    lesson_key: Mapped[str] = mapped_column(String(64), index=True)
+    seen_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class LessonRun(Base):
+    """Assembled adaptive lesson plus mid-lesson difficulty state."""
+
+    __tablename__ = "lesson_runs"
+    __table_args__ = (UniqueConstraint("user_id", "lesson_key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    lesson_key: Mapped[str] = mapped_column(String(64), index=True)
+    payload: Mapped[str] = mapped_column(Text, default="")
+    clean_streak: Mapped[int] = mapped_column(Integer, default=0)
+    error_skill: Mapped[str] = mapped_column(String(16), default="")
+    error_count: Mapped[int] = mapped_column(Integer, default=0)
+    difficulty_shift: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class CefrCertificate(Base):
+    """Publicly verifiable Yappo English level certificate."""
+
+    __tablename__ = "cefr_certificates"
+    __table_args__ = (UniqueConstraint("user_id", "level"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    code: Mapped[str] = mapped_column(String(24), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(80), default="")
+    level: Mapped[str] = mapped_column(String(8))
+    scores: Mapped[str] = mapped_column(Text, default="{}")
+    issued_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
