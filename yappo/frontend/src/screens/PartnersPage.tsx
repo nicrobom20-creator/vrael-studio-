@@ -83,6 +83,15 @@ function rub(value?: string | number) {
   return `${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(number)} ₽`;
 }
 
+function calcRub(value?: string | number) {
+  const number = Math.round(Number(value || 0));
+  return `${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 }).format(number)} ₽`;
+}
+
+function calcCount(value: number) {
+  return new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(value);
+}
+
 function pageOf(path: string): Gate {
   if (path.startsWith("/partners/payouts")) return "payouts";
   if (path.startsWith("/partners/materials")) return "materials";
@@ -492,16 +501,16 @@ function Landing({ offer, authed, onApply }: { offer: Offer | null; authed: bool
           <label>Постов в месяц <b style={{ float: "right" }}>{posts}</b></label>
           <input className="p-slider" type="range" min={1} max={8} value={posts} onChange={(event) => setPosts(Number(event.target.value))} />
           <div className="p-stats">
-            <div><div className="p-muted">Покупок в месяц</div><b>≈ {calc.buyers.toFixed(1)}</b></div>
-            <div><div className="p-muted">Доля с чека</div><b>≈ {rub(calc.share)}</b></div>
+            <div><div className="p-muted">Покупок в месяц</div><b>≈ {calcCount(calc.buyers)}</b></div>
+            <div><div className="p-muted">Доля с чека</div><b>≈ {calcRub(calc.share)}</b></div>
           </div>
         </div>
         <div className="p-income">
           <div className="p-kicker">ПРИМЕРНЫЙ РАСЧЁТ</div>
           <div className="p-muted">Доход в месяц</div>
-          <div className="h" style={{ fontSize: 36 }}>≈ {rub(calc.monthly)} / мес</div>
+          <div className="h" style={{ fontSize: 36 }}>≈ {calcRub(calc.monthly)} / мес</div>
           <div className="p-muted" style={{ marginTop: 8 }}>За 6 месяцев</div>
-          <div className="h p-green" style={{ fontSize: 28 }}>≈ {rub(calc.cumulative)} за 6 мес</div>
+          <div className="h p-green" style={{ fontSize: 28 }}>≈ {calcRub(calc.cumulative)} за 6 мес</div>
           <div className="p-bars" aria-hidden="true">
             {calc.bars.map((value, index) => (
               <i key={index} style={{ height: `${Math.max(8, (value / Math.max(...calc.bars, 1)) * 100)}%` }} title={`${index + 1} мес`} />
@@ -565,7 +574,6 @@ function AuthPanel({ mode, offer, note, onNote, onDone }: {
           ? { channel: title, audience: Number(audience || 0), email: login, password }
           : { channel: title, audience: Number(audience || 0), phone: login, password };
         const data = await partnerApi<{ link?: string; hint?: string }>("/api/partners/register", { method: "POST", body: JSON.stringify(body) });
-        if (data.hint) onNote(data.hint);
         onDone({ link: data.link });
         return;
       }

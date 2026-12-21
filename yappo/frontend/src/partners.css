@@ -96,7 +96,9 @@
   .p-who .p-ghost { min-height: 40px; padding: 0 12px; flex: none; }
   .p-nav, .p-side { display: none; }
   .p-hero, .p-calc, .p-grid3, .p-faq, .p-kpis, .p-split, .p-grid-codes, .p-banners { grid-template-columns: 1fr; display: grid; }
-  .p-art { min-height: 280px; }
+  .p-art { min-height: 0; display: grid; gap: 10px; }
+  .p-art img { position: static; width: min(180px, 52%); margin: 4px auto 0; display: block; left: auto; top: auto; }
+  .p-float { position: static; max-width: none; }
   .p-stats { flex-wrap: wrap; }
   .p-main { padding: 16px 14px 96px; }
   .p-bottom { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 5; background: rgba(12,16,42,.94); border: 1px solid rgba(255,255,255,.12); border-radius: 20px; padding: 8px 4px; }

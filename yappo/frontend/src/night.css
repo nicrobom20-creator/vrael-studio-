@@ -570,7 +570,7 @@
 .night .gm-card-copy > span, .night .gm-hint, .night .gm-rule { color: #9aa3d6; }
 .night .gm-says { border-color: rgba(255,255,255,.12); background: rgba(8, 12, 40, 0.9); }
 
-.promo-mask { position: fixed; inset: 0; z-index: 40; background: rgba(5, 7, 15, 0.72); display: flex; align-items: flex-end; justify-content: center; padding: 16px; }
+.promo-mask { position: fixed; inset: 0; z-index: 70; background: rgba(5, 7, 15, 0.72); display: flex; align-items: flex-end; justify-content: center; padding: 16px 16px calc(96px + env(safe-area-inset-bottom)); }
 .promo-sheet { width: min(420px, 100%); background: linear-gradient(180deg, rgba(32,40,92,.96), rgba(16,21,56,.98)); border: 1px solid rgba(255,255,255,.12); border-radius: 24px; padding: 18px; display: grid; gap: 10px; color: #f3f5ff; }
 .promo-ok { background: rgba(107,245,160,.1); border: 1px solid rgba(107,245,160,.28); border-radius: 14px; padding: 10px 12px; color: #6bf5a0; }
 
