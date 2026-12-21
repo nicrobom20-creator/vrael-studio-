@@ -5,6 +5,7 @@ import { Companion } from "../components/Companion";
 import { ArrowLeft, Check, Coins, Gift, Lightning, Lock, X } from "../components/icons";
 import { useApp } from "../state";
 import type { MascotId, User } from "../types";
+import { PromoRedeem } from "../components/PromoRedeem";
 
 type Slot = "head" | "face" | "neck" | "body" | "accessory";
 type Rarity = "common" | "rare" | "epic" | "legendary";
@@ -21,6 +22,7 @@ interface ShopItem {
   slot: Slot;
   rarity: Rarity;
   set: string | null;
+  promo?: boolean;
 }
 
 interface Boost {
@@ -102,6 +104,9 @@ export function ShopScreen() {
         <h1>Гардероб</h1>
         <span className="flat-pill is-sun" aria-label="Монеты"><Coins size={16} weight="fill" />{shop?.coins ?? user.coins}</span>
       </header>
+      <div style={{ padding: "0 16px 8px" }}>
+        <PromoRedeem compact />
+      </div>
 
       <section className="wr-stage" aria-label="Примерочная">
         <div className="wr-mirror">
@@ -220,8 +225,8 @@ export function ShopScreen() {
                   Надеть
                 </button>
               ) : item.locked ? (
-                <button type="button" className="wr-act is-locked" onClick={() => navigate("/premium")}>
-                  <Lock size={14} weight="bold" /> Premium
+                <button type="button" className="wr-act is-locked" onClick={() => item.promo ? undefined : navigate("/premium")}>
+                  <Lock size={14} weight="bold" /> {item.promo ? "Промокод" : "Premium"}
                 </button>
               ) : (
                 <button type="button" className="wr-act is-buy" disabled={Boolean(busy) || (shop?.coins ?? 0) < item.price} onClick={() => void act("/api/shop/buy", { item_id: item.id }, item.id)}>

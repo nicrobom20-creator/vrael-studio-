@@ -374,7 +374,7 @@ export function Onboarding() {
               <p className="mt-2 text-sm leading-relaxed">{plan.can}</p>
               <p className="mt-2 text-sm text-cream/70">Ориентир: {plan.when}. В день — {minutes === 60 ? "час и больше" : `${minutes} минут`}.</p>
               <div className="mt-4 grid grid-cols-5 gap-1">
-                {config?.mascots.map((item) => (
+                {config?.mascots.filter((item) => !item.secret || user?.mascots_unlocked?.includes(item.id)).map((item) => (
                   <button key={item.id} type="button" onClick={() => setMascot(item.id)} className={`rounded-2xl border p-1 ${mascot === item.id ? "border-gold" : "border-white/10"}`}>
                     <Companion mascot={item.id} pose="idle" className="h-16 w-full" />
                   </button>

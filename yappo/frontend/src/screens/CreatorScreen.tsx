@@ -49,7 +49,7 @@ export function CreatorScreen() {
         </div>
         {name && <p className="text-center text-gold2">{name}</p>}
         <div className="mt-3 grid grid-cols-5 gap-2">
-          {config?.mascots.map((item) => (
+          {config?.mascots.filter((item) => !item.secret || user.mascots_unlocked?.includes(item.id) || user.mascot === item.id).map((item) => (
             <button key={item.id} type="button" className={`rounded-2xl border p-1 ${mascot === item.id ? "border-gold" : "border-white/10"}`} onClick={() => setMascot(item.id)}>
               <Companion mascot={item.id} pose="idle" tint={tint} className="h-14 w-full" />
             </button>

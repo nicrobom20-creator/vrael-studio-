@@ -269,6 +269,7 @@ def serialize_user(session: Session, user: User, now: datetime | None = None) ->
         "trial_used": bool(user.trial_used),
         "coins": user.coins or 0,
         "outfit": user.equipped or "",
+        "mascots_unlocked": _unlocked_mascots(session, user),
         "boosts": {"freeze": user.boost_freeze or 0, "double": user.boost_double or 0},
         "pet": pet_view(user.xp),
         "kids_mode": bool(user.kids_mode),
@@ -287,6 +288,15 @@ def _home(session: Session, user: User, now: datetime) -> dict:
         return home_extra(session, user, now)
     except Exception:
         return {}
+
+
+def _unlocked_mascots(session: Session, user: User) -> list[str]:
+    from app.promo import unlocked_mascots
+
+    try:
+        return unlocked_mascots(session, user)
+    except Exception:
+        return []
 
 
 def pet_view(xp: int) -> dict:
@@ -473,7 +483,7 @@ def _check_zone(name: str) -> str:
     return name
 
 
-def _apply_profile(user: User, data: dict, *, require: bool) -> None:
+def _apply_profile(user: User, data: dict, *, require: bool, session: Session | None = None) -> None:
     language = data.get("language", None)
     mascot = data.get("mascot", None)
     goal = data.get("daily_goal", None)
@@ -488,6 +498,11 @@ def _apply_profile(user: User, data: dict, *, require: bool) -> None:
     if mascot is not None:
         if mascot not in MASCOTS:
             raise ServiceError(400, "Такого спутника нет")
+        if MASCOTS[mascot].get("secret"):
+            from app.promo import mascot_unlocked
+
+            if session is None or not mascot_unlocked(session, user, mascot):
+                raise ServiceError(403, "Этот спутник открывается промокодом партнёра")
         user.mascot = mascot
     if goal is not None:
         if goal not in _MINUTES:
@@ -568,7 +583,14 @@ def public_payload() -> dict:
         },
         "demo": bool(settings.demo_mode or settings.public_demo),
         "mascots": [
-            {"id": m["id"], "name": m["name"], "trait": m["trait"], "blurb": m["blurb"], "map_line": m["map_line"]}
+            {
+                "id": m["id"],
+                "name": m["name"],
+                "trait": m["trait"],
+                "blurb": m["blurb"],
+                "map_line": m["map_line"],
+                "secret": bool(m.get("secret")),
+            }
             for m in mascots
         ],
         "languages": [

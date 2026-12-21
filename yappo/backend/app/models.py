@@ -327,6 +327,11 @@ class Partner(Base):
     code_hash: Mapped[str] = mapped_column(String(64), default="")
     code_expires: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     code_tries: Mapped[int] = mapped_column(Integer, default=0)
+    audience_tier: Mapped[str] = mapped_column(String(16), default="")
+    tg_chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    notify_sales: Mapped[bool] = mapped_column(Boolean, default=True)
+    notify_token: Mapped[str] = mapped_column(String(64), default="")
+    notify_expires: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -410,6 +415,51 @@ class PartnerLogin(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PartnerPromoCode(Base):
+    """A partner-chosen code. Rewards live in reward_json so admin can override them."""
+
+    __tablename__ = "partner_promo_codes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(16), unique=True, index=True)
+    partner_id: Mapped[int] = mapped_column(ForeignKey("partners.id"), index=True)
+    tier: Mapped[str] = mapped_column(String(16), default="micro")
+    reward_json: Mapped[str] = mapped_column(Text, default="{}")
+    max_uses: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    uses: Mapped[int] = mapped_column(Integer, default=0)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PromoRedemption(Base):
+    """One partner promo per user, and one use of a given code per user."""
+
+    __tablename__ = "promo_redemptions"
+    __table_args__ = (
+        UniqueConstraint("user_id"),
+        UniqueConstraint("user_id", "code_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    code_id: Mapped[int] = mapped_column(ForeignKey("partner_promo_codes.id"), index=True)
+    partner_id: Mapped[int] = mapped_column(ForeignKey("partners.id"), index=True)
+    attributed: Mapped[bool] = mapped_column(Boolean, default=False)
+    reward_snapshot_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PromoAttempt(Base):
+    """Every redeem try, including misses, so the hourly cap survives a restart."""
+
+    __tablename__ = "promo_attempts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
 
 class ReferralReward(Base):

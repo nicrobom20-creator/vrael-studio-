@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     public_base_url: str = "http://localhost:8000"
     admin_telegram_id: int = 0
     admin_bot_token: str = ""
+    partners_bot_token: str = ""
+    partners_bot_username: str = "YappoParter_bot"
+    webhook_base_url: str = ""
+    app_base_url: str = ""
     owner_telegram_id: int = 0
     yappo_channel: str = "@yappolang"
     app_secret: str = "dev-only-change-me"

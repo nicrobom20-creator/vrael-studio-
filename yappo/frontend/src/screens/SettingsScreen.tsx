@@ -119,7 +119,7 @@ export function SettingsScreen() {
       </div>
       <h2>Спутник</h2>
       <div className="settings-mascots">
-        {config?.mascots.map((item) => (
+        {config?.mascots.filter((item) => !item.secret || user?.mascots_unlocked?.includes(item.id) || user?.mascot === item.id).map((item) => (
           <button key={item.id} type="button" onClick={() => setMascot(item.id)} className={mascot === item.id ? "is-on" : ""}>
             <Companion mascot={item.id} pose={mascot === item.id ? "wave" : "idle"} className="h-16 w-full" />
             <div>{item.name}</div>
