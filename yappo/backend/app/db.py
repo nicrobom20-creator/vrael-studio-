@@ -59,7 +59,7 @@ def init_db() -> None:
     _migrate_payments(engine)
     _migrate_game_results(engine)
     _migrate_partners(engine)
-    _migrate_mistakes(engine)
+    _migrate_promo(engine)
     _backfill_public_ids()
     _backfill_wardrobe()
 
@@ -114,10 +114,6 @@ def _migrate_users(engine) -> None:
         "mistake_ping": "DATE",
         "partner_id": "INTEGER",
         "partner_link_id": "INTEGER",
-        "cefr": "VARCHAR(8) DEFAULT ''",
-        "level_override": "VARCHAR(8) DEFAULT ''",
-        "adaptive_answers": "INTEGER NOT NULL DEFAULT 0",
-        "last_lesson_key": "VARCHAR(64) DEFAULT ''",
     }
     with engine.begin() as conn:
         for name, ddl in columns.items():
@@ -150,6 +146,11 @@ def _migrate_partners(engine) -> None:
         "code_hash": "VARCHAR(64) DEFAULT ''",
         "code_expires": when,
         "code_tries": "INTEGER NOT NULL DEFAULT 0",
+        "audience_tier": "VARCHAR(16) DEFAULT ''",
+        "tg_chat_id": "BIGINT",
+        "notify_sales": "BOOLEAN NOT NULL DEFAULT TRUE" if dialect == "postgresql" else "INTEGER NOT NULL DEFAULT 1",
+        "notify_token": "VARCHAR(64) DEFAULT ''",
+        "notify_expires": when,
     }
     with engine.begin() as conn:
         for name, ddl in columns.items():
@@ -157,6 +158,49 @@ def _migrate_partners(engine) -> None:
                 conn.execute(text(f"ALTER TABLE partners ADD COLUMN {name} {ddl}"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_partners_email ON partners (email)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_partners_phone ON partners (phone)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_partners_notify_token ON partners (notify_token)"))
+
+
+def _migrate_promo(engine) -> None:
+    """New promo tables come from create_all. Existing ones only gain missing columns."""
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    dialect = engine.dialect.name
+    flag = "BOOLEAN NOT NULL DEFAULT TRUE" if dialect == "postgresql" else "INTEGER NOT NULL DEFAULT 1"
+    flag_off = "BOOLEAN NOT NULL DEFAULT FALSE" if dialect == "postgresql" else "INTEGER NOT NULL DEFAULT 0"
+    when = "TIMESTAMP" if dialect == "postgresql" else "DATETIME"
+    with engine.begin() as conn:
+        if "partner_promo_codes" in tables:
+            have = {column["name"] for column in inspector.get_columns("partner_promo_codes")}
+            columns = {
+                "tier": "VARCHAR(16) DEFAULT 'micro'",
+                "reward_json": "TEXT DEFAULT '{}'",
+                "max_uses": "INTEGER",
+                "uses": "INTEGER NOT NULL DEFAULT 0",
+                "expires_at": when,
+                "active": flag,
+                "created_at": when,
+            }
+            for name, ddl in columns.items():
+                if name not in have:
+                    conn.execute(text(f"ALTER TABLE partner_promo_codes ADD COLUMN {name} {ddl}"))
+            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_partner_promo_codes_code ON partner_promo_codes (code)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_partner_promo_codes_partner ON partner_promo_codes (partner_id)"))
+        if "promo_redemptions" in tables:
+            have = {column["name"] for column in inspector.get_columns("promo_redemptions")}
+            columns = {
+                "attributed": flag_off,
+                "reward_snapshot_json": "TEXT DEFAULT '{}'",
+                "created_at": when,
+            }
+            for name, ddl in columns.items():
+                if name not in have:
+                    conn.execute(text(f"ALTER TABLE promo_redemptions ADD COLUMN {name} {ddl}"))
+            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_promo_redemptions_user ON promo_redemptions (user_id)"))
+            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_promo_redemptions_user_code ON promo_redemptions (user_id, code_id)"))
+        if "promo_attempts" in tables:
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_promo_attempts_user ON promo_attempts (user_id)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_promo_attempts_created ON promo_attempts (created_at)"))
 
 
 def _migrate_usage(engine) -> None:
@@ -195,24 +239,6 @@ def _migrate_payments(engine) -> None:
             if name not in have:
                 conn.execute(text(f"ALTER TABLE payments ADD COLUMN {name} {ddl}"))
         conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_charge_id ON payments (charge_id)"))
-
-
-def _migrate_mistakes(engine) -> None:
-    inspector = inspect(engine)
-    if "mistakes" not in inspector.get_table_names():
-        return
-    have = {column["name"] for column in inspector.get_columns("mistakes")}
-    dialect = engine.dialect.name
-    when = "TIMESTAMP" if dialect == "postgresql" else "DATETIME"
-    columns = {
-        "error_type": "VARCHAR(16) DEFAULT ''",
-        "interval_days": "INTEGER NOT NULL DEFAULT 1",
-        "due_at": when,
-    }
-    with engine.begin() as conn:
-        for name, ddl in columns.items():
-            if name not in have:
-                conn.execute(text(f"ALTER TABLE mistakes ADD COLUMN {name} {ddl}"))
 
 
 def _migrate_game_results(engine) -> None:
