@@ -114,7 +114,9 @@ function Painted({ mascot, pose, className, outfit = "", outfits, pet = "sprout"
       alt=""
       draggable={false}
       className="h-full w-full object-contain drop-shadow-[0_10px_16px_rgba(0,0,0,0.45)]"
-      style={tint && TINT[tint] ? { filter: TINT[tint] } : undefined}
+      style={{
+        filter: [tint && TINT[tint] ? TINT[tint] : "", mascot === "lumi" ? "sepia(0.35) saturate(1.4) hue-rotate(8deg)" : ""].filter(Boolean).join(" ") || undefined,
+      }}
       initial={leading ? { x: 28, opacity: 0 } : celebrate ? { y: 16, scale: 0.92 } : { y: 0 }}
       animate={
         celebrate
@@ -161,6 +163,10 @@ const LOOKS: Record<string, string> = {
   lantern: "bottom-[28%] right-[8%] h-4 w-3 rounded-full bg-[#f6e6bf] shadow-[0_0_12px_#e7c98a]",
   velvet: "bottom-[18%] left-[24%] right-[24%] h-[14%] rounded-full bg-[#4a2148]",
   signet: "bottom-[30%] left-[12%] h-3 w-3 rounded-full border border-[#e7c98a] bg-[#c6a15a]",
+  micpin: "right-[14%] top-[38%] h-3 w-3 rounded-full bg-[#ffd76a] shadow-[0_0_10px_#ffd76a]",
+  studiocap: "left-[20%] right-[20%] top-[2%] h-[14%] rounded-t-full bg-[#1a2150] border border-[#ffd76a]",
+  goldmic: "bottom-[26%] right-[8%] h-5 w-2 rounded-full bg-[#ffd76a] shadow-[0_0_12px_#ffd76a]",
+  nightjacket: "bottom-[16%] left-[28%] right-[28%] top-[48%] rounded-b-[40%] rounded-t-[28%] border-[2.5px] border-[#161B3D] bg-[#1b2458]",
 };
 
 function Outfit({ id }: { id: string }) {

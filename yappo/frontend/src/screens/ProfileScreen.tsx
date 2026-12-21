@@ -4,6 +4,7 @@ import { api } from "../api";
 import { openLegal } from "./LegalScreen";
 import { useApp } from "../state";
 import type { Chapter, PathData } from "../types";
+import { PromoRedeem } from "../components/PromoRedeem";
 
 const LEVEL_NAME: Record<string, string> = {
   start: "A1",
@@ -76,6 +77,9 @@ export function ProfileScreen() {
       <button type="button" className="nw-ghost" onClick={() => navigate(user.premium ? "/subscription" : "/premium")}>
         <span>Yappo Premium<br /><small className="fine">{user.premium ? "Подписка активна" : "Без лимитов · от 199 ₽ в месяц"}</small></span>
       </button>
+      <div style={{ marginTop: 12 }}>
+        <PromoRedeem />
+      </div>
       <div className="profile-grid" style={{ marginTop: 12 }}>
         <Link className="nw-ghost" to="/shop">Гардероб</Link>
         <Link className="nw-ghost" to="/words">Слова</Link>

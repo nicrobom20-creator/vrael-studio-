@@ -318,6 +318,7 @@ async def _configure_bot() -> None:
 
 
 _admin_poll: asyncio.Task | None = None
+_partners_poll: asyncio.Task | None = None
 
 
 async def _configure_admin_bot() -> None:
@@ -356,6 +357,42 @@ async def _configure_admin_bot() -> None:
         _admin_poll = asyncio.create_task(_poll())
     except Exception:
         logger.exception("admin bot setup")
+
+
+async def _configure_partners_bot() -> None:
+    """Partner bot. Webhook when WEBHOOK_BASE_URL/PUBLIC_BASE_URL is https, otherwise polling."""
+    global _partners_poll
+    settings = get_settings()
+    if not settings.partners_bot_token or __import__("os").environ.get("YAPPO_TESTING"):
+        return
+    try:
+        from app.partners_bot import PARTNER_COMMANDS, get_partners_bot, get_partners_dispatcher, menu_button, webhook_base
+
+        bot = get_partners_bot()
+        await bot.set_my_commands(PARTNER_COMMANDS)
+        button = menu_button()
+        if button is not None:
+            await bot.set_chat_menu_button(menu_button=button)
+        public = webhook_base()
+        if settings.bot_mode == "webhook" and public.startswith("https://"):
+            token = telegram_webhook_token(settings.app_secret, "partners")
+            if not token:
+                logger.error("partners webhook left unset: APP_SECRET is missing")
+                return
+            await bot.set_webhook(f"{public}/partners-bot/webhook", secret_token=token)
+            logger.info("partners webhook set")
+            return
+        await bot.delete_webhook(drop_pending_updates=False)
+
+        async def _poll() -> None:
+            try:
+                await get_partners_dispatcher().start_polling(bot, handle_signals=False)
+            except Exception:
+                logger.exception("partners polling")
+
+        _partners_poll = asyncio.create_task(_poll())
+    except Exception:
+        logger.exception("partners bot setup")
 
 
 async def _reminder_loop(stop: asyncio.Event) -> None:
@@ -458,6 +495,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(_configure_bot())
     if not testing:
         asyncio.create_task(_configure_admin_bot())
+        asyncio.create_task(_configure_partners_bot())
         asyncio.create_task(_payment_loop(stop))
         asyncio.create_task(_premium_reminder_loop(stop))
     yield
@@ -466,6 +504,8 @@ async def lifespan(app: FastAPI):
         task.cancel()
     if _admin_poll:
         _admin_poll.cancel()
+    if _partners_poll:
+        _partners_poll.cancel()
 
 
 def _allowed_origins(settings) -> list[str]:
@@ -827,7 +867,7 @@ def create_app() -> FastAPI:
     @app.post("/api/onboarding")
     def onboarding(body: ProfileIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
         try:
-            _apply_profile(user, body.model_dump(), require=True)
+            _apply_profile(user, body.model_dump(), require=True, session=session)
             session.commit()
         except ServiceError as error:
             _raise(error)
@@ -836,7 +876,7 @@ def create_app() -> FastAPI:
     @app.patch("/api/settings")
     def settings_patch(body: ProfileIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
         try:
-            _apply_profile(user, body.model_dump(exclude_unset=True), require=False)
+            _apply_profile(user, body.model_dump(exclude_unset=True), require=False, session=session)
             session.commit()
         except ServiceError as error:
             _raise(error)
@@ -1404,6 +1444,29 @@ def create_app() -> FastAPI:
         await get_admin_dispatcher().feed_update(bot, update)
         return {"ok": True}
 
+    @app.post("/partners-bot/webhook")
+    async def partners_webhook(request: Request):
+        live = get_settings()
+        if not live.partners_bot_token:
+            raise HTTPException(status_code=503, detail="PARTNERS_BOT_TOKEN не задан")
+        if not telegram_webhook_ok(
+            request.headers.get("x-telegram-bot-api-secret-token"),
+            telegram_webhook_token(live.app_secret, "partners"),
+        ):
+            raise HTTPException(status_code=403, detail="Invalid webhook")
+        try:
+            payload = await request.json()
+        except json.JSONDecodeError as exc:
+            raise HTTPException(status_code=400, detail="Bad JSON") from exc
+        from aiogram.types import Update
+
+        from app.partners_bot import get_partners_bot, get_partners_dispatcher
+
+        bot = get_partners_bot()
+        update = Update.model_validate(payload, context={"bot": bot})
+        await get_partners_dispatcher().feed_update(bot, update)
+        return {"ok": True}
+
     class PartnerApplyIn(BaseModel):
         channel: str
         audience: int = 0
@@ -1706,6 +1769,154 @@ def create_app() -> FastAPI:
             _raise(error)
         return admin_snapshot(session)
 
+    class PromoCreateIn(BaseModel):
+        code: str = ""
+
+    class PromoActiveIn(BaseModel):
+        active: bool = True
+
+    class PromoRedeemIn(BaseModel):
+        code: str = ""
+
+    class PartnerNotifyIn(BaseModel):
+        notify_sales: bool = True
+
+    class AdminPromoIn(BaseModel):
+        coins: int | None = None
+        wardrobe_item_id: str | None = None
+        wardrobe: list[str] | None = None
+        secret_character_id: str | None = None
+        mascot: str | None = None
+        premium_days: int | None = None
+        max_uses: int | None = None
+        expires_at: str | None = None
+        active: bool | None = None
+        tier: str | None = None
+        reward: dict | None = None
+
+    class AdminTierIn(BaseModel):
+        tier: str = ""
+        audience_tier: str = ""
+
+    @app.get("/api/partners/promo-codes")
+    def partners_promo_list(partner=Depends(current_partner), session: Session = Depends(get_session)):
+        from app.promo import list_partner_codes
+
+        user = session.get(User, partner.user_id)
+        try:
+            return list_partner_codes(session, user)
+        except ServiceError as error:
+            _raise(error)
+
+    @app.post("/api/partners/promo-codes")
+    def partners_promo_create(body: PromoCreateIn, partner=Depends(current_partner), session: Session = Depends(get_session)):
+        from app.promo import create_partner_code, list_partner_codes
+
+        user = session.get(User, partner.user_id)
+        try:
+            create_partner_code(session, user, body.code)
+            return list_partner_codes(session, user)
+        except ServiceError as error:
+            _raise(error)
+
+    @app.patch("/api/partners/promo-codes/{code_id}")
+    def partners_promo_patch(
+        code_id: int,
+        body: PromoActiveIn,
+        partner=Depends(current_partner),
+        session: Session = Depends(get_session),
+    ):
+        from app.promo import list_partner_codes, set_partner_code_active
+
+        user = session.get(User, partner.user_id)
+        try:
+            set_partner_code_active(session, user, code_id, body.active)
+            return list_partner_codes(session, user)
+        except ServiceError as error:
+            _raise(error)
+
+    @app.get("/api/partners/analytics")
+    def partners_analytics(days: int = 30, partner=Depends(current_partner), session: Session = Depends(get_session)):
+        from app.partners import analytics
+
+        user = session.get(User, partner.user_id)
+        try:
+            return analytics(session, user, days)
+        except ServiceError as error:
+            _raise(error)
+
+    @app.post("/api/partners/notify-link")
+    def partners_notify_link(partner=Depends(current_partner), session: Session = Depends(get_session)):
+        from app.partners import issue_notify_link
+
+        user = session.get(User, partner.user_id)
+        try:
+            return issue_notify_link(session, user)
+        except ServiceError as error:
+            _raise(error)
+
+    @app.patch("/api/partners/notify")
+    def partners_notify_toggle(body: PartnerNotifyIn, partner=Depends(current_partner), session: Session = Depends(get_session)):
+        from app.partners import set_notify_sales
+
+        user = session.get(User, partner.user_id)
+        try:
+            return set_notify_sales(session, user, body.notify_sales)
+        except ServiceError as error:
+            _raise(error)
+
+    @app.post("/api/promo/redeem")
+    def promo_redeem(body: PromoRedeemIn, request: Request, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        from app.promo import redeem_promo
+        from app.ratelimit import limiter
+        from app.services import serialize_user
+
+        if not limiter.allow(f"promo:{user.id}", 5, 3600):
+            raise HTTPException(status_code=429, detail="Слишком много попыток. Подождите час и попробуйте снова")
+        try:
+            result = redeem_promo(session, user, body.code)
+        except ServiceError as error:
+            _raise(error)
+        result["user"] = serialize_user(session, user)
+        return result
+
+    @app.get("/api/admin/promo-codes")
+    def admin_promo_codes(_staff: Access = Depends(staff_user), session: Session = Depends(get_session)):
+        from app.promo import admin_list_codes
+
+        return {"items": admin_list_codes(session)}
+
+    @app.patch("/api/admin/promo-codes/{code_id}")
+    def admin_promo_patch(
+        code_id: int,
+        body: AdminPromoIn,
+        _staff: Access = Depends(staff_user),
+        session: Session = Depends(get_session),
+    ):
+        from app.promo import admin_list_codes, admin_patch_code
+
+        try:
+            admin_patch_code(session, code_id, body.model_dump(exclude_unset=True))
+        except ServiceError as error:
+            _raise(error)
+        return {"items": admin_list_codes(session)}
+
+    @app.patch("/api/admin/partners/{partner_id}/tier")
+    def admin_partner_tier(
+        partner_id: int,
+        body: AdminTierIn,
+        _staff: Access = Depends(staff_user),
+        session: Session = Depends(get_session),
+    ):
+        from app.partners import admin_snapshot
+        from app.promo import admin_set_tier
+
+        try:
+            admin_set_tier(session, partner_id, body.tier or body.audience_tier)
+        except ServiceError as error:
+            _raise(error)
+        return admin_snapshot(session)
+
     static_dir = settings.static_dir
     if static_dir and Path(static_dir).is_dir():
         root = Path(static_dir).resolve()
@@ -1717,7 +1928,7 @@ def create_app() -> FastAPI:
             candidate = (root / full_path).resolve()
             if candidate.is_file() and (candidate == root or root in candidate.parents):
                 return FileResponse(candidate)
-            if full_path.startswith("api/") or full_path.startswith("webhooks/") or full_path.startswith("admin-bot/"):
+            if full_path.startswith("api/") or full_path.startswith("webhooks/") or full_path.startswith("admin-bot/") or full_path.startswith("partners-bot/"):
                 raise HTTPException(status_code=404, detail="Not found")
             if Path(full_path).suffix.lower() in asset_suffixes:
                 raise HTTPException(status_code=404, detail="Not found")

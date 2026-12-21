@@ -1,4 +1,4 @@
-export type MascotId = "bunny" | "bear" | "parrot" | "fox" | "cat";
+export type MascotId = "bunny" | "bear" | "parrot" | "fox" | "cat" | "lumi";
 export type Pose = "idle" | "wave" | "point" | "run" | "jump" | "celebrate" | "think";
 
 export interface PublicMascot {
@@ -7,6 +7,7 @@ export interface PublicMascot {
   trait: string;
   blurb: string;
   map_line: string;
+  secret?: boolean;
 }
 
 export interface PublicLanguage {
@@ -63,6 +64,7 @@ export interface User {
   city: string;
   mascot: MascotId | "";
   mascot_name: string;
+  mascots_unlocked?: string[];
   xp: number;
   level: number;
   level_xp: number;

@@ -26,6 +26,11 @@ type Profile = {
   phone_verified?: boolean;
   smtp?: boolean;
   audience?: number;
+  audience_tier?: string;
+  tier?: string;
+  rank?: { name: string; paying: number; next: number | null; left: number; badge: string; progress: number };
+  notify_sales?: boolean;
+  tg_linked?: boolean;
   frozen?: boolean;
   fraud_note?: string;
   payout_method?: string;
@@ -42,7 +47,20 @@ type Dash = Profile & {
   period?: { start: string; end: string };
 };
 type Payout = { id: number; amount: string; method: string; mask: string; status: string; created_at: string; paid_at: string };
-type Gate = "landing" | "login" | "register" | "forgot" | "dashboard" | "payouts" | "materials";
+type PromoItem = {
+  id: number; code: string; tier: string; uses: number; activations: number; paying_users: number; revenue: string;
+  active: boolean; reward: { coins: number; wardrobe: string[]; premium_days: number; mascot: string };
+};
+type PromoBox = { tier: string; limit: number; active: number; items: PromoItem[] };
+type Analytics = {
+  days: number;
+  series: { day: string; clicks: number; starts: number; revenue: string }[];
+  funnel: { clicks: number; starts: number; payments: number; click_to_start: number; start_to_pay: number; click_to_pay: number };
+  epc: string;
+  earned: string;
+  comparison: { kind: string; id: number; title: string; code: string; clicks: number; starts: number; payments: number; conversion: number; revenue: string }[];
+};
+type Gate = "landing" | "login" | "register" | "forgot" | "dashboard" | "payouts" | "materials" | "promo";
 
 function cookie(name: string) {
   const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
@@ -68,6 +86,7 @@ function rub(value?: string | number) {
 function pageOf(path: string): Gate {
   if (path.startsWith("/partners/payouts")) return "payouts";
   if (path.startsWith("/partners/materials")) return "materials";
+  if (path.startsWith("/partners/promo")) return "promo";
   if (path.startsWith("/partners/dashboard") || path.startsWith("/partners/links")) return "dashboard";
   if (path.startsWith("/partners/login")) return "login";
   if (path.startsWith("/partners/register")) return "register";
@@ -130,6 +149,11 @@ export function PartnersPage() {
   const [method, setMethod] = useState<"rub" | "ton">("rub");
   const [requisites, setRequisites] = useState("");
   const [verifyLink, setVerifyLink] = useState("");
+  const [promo, setPromo] = useState<PromoBox | null>(null);
+  const [promoCode, setPromoCode] = useState("");
+  const [analytics, setAnalytics] = useState<Analytics | null>(null);
+  const [days, setDays] = useState<7 | 30 | 90>(30);
+  const [toast, setToast] = useState("");
 
   useEffect(() => {
     partnerApi<Offer>("/api/partners/offer").then(setOffer).catch(() => undefined);
@@ -147,7 +171,7 @@ export function PartnersPage() {
   }, [page]);
 
   useEffect(() => {
-    if (!authed || (page !== "dashboard" && page !== "payouts" && page !== "materials")) return;
+    if (!authed || (page !== "dashboard" && page !== "payouts" && page !== "materials" && page !== "promo")) return;
     partnerApi<Dash>("/api/partners/me").then((data) => {
       setDash(data);
       setProfile(data);
@@ -158,7 +182,13 @@ export function PartnersPage() {
         setProfile(data.profile);
       }).catch(() => undefined);
     }
-  }, [authed, page]);
+    if (page === "promo" || page === "materials" || page === "dashboard") {
+      partnerApi<PromoBox>("/api/partners/promo-codes").then(setPromo).catch(() => undefined);
+    }
+    if (page === "dashboard") {
+      partnerApi<Analytics>(`/api/partners/analytics?days=${days}`).then(setAnalytics).catch(() => undefined);
+    }
+  }, [authed, page, days]);
 
   useEffect(() => {
     if (!authed || !needsVerify(profile)) return;
@@ -171,7 +201,12 @@ export function PartnersPage() {
     return () => window.clearInterval(timer);
   }, [authed, profile]);
 
-  const cabinet = page === "dashboard" || page === "payouts" || page === "materials";
+  const cabinet = page === "dashboard" || page === "payouts" || page === "materials" || page === "promo";
+
+  function flash(message: string) {
+    setToast(message);
+    window.setTimeout(() => setToast(""), 1800);
+  }
 
   async function leave() {
     try {
@@ -227,8 +262,9 @@ export function PartnersPage() {
           <aside className="p-side">
             <a className={page === "dashboard" && !location.pathname.startsWith("/partners/links") ? "on" : ""} href="/partners/dashboard">Обзор</a>
             <a className={location.pathname.startsWith("/partners/links") ? "on" : ""} href="/partners/links">Мои ссылки</a>
+            <a className={page === "promo" ? "on" : ""} href="/partners/promo">Промокоды</a>
             <a className={page === "payouts" ? "on" : ""} href="/partners/payouts">Выплаты</a>
-            <a className={page === "materials" ? "on" : ""} href="/partners/materials">Материалы для поста</a>
+            <a className={page === "materials" ? "on" : ""} href="/partners/materials">Промо-материалы</a>
             <div className="p-card" style={{ marginTop: "auto", textAlign: "center" }}>
               <img src="/mascots/parrot-idle.webp" alt="" width={72} />
               <div>Нужны баннеры?</div>
@@ -237,6 +273,7 @@ export function PartnersPage() {
           </aside>
           <main className="p-main">
             {note && <p className="p-muted">{note}</p>}
+            {toast && <p className="p-chip g">{toast}</p>}
             {authed && profile?.email && !profile.email_verified && profile.smtp === false && (
               <p className="p-muted">Почта сейчас не отправляется. Заявку всё равно можно оставить — её одобрит владелец.</p>
             )}
@@ -274,22 +311,57 @@ export function PartnersPage() {
                 }}
               />
             )}
-            {authed && !needsVerify(profile) && profile?.status !== "active" && (page === "payouts" || location.pathname.startsWith("/partners/links")) && (
+            {authed && !needsVerify(profile) && profile?.status !== "active" && (page === "payouts" || page === "promo" || location.pathname.startsWith("/partners/links")) && (
               <article className="p-card" style={{ maxWidth: 520 }}>
-                <h2 className="h">{location.pathname.startsWith("/partners/links") ? "Мои ссылки" : "Выплаты"}</h2>
+                <h2 className="h">{page === "promo" ? "Промокоды" : location.pathname.startsWith("/partners/links") ? "Мои ссылки" : "Выплаты"}</h2>
                 <p className="p-muted">Этот раздел откроется после одобрения заявки. Пока кабинет на проверке.</p>
               </article>
             )}
             {authed && !needsVerify(profile) && profile?.status === "active" && page === "dashboard" && dash && (
               <Dashboard
                 dash={dash}
+                analytics={analytics}
+                days={days}
+                onDays={setDays}
                 title={title}
                 onTitle={setTitle}
+                onFlash={flash}
+                onNotify={async (enabled) => {
+                  const data = await partnerApi<{ notify_sales: boolean; tg_linked: boolean }>("/api/partners/notify", {
+                    method: "PATCH",
+                    body: JSON.stringify({ notify_sales: enabled }),
+                  });
+                  setProfile({ ...profile, ...data });
+                  setDash({ ...dash, ...data });
+                }}
+                onLinkNotify={async () => {
+                  const data = await partnerApi<{ url: string }>("/api/partners/notify-link", { method: "POST" });
+                  window.open(data.url, "_blank", "noopener");
+                  flash("Откройте бота и подтвердите привязку");
+                }}
                 onCreate={async () => {
                   const data = await partnerApi<Profile>("/api/partners/links", { method: "POST", body: JSON.stringify({ title }) });
                   setProfile(data);
                   setDash({ ...dash, links: data.links });
                   setTitle("");
+                }}
+              />
+            )}
+            {authed && !needsVerify(profile) && profile?.status === "active" && page === "promo" && (
+              <PromoCodes
+                box={promo}
+                code={promoCode}
+                onCode={setPromoCode}
+                onFlash={flash}
+                onCreate={async () => {
+                  const data = await partnerApi<PromoBox>("/api/partners/promo-codes", { method: "POST", body: JSON.stringify({ code: promoCode }) });
+                  setPromo(data);
+                  setPromoCode("");
+                  flash("Код создан");
+                }}
+                onToggle={async (id, active) => {
+                  const data = await partnerApi<PromoBox>(`/api/partners/promo-codes/${id}`, { method: "PATCH", body: JSON.stringify({ active }) });
+                  setPromo(data);
                 }}
               />
             )}
@@ -319,11 +391,18 @@ export function PartnersPage() {
                 }}
               />
             )}
-            {page === "materials" && <Materials link={profile?.links?.[0]?.url || ""} pending={profile?.status !== "active"} />}
+            {page === "materials" && (
+              <Materials
+                links={profile?.links || []}
+                codes={(promo?.items || []).filter((item) => item.active)}
+                pending={profile?.status !== "active"}
+                onFlash={flash}
+              />
+            )}
           </main>
           <nav className="p-bottom">
             <a className={page === "dashboard" && !location.pathname.startsWith("/partners/links") ? "on" : ""} href="/partners/dashboard">Обзор</a>
-            <a className={location.pathname.startsWith("/partners/links") ? "on" : ""} href="/partners/links">Ссылки</a>
+            <a className={page === "promo" ? "on" : ""} href="/partners/promo">Коды</a>
             <a className={page === "payouts" ? "on" : ""} href="/partners/payouts">Выплаты</a>
             <a className={page === "materials" ? "on" : ""} href="/partners/materials">Пост</a>
           </nav>
@@ -334,18 +413,36 @@ export function PartnersPage() {
 }
 
 function Landing({ offer, authed, onApply }: { offer: Offer | null; authed: boolean; onApply: () => void }) {
-  const [subs, setSubs] = useState(40000);
-  const [rate, setRate] = useState(3);
-  const [mix, setMix] = useState<"month" | "mix" | "year">("mix");
+  const [views, setViews] = useState(25000);
+  const [posts, setPosts] = useState(4);
+  const [faq, setFaq] = useState(0);
   const calc = useMemo(() => {
-    const clicks = Math.round(subs * (rate / 100));
-    const students = Math.round(clicks * 0.7);
-    const purchases = Math.round(students * 0.06);
-    const month = Number(offer?.month_share || 89.55);
-    const year = Number(offer?.year_share || 899.55);
-    const per = mix === "month" ? month : mix === "year" ? year : month * 0.7 + year * 0.3;
-    return { clicks, students, purchases, per, income: purchases * per };
-  }, [subs, rate, mix, offer]);
+    const avg = Number(offer?.month_rub || 199);
+    const buyers = views * posts * 0.015 * 0.04;
+    const share = avg * 0.5;
+    const monthly = buyers * share;
+    const bars: number[] = [];
+    let paying = 0;
+    let cumulative = 0;
+    for (let month = 0; month < 6; month += 1) {
+      paying = buyers + paying * 0.6;
+      const income = paying * share;
+      bars.push(income);
+      cumulative += income;
+    }
+    return { buyers, monthly, cumulative, bars, avg, share };
+  }, [views, posts, offer]);
+  const faqItems = [
+    ["Как считается 50%?", "Вы получаете половину чистой выручки: сумма оплаты минус комиссия RollyPay или Telegram. Доля идёт и с первой покупки, и со всех продлений, пока ученик остаётся с вами."],
+    ["Что дают промокоды?", "В кабинете можно придумать свои коды. Ученик вводит код в боте командой /promo или в приложении. Награда зависит от охвата канала: монеты, вещи гардероба, дни Premium или секретный спутник."],
+    ["Как приходят выплаты?", "На карту, СБП или USDT в сети TON. Минимум — 1 000 ₽. Заявку смотрит владелец, обычно перевод занимает один-два рабочих дня."],
+    ["Почему удержание 14 дней?", "За это время может прийти возврат. Если оплату вернули, начисление по этой покупке снимается, и на баланс она не выходит."],
+    ["Какие уровни охвата?", "micro — до 10 тысяч подписчиков, medium — 10–50 тысяч, large — 50–200 тысяч, top — от 200 тысяч. От уровня зависит награда по промокоду. Уровень можно уточнить в заявке, владелец может поправить его вручную."],
+    ["Какие уровни кабинета?", "Bronze, Silver, Gold и PRO считаются по числу платящих учеников. С Gold выплаты идут в приоритете за 24 часа, на PRO доступны персональные промо-посты."],
+    ["Приходят ли уведомления в Telegram?", "Да. В кабинете можно привязать Telegram и включить сообщения о покупках, активациях промокода и статусе выплаты."],
+    ["Как проходит проверка?", "После регистрации подтверждаете почту кодом или телефон через бота. Заявку обычно смотрят в течение суток. Ссылки и промокоды открываются после одобрения."],
+    ["Можно ли привести самого себя?", "Нет. Свой код и своя ссылка не закрепляют аккаунт и не дают долю с собственной оплаты."],
+  ];
   return (
     <div className="p-wrap">
       <section className="p-hero">
@@ -389,39 +486,43 @@ function Landing({ offer, authed, onApply }: { offer: Offer | null; authed: bool
       <section id="calc" className="p-card p-calc">
         <div>
           <h2 className="h">Сколько можно заработать</h2>
-          <p className="p-muted">Примерный расчёт. Реальный доход зависит от аудитории и отклика.</p>
-          <label>Подписчиков в канале <b style={{ float: "right" }}>{subs.toLocaleString("ru-RU")}</b></label>
-          <input className="p-slider" type="range" min={1000} max={200000} step={1000} value={subs} onChange={(event) => setSubs(Number(event.target.value))} />
-          <label>Доля подписчиков, которая перейдёт <b style={{ float: "right" }}>{rate}%</b></label>
-          <input className="p-slider" type="range" min={1} max={15} value={rate} onChange={(event) => setRate(Number(event.target.value))} />
-          <div className="p-seg" style={{ marginTop: 16 }}>
-            <button type="button" className={mix === "month" ? "on" : ""} onClick={() => setMix("month")}>Месяц · {rub(offer?.month_rub || 199)}</button>
-            <button type="button" className={mix === "mix" ? "on" : ""} onClick={() => setMix("mix")}>Вперемешку</button>
-            <button type="button" className={mix === "year" ? "on" : ""} onClick={() => setMix("year")}>Год · {rub(offer?.year_rub || 1999)}</button>
-          </div>
+          <p className="p-muted">Примерный расчёт. CTR 1,5%, покупка 4%, средний чек {rub(calc.avg)}, вам 50%. Продления держатся около 60% в месяц.</p>
+          <label>Просмотры поста <b style={{ float: "right" }}>{views.toLocaleString("ru-RU")}</b></label>
+          <input className="p-slider" type="range" min={5000} max={100000} step={1000} value={views} onChange={(event) => setViews(Number(event.target.value))} />
+          <label>Постов в месяц <b style={{ float: "right" }}>{posts}</b></label>
+          <input className="p-slider" type="range" min={1} max={8} value={posts} onChange={(event) => setPosts(Number(event.target.value))} />
           <div className="p-stats">
-            <div><div className="p-muted">Переходов</div><b>{calc.clicks.toLocaleString("ru-RU")}</b></div>
-            <div><div className="p-muted">Новых учеников</div><b>≈ {calc.students.toLocaleString("ru-RU")}</b></div>
-            <div><div className="p-muted">Покупок</div><b>≈ {calc.purchases}</b></div>
-            <div><div className="p-muted">Средний чек партнёру</div><b>≈ {rub(calc.per)}</b></div>
+            <div><div className="p-muted">Покупок в месяц</div><b>≈ {calc.buyers.toFixed(1)}</b></div>
+            <div><div className="p-muted">Доля с чека</div><b>≈ {rub(calc.share)}</b></div>
           </div>
         </div>
         <div className="p-income">
-          <div className="p-kicker">ВАШ ДОХОД С РАЗМЕЩЕНИЯ</div>
-          <div className="h" style={{ fontSize: 42 }}>≈ {rub(calc.income)}</div>
-          <p className="p-muted">Месяц Premium ≈ {rub(offer?.month_share)} за покупку</p>
-          <p className="p-muted">Год Premium ≈ {rub(offer?.year_share)} за покупку</p>
-          <p className="p-green">Продления тоже 50%, всё время</p>
+          <div className="p-kicker">ПРИМЕРНЫЙ РАСЧЁТ</div>
+          <div className="p-muted">Доход в месяц</div>
+          <div className="h" style={{ fontSize: 36 }}>≈ {rub(calc.monthly)} / мес</div>
+          <div className="p-muted" style={{ marginTop: 8 }}>За 6 месяцев</div>
+          <div className="h p-green" style={{ fontSize: 28 }}>≈ {rub(calc.cumulative)} за 6 мес</div>
+          <div className="p-bars" aria-hidden="true">
+            {calc.bars.map((value, index) => (
+              <i key={index} style={{ height: `${Math.max(8, (value / Math.max(...calc.bars, 1)) * 100)}%` }} title={`${index + 1} мес`} />
+            ))}
+          </div>
+          <p className="p-muted">Столбики — доход каждого из шести месяцев с учётом продлений.</p>
           <button type="button" className="p-gold" onClick={onApply}>Стать партнёром</button>
         </div>
       </section>
       <section id="faq" style={{ marginTop: 36 }}>
         <h2 className="h" style={{ textAlign: "center" }}>Частые вопросы</h2>
-        <div className="p-faq" style={{ marginTop: 16 }}>
-          <article className="p-card"><b>Что такое «чистая выручка»?</b><p className="p-muted">Сумма покупки за вычетом комиссии платёжной системы: RollyPay для карты и СБП или Telegram для оплаты звёздами.</p></article>
-          <article className="p-card"><b>Почему вывод через {offer?.hold_days || 14} дней?</b><p className="p-muted">Это срок, за который может прийти возврат. Если покупателю вернули деньги, начисление по этой покупке отменяется.</p></article>
-          <article className="p-card"><b>Можно несколько ссылок?</b><p className="p-muted">Да: отдельная ссылка на каждый пост или канал, чтобы в кабинете видеть, что сработало лучше.</p></article>
-          <article className="p-card"><b>Как войти в кабинет?</b><p className="p-muted">Почта или телефон и пароль. При регистрации на почту приходит код, а для телефона бот просит отправить контакт. СМС нет. Если письмо не ушло, заявку всё равно смотрит владелец.</p></article>
+        <div className="p-faq p-faq-acc" style={{ marginTop: 16 }}>
+          {faqItems.map(([question, answer], index) => (
+            <article key={question} className="p-card">
+              <button type="button" className="p-faq-q" onClick={() => setFaq(faq === index ? -1 : index)}>
+                <b>{question}</b>
+                <span>{faq === index ? "–" : "+"}</span>
+              </button>
+              {faq === index && <p className="p-muted">{answer}</p>}
+            </article>
+          ))}
         </div>
       </section>
       <footer className="p-muted" style={{ marginTop: 28, display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
@@ -588,67 +689,152 @@ function ApplyForm(props: { status: string; channel: string; audience: string; o
   );
 }
 
-function Dashboard({ dash, title, onTitle, onCreate }: { dash: Dash; title: string; onTitle: (v: string) => void; onCreate: () => Promise<void> }) {
-  const series = dash.series || [];
-  const max = Math.max(1, ...series.map((item) => Number(item.amount)));
-  const points = series.map((item, index) => {
+function Dashboard({ dash, analytics, days, onDays, title, onTitle, onCreate, onNotify, onLinkNotify, onFlash }: {
+  dash: Dash;
+  analytics: Analytics | null;
+  days: 7 | 30 | 90;
+  onDays: (value: 7 | 30 | 90) => void;
+  title: string;
+  onTitle: (v: string) => void;
+  onCreate: () => Promise<void>;
+  onNotify: (enabled: boolean) => Promise<void>;
+  onLinkNotify: () => Promise<void>;
+  onFlash: (message: string) => void;
+}) {
+  const series = analytics?.series || [];
+  const maxClicks = Math.max(1, ...series.map((item) => item.clicks));
+  const maxStarts = Math.max(1, ...series.map((item) => item.starts));
+  const maxRev = Math.max(1, ...series.map((item) => Number(item.revenue)));
+  const line = (pick: (item: Analytics["series"][number]) => number, max: number) => series.map((item, index) => {
     const x = series.length <= 1 ? 0 : (index / (series.length - 1)) * 100;
-    const y = 100 - (Number(item.amount) / max) * 80;
+    const y = 100 - (pick(item) / max) * 80;
     return `${x},${y}`;
   }).join(" ");
-  const funnel = dash.funnel;
+  const funnel = analytics?.funnel;
+  const rank = dash.rank;
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div>
           <h2 className="h">Обзор</h2>
-          <p className="p-muted">Ваша доля — 50% чистой выручки с покупок по вашим ссылкам</p>
+          <p className="p-muted">Ваша доля — 50% чистой выручки с покупок по вашим ссылкам и промокодам</p>
         </div>
-        <form onSubmit={(event) => { event.preventDefault(); void onCreate(); }} style={{ display: "flex", gap: 8 }}>
+        <form onSubmit={(event) => { event.preventDefault(); void onCreate(); }} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <input className="p-field" placeholder="Название ссылки" value={title} onChange={(event) => onTitle(event.target.value)} />
           <button className="p-btn green" type="submit">Создать ссылку</button>
         </form>
       </div>
       {dash.frozen && <p className="p-chip r">Выплаты на паузе: {dash.fraud_note || "проверяем переходы"}</p>}
+      {rank && (
+        <article className="p-card" style={{ marginTop: 16 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+            <b>Уровень {rank.name}</b>
+            <span className="p-muted">{rank.paying} платящих</span>
+          </div>
+          {rank.badge && <p className="p-goldc">{rank.badge}</p>}
+          <div className="p-progress"><i style={{ width: `${rank.progress}%` }} /></div>
+          <p className="p-muted">{rank.next ? `До следующего уровня ещё ${rank.left}` : "Вы на верхнем уровне кабинета"}</p>
+        </article>
+      )}
       <div className="p-kpis" style={{ marginTop: 16 }}>
         <article className="p-card"><div className="p-muted">Доступно к выводу</div><b className="p-green">{rub(dash.balances?.available)}</b><a className="p-btn green" href="/partners/payouts">Вывести</a></article>
         <article className="p-card"><div className="p-muted">На удержании · 14 дней</div><b className="p-goldc">{rub(dash.balances?.held)}</b><div className="p-muted">{dash.balances?.next_hold_label ? `Ближайшее начисление ${dash.balances.next_hold_label}` : "Пока пусто"}</div></article>
-        <article className="p-card"><div className="p-muted">Заработано за период</div><b>{rub(dash.earned_period)}</b>{dash.earned_delta != null && <div className="p-green">{dash.earned_delta > 0 ? "↑" : "↓"} {dash.earned_delta}% к прошлому периоду</div>}</article>
+        <article className="p-card"><div className="p-muted">Заработано за период</div><b>{rub(analytics?.earned || dash.earned_period)}</b><div className="p-muted">EPC {rub(analytics?.epc)}</div></article>
         <article className="p-card"><div className="p-muted">Выплачено</div><b>{rub(dash.balances?.paid)}</b><div className="p-muted">{Number(dash.balances?.debt) > 0 ? `Удержано за возвраты ${rub(dash.balances?.debt)}` : "Долгов нет"}</div></article>
+      </div>
+      <div className="p-seg" style={{ marginTop: 16, maxWidth: 360 }}>
+        {([7, 30, 90] as const).map((value) => (
+          <button key={value} type="button" className={days === value ? "on" : ""} onClick={() => onDays(value)}>{value} дней</button>
+        ))}
       </div>
       <div className="p-split">
         <article className="p-card">
           <b>Воронка</b>
-          <p>Переходы по ссылкам <b style={{ float: "right" }}>{funnel?.clicks || 0}</b></p>
-          <p>Регистрации <b style={{ float: "right" }}>{funnel?.signups || 0} · {funnel?.signup_rate || 0}%</b></p>
-          <p>Покупки <b style={{ float: "right" }}>{funnel?.purchases || 0} · {funnel?.purchase_rate || 0}%</b></p>
-          <p className="p-muted">Из перехода в покупку {funnel?.click_to_purchase || 0}%</p>
+          <p>Клики <b style={{ float: "right" }}>{funnel?.clicks || 0}</b></p>
+          <p>Старты <b style={{ float: "right" }}>{funnel?.starts || 0} · {funnel?.click_to_start || 0}%</b></p>
+          <p>Оплаты <b style={{ float: "right" }}>{funnel?.payments || 0} · {funnel?.start_to_pay || 0}%</b></p>
+          <p className="p-muted">Из клика в оплату {funnel?.click_to_pay || 0}%</p>
         </article>
         <article className="p-card">
-          <b>Доход по дням</b>
+          <b>Клики, старты и доход</b>
           <svg className="p-chart" viewBox="0 0 100 100" preserveAspectRatio="none">
-            <polyline fill="none" stroke="#6bf5a0" strokeWidth="2" points={points || "0,100 100,100"} />
+            <polyline fill="none" stroke="#229ed9" strokeWidth="2" points={line((item) => item.clicks, maxClicks) || "0,100 100,100"} />
+            <polyline fill="none" stroke="#ffd76a" strokeWidth="2" points={line((item) => item.starts, maxStarts) || "0,100 100,100"} />
+            <polyline fill="none" stroke="#6bf5a0" strokeWidth="2" points={line((item) => Number(item.revenue), maxRev) || "0,100 100,100"} />
           </svg>
+          <p className="p-muted">Синий — клики, золотой — старты, зелёный — доход</p>
         </article>
       </div>
+      <article className="p-card" style={{ marginTop: 12 }}>
+        <b>Уведомления в Telegram</b>
+        <p className="p-muted">{dash.tg_linked ? "Telegram уже привязан." : "Привяжите Telegram, чтобы получать покупки и статусы выплат."}</p>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+          <button type="button" className="p-tg" onClick={() => void onLinkNotify()}>{dash.tg_linked ? "Привязать заново" : "Привязать Telegram"}</button>
+          <button type="button" className="p-ghost" onClick={() => void onNotify(!(dash.notify_sales !== false)).then(() => onFlash(dash.notify_sales === false ? "Уведомления включены" : "Уведомления выключены"))}>
+            {dash.notify_sales === false ? "Включить уведомления" : "Выключить уведомления"}
+          </button>
+        </div>
+      </article>
       <article className="p-card" id="links" style={{ marginTop: 12, overflowX: "auto" }}>
-        <b>Мои ссылки · {dash.links?.length || 0}</b>
+        <b>Ссылки и промокоды</b>
         <table className="p-table">
-          <thead><tr><th>Название</th><th>Ссылка</th><th>Переходы</th><th>Регистрации</th><th>Покупки</th><th>Заработано</th></tr></thead>
+          <thead><tr><th>Источник</th><th>Клики / коды</th><th>Старты</th><th>Оплаты</th><th>Конверсия</th><th>Доход</th></tr></thead>
           <tbody>
-            {(dash.links || []).map((link) => (
-              <tr key={link.id}>
-                <td>{link.title}</td>
-                <td><button type="button" className="p-link" onClick={() => void navigator.clipboard.writeText(link.url)}>{link.url.replace("https://", "")}</button></td>
-                <td>{link.clicks}</td>
-                <td>{link.signups}</td>
-                <td>{link.purchases}</td>
-                <td className="p-green">{rub(link.earned)}</td>
+            {(analytics?.comparison || []).map((row) => (
+              <tr key={`${row.kind}-${row.id}`}>
+                <td>{row.kind === "promo" ? `Код ${row.code}` : row.title}</td>
+                <td>{row.clicks}</td>
+                <td>{row.starts}</td>
+                <td>{row.payments}</td>
+                <td>{row.conversion}%</td>
+                <td className="p-green">{rub(row.revenue)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </article>
+    </div>
+  );
+}
+
+function PromoCodes({ box, code, onCode, onCreate, onToggle, onFlash }: {
+  box: PromoBox | null;
+  code: string;
+  onCode: (value: string) => void;
+  onCreate: () => Promise<void>;
+  onToggle: (id: number, active: boolean) => Promise<void>;
+  onFlash: (message: string) => void;
+}) {
+  const [error, setError] = useState("");
+  return (
+    <div>
+      <h2 className="h">Промокоды</h2>
+      <p className="p-muted">Придумайте код из 4–16 символов: латиница, цифры, _ или -. Награда сейчас уровня {box?.tier || "micro"}. Активных кодов: {box?.active || 0} из {box?.limit || 5}.</p>
+      <form className="p-card" style={{ display: "flex", gap: 8, flexWrap: "wrap" }} onSubmit={(event) => {
+        event.preventDefault();
+        setError("");
+        void onCreate().catch((reason: Error) => setError(reason.message));
+      }}>
+        <input className="p-field" style={{ flex: 1, minWidth: 160 }} placeholder="Например TRAVEL-GO" value={code} onChange={(event) => onCode(event.target.value.toUpperCase())} maxLength={16} />
+        <button className="p-btn green" type="submit">Создать код</button>
+      </form>
+      {error && <p className="p-muted">{error}</p>}
+      <div className="p-grid-codes">
+        {(box?.items || []).map((item) => (
+          <article key={item.id} className="p-card">
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+              <b>{item.code}</b>
+              <span className={`p-chip ${item.active ? "g" : "y"}`}>{item.active ? "активен" : "выключен"}</span>
+            </div>
+            <p className="p-muted">Активации {item.activations} · платящие {item.paying_users} · доход {rub(item.revenue)}</p>
+            <p className="p-muted">Награда: {item.reward.coins} монет{item.reward.premium_days ? ` · Premium ${item.reward.premium_days} дн.` : ""}{item.reward.mascot ? " · секретный спутник" : ""}</p>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button type="button" className="p-ghost" onClick={() => { void navigator.clipboard.writeText(item.code); onFlash("Код скопирован"); }}>Скопировать</button>
+              <button type="button" className="p-ghost" onClick={() => void onToggle(item.id, !item.active).catch((reason: Error) => setError(reason.message))}>{item.active ? "Отключить" : "Включить"}</button>
+            </div>
+          </article>
+        ))}
+      </div>
     </div>
   );
 }
@@ -722,16 +908,101 @@ function labelStatus(status: string) {
   return "На проверке";
 }
 
-function Materials({ link, pending }: { link: string; pending?: boolean }) {
-  const ready = Boolean(link);
-  const text = `Яппо — английский в Telegram, с попугаем, который отвечает вслух.\nМесяц Premium 199 ₽, год 1 999 ₽.\n${ready ? link : "Ссылка появится в кабинете после одобрения заявки."}`;
+const TEMPLATES: { id: string; title: string; body: string }[] = [
+  { id: "en", title: "Английский", body: "Яппо — английский в Telegram: короткие сцены, живой разговор и попугай, который отвечает вслух.\nМесяц Premium 199 ₽, год 1 999 ₽.\nСсылка: {link}\nПромокод: {code}" },
+  { id: "travel", title: "Путешествия и переезд", body: "Перед поездкой или переездом полезно говорить, а не только читать. Яппо тренирует фразы для кафе, дороги и быта прямо в Telegram.\nЗайти: {link}\nКод на бонус: {code}" },
+  { id: "it", title: "IT и учёба", body: "Если учите английский между задачами, Яппо даёт короткие подходы без длинных уроков. Удобно с телефона, прогресс не теряется.\nСтарт: {link}\nПромокод: {code}" },
+  { id: "short", title: "Короткий натив", body: "Нашёл бота, где попугай гоняет английский голосом. Зашёл по ссылке {link}, код {code}." },
+];
+
+function fillTemplate(body: string, link: string, code: string) {
+  return body.replaceAll("{link}", link || "ссылка появится после одобрения").replaceAll("{code}", code || "код появится в кабинете");
+}
+
+function drawBanner(width: number, height: number, code: string, link: string) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "";
+  const gradient = ctx.createLinearGradient(0, 0, 0, height);
+  gradient.addColorStop(0, "#0b1030");
+  gradient.addColorStop(1, "#05070f");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = "#ffd76a";
+  ctx.font = `700 ${Math.round(width * 0.06)}px Unbounded, sans-serif`;
+  ctx.fillText("YAPPO", width * 0.08, height * 0.18);
+  ctx.fillStyle = "#f3f5ff";
+  ctx.font = `600 ${Math.round(width * 0.045)}px Onest, sans-serif`;
+  ctx.fillText("Английский в Telegram", width * 0.08, height * 0.32);
+  ctx.fillStyle = "#6bf5a0";
+  ctx.font = `700 ${Math.round(width * 0.07)}px Unbounded, sans-serif`;
+  ctx.fillText(code || "YAPPO", width * 0.08, height * 0.52);
+  ctx.fillStyle = "#9aa3d6";
+  ctx.font = `500 ${Math.round(width * 0.028)}px Onest, sans-serif`;
+  const short = (link || "t.me/YappoLang_Bot").replace("https://", "");
+  ctx.fillText(short.slice(0, 42), width * 0.08, height * 0.66);
+  ctx.fillStyle = "#229ed9";
+  ctx.fillRect(width * 0.08, height * 0.76, width * 0.36, height * 0.08);
+  ctx.fillStyle = "#fff";
+  ctx.font = `700 ${Math.round(width * 0.03)}px Onest, sans-serif`;
+  ctx.fillText("Открыть бота", width * 0.11, height * 0.815);
+  return canvas.toDataURL("image/png");
+}
+
+function Materials({ links, codes, pending, onFlash }: { links: LinkRow[]; codes: PromoItem[]; pending?: boolean; onFlash: (message: string) => void }) {
+  const [linkId, setLinkId] = useState(links[0]?.id || 0);
+  const [codeId, setCodeId] = useState(codes[0]?.id || 0);
+  const [niche, setNiche] = useState(TEMPLATES[0].id);
+  const link = links.find((item) => item.id === linkId)?.url || links[0]?.url || "";
+  const code = codes.find((item) => item.id === codeId)?.code || codes[0]?.code || "";
+  const template = TEMPLATES.find((item) => item.id === niche) || TEMPLATES[0];
+  const text = fillTemplate(template.body, link, code);
+  const banners = [
+    { w: 1080, h: 1080, label: "1080×1080" },
+    { w: 1080, h: 1920, label: "1080×1920" },
+    { w: 1280, h: 720, label: "1280×720" },
+  ];
   return (
-    <article className="p-card">
-      <h2 className="h">Материалы для поста</h2>
-      <p className="p-muted">{pending || !ready ? "Текст можно скопировать уже сейчас. Партнёрская ссылка появится после одобрения заявки." : "Готовый текст и картинка попугая. Скопируйте и поставьте свою ссылку."}</p>
-      <img src="/mascots/parrot-point.webp" alt="" width={160} />
-      <pre style={{ whiteSpace: "pre-wrap" }}>{text}</pre>
-      <button type="button" className="p-btn green" onClick={() => void navigator.clipboard.writeText(text)}>Скопировать текст</button>
-    </article>
+    <div>
+      <h2 className="h">Промо-материалы</h2>
+      <p className="p-muted">{pending ? "Текст можно скопировать уже сейчас. Ссылка и код появятся после одобрения заявки." : "Выберите ссылку и промокод — они сами вставятся в текст и на баннер."}</p>
+      <div className="p-split">
+        <label className="p-card">Ссылка
+          <select className="p-field" style={{ marginTop: 8 }} value={linkId || links[0]?.id || 0} onChange={(event) => setLinkId(Number(event.target.value))}>
+            {links.map((item) => <option key={item.id} value={item.id}>{item.title} · {item.code}</option>)}
+            {!links.length && <option value={0}>Ссылка появится после одобрения</option>}
+          </select>
+        </label>
+        <label className="p-card">Промокод
+          <select className="p-field" style={{ marginTop: 8 }} value={codeId || codes[0]?.id || 0} onChange={(event) => setCodeId(Number(event.target.value))}>
+            {codes.map((item) => <option key={item.id} value={item.id}>{item.code}</option>)}
+            {!codes.length && <option value={0}>Сначала создайте код</option>}
+          </select>
+        </label>
+      </div>
+      <div className="p-seg" style={{ marginTop: 12 }}>
+        {TEMPLATES.map((item) => (
+          <button key={item.id} type="button" className={niche === item.id ? "on" : ""} onClick={() => setNiche(item.id)}>{item.title}</button>
+        ))}
+      </div>
+      <article className="p-card" style={{ marginTop: 12 }}>
+        <pre style={{ whiteSpace: "pre-wrap" }}>{text}</pre>
+        <button type="button" className="p-btn green" onClick={() => { void navigator.clipboard.writeText(text); onFlash("Текст скопирован"); }}>Скопировать текст</button>
+      </article>
+      <div className="p-banners">
+        {banners.map((item) => {
+          const src = drawBanner(item.w, item.h, code, link);
+          return (
+            <article key={item.label} className="p-card">
+              <b>{item.label}</b>
+              {src && <img src={src} alt="" style={{ width: "100%", borderRadius: 16, marginTop: 8 }} />}
+              <a className="p-ghost" style={{ marginTop: 8 }} href={src} download={`yappo-${item.w}x${item.h}.png`}>Скачать PNG</a>
+            </article>
+          );
+        })}
+      </div>
+    </div>
   );
 }
