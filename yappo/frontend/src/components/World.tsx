@@ -1,7 +1,7 @@
 import { motion } from "framer-motion";
 import { Microphone, Sparkle, Star } from "./icons";
 import type { ReactNode } from "react";
-import { CityScene } from "./CityScene";
+import { haptic } from "../api";
 import { Companion } from "./Companion";
 import type { MascotId } from "../types";
 
@@ -69,7 +69,14 @@ export function StarBurst({ token }: { token: number }) {
 
 export function MicButton({ live, onClick }: { live: boolean; onClick: () => void }) {
   return (
-    <button className={`mic ${live ? "live" : ""}`} onClick={onClick} aria-label="Сказать вслух">
+    <button
+      className={`mic ${live ? "live" : ""}`}
+      onClick={() => {
+        haptic("medium");
+        onClick();
+      }}
+      aria-label="Сказать вслух"
+    >
       <Microphone size={34} weight="bold" />
     </button>
   );
@@ -87,8 +94,7 @@ export function Atmosphere({
   focus?: string;
 }) {
   return (
-    <div className={`relative min-h-dvh ${padNav ? "nav-safe" : ""}`}>
-      <CityScene language={language} />
+    <div className={`night-room relative min-h-dvh ${padNav ? "nav-safe" : ""}`} data-language={language}>
       <div className="relative z-10">{children}</div>
     </div>
   );
@@ -119,7 +125,15 @@ export function GoldButton({
   type?: "button" | "submit";
 }) {
   return (
-    <button type={type} className="flat-btn h-12 w-full" onClick={onClick} disabled={disabled}>
+    <button
+      type={type}
+      className="flat-btn h-12 w-full"
+      onClick={() => {
+        haptic("light");
+        onClick?.();
+      }}
+      disabled={disabled}
+    >
       {children}
     </button>
   );

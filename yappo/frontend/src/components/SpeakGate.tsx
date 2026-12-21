@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "../api";
+import { api, haptic } from "../api";
 import { coachTip, paintWords } from "../lib/speakPaint";
 import { clock, phraseHit, speakAloud, startCapture, stopSpeech, type Capture } from "../lib/speech";
 import { MicButton } from "./World";
@@ -62,6 +62,7 @@ export function SpeakGate({
       liveCapture.current.stop();
       return;
     }
+    haptic("medium");
     setPhase("listen");
     setNote("Включаю микрофон…");
     const capture = startCapture(lang, (ms) => {

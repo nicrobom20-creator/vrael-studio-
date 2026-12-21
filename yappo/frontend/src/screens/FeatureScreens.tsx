@@ -21,14 +21,16 @@ export function PetScreen() {
   const [note, setNote] = useState("");
 
   useEffect(() => {
-    api<{ pet: PetHome; user: User }>("/api/pet").then((data) => {
-      setPet(data.pet);
-      setUser(data.user);
+    api<PetHome & { pet?: PetHome; user?: User }>("/api/pet").then((data) => {
+      const next = data.pet || (data.code ? data : null);
+      if (next) setPet(next);
+      if (data.user) setUser(data.user);
     }).catch(() => undefined);
   }, [setUser]);
 
   async function feed() {
     try {
+      haptic("medium");
       const data = await api<{ pet: PetHome; user: User }>("/api/pet/feed", { method: "POST" });
       setPet(data.pet);
       setUser(data.user);
@@ -123,6 +125,7 @@ export function RescueScreen() {
   }
 
   async function buy() {
+    haptic("medium");
     try {
       const saved = await api<{ user: User }>("/api/shield", { method: "POST" });
       setUser(saved.user);
@@ -268,7 +271,7 @@ export function PostcardScreen() {
       <Back title={`Открытка из ${name === "LONDON" ? "Лондона" : "города"}`} />
       <div className="post-card">
         <img src={art} alt="" />
-        <div className="top"><b style={{ fontFamily: "Unbounded, sans-serif", fontSize: 28 }}>{name}</b><div>GREETINGS FROM</div></div>
+        <div className="top"><b>{name}</b><div className="greet">GREETINGS FROM</div></div>
         <div className="bot">
           <b>Я дошёл до конца города — на английском</b>
           <div>{user?.name} · серия {user?.streak} · Yappo</div>
@@ -301,6 +304,7 @@ export function GiftScreen() {
   }, [code, notify, setUser]);
 
   async function payStars() {
+    haptic("medium");
     const openInvoice = window.Telegram?.WebApp?.openInvoice;
     if (!openInvoice) {
       notify("Оплата звёздами открывается в Telegram.");
@@ -334,6 +338,7 @@ export function GiftScreen() {
   }
 
   async function payCard() {
+    haptic("medium");
     setBusy(true);
     try {
       const message = await followCheckout("gift", () => undefined);
@@ -375,6 +380,7 @@ export function SubscriptionScreen() {
   const [busy, setBusy] = useState(false);
 
   async function cancel() {
+    haptic("medium");
     setBusy(true);
     try {
       await api("/api/subscription/cancel", { method: "POST" });

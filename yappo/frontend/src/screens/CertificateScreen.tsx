@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
-import { Atmosphere } from "../components/World";
 import { useApp } from "../state";
 
 interface Paper {
@@ -21,25 +20,38 @@ export function CertificateScreen() {
 
   useEffect(() => {
     api<Paper>("/api/certificate").then(setPaper).catch((error: Error) => notify(error.message));
-  }, []);
+  }, [notify]);
 
   return (
-    <Atmosphere padNav={false}>
-      <div className="min-h-dvh px-4 pb-8 pt-[max(16px,env(safe-area-inset-top))]">
-        <button type="button" className="text-sm text-cream/70" onClick={() => navigate("/profile")}>← профиль</button>
-        <h1 className="mt-2 font-display text-4xl">Грамота</h1>
-        {paper && !paper.eligible && <p className="mt-4 text-sm text-cream/75">Она откроется, когда закроешь первую главу.</p>}
-        {paper?.eligible && (
-          <article className="glass mt-4 border-gold p-6 text-center">
-            <div className="text-[11px] uppercase tracking-[0.2em] text-gold2">Yappo</div>
-            <div className="mt-3 font-display text-4xl">{paper.title}</div>
-            <p className="mt-4 text-lg">{paper.name}</p>
-            <p className="text-sm text-cream/70">{paper.language}</p>
-            <p className="mt-2 text-xs text-cream/55">{paper.public_id} · {paper.date}</p>
-            {paper.full && <p className="mt-3 text-sm text-gold2">Лондон, Нью-Йорк и Сидней пройдены.</p>}
-          </article>
-        )}
-      </div>
-    </Atmosphere>
+    <div className="cert-screen">
+      <header className="screen-top">
+        <button type="button" onClick={() => navigate("/profile")} aria-label="Назад">←</button>
+        <h1 className="screen-title">Грамота</h1>
+      </header>
+      {paper && !paper.eligible && (
+        <div className="empty-night">
+          <svg viewBox="0 0 160 120" aria-hidden>
+            <rect x="38" y="18" width="84" height="88" rx="8" fill="#f4efe0" />
+            <rect x="50" y="34" width="60" height="6" rx="3" fill="#c9b48a" />
+            <rect x="50" y="48" width="48" height="6" rx="3" fill="#d8c7a4" />
+            <rect x="50" y="62" width="54" height="6" rx="3" fill="#d8c7a4" />
+            <circle cx="80" cy="86" r="12" fill="#6bf5a0" />
+            <path d="M74 86l4 4 8-9" fill="none" stroke="#04230f" strokeWidth="3" strokeLinecap="round" />
+          </svg>
+          <h2>Грамота ещё спит</h2>
+          <p>Она откроется, когда закроешь первую главу. Яппо сохранит её здесь — с твоим именем и городом.</p>
+        </div>
+      )}
+      {paper?.eligible && (
+        <article className="glass-card" style={{ marginTop: 16, textAlign: "center" }}>
+          <div className="kicker">YAPPO</div>
+          <div className="screen-title" style={{ fontSize: 28, marginTop: 10 }}>{paper.title}</div>
+          <p style={{ marginTop: 12, fontSize: 18 }}>{paper.name}</p>
+          <p className="fine">{paper.language}</p>
+          <p className="fine">{paper.public_id} · {paper.date}</p>
+          {paper.full && <p style={{ marginTop: 10, color: "#6bf5a0" }}>Лондон, Нью-Йорк и Сидней пройдены.</p>}
+        </article>
+      )}
+    </div>
   );
 }

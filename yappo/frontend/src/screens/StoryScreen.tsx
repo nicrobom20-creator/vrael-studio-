@@ -2,7 +2,6 @@ import { motion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, haptic } from "../api";
-import { CityScene } from "../components/CityScene";
 import { Companion } from "../components/Companion";
 import { TopStats } from "../components/Shell";
 import { SpeakGate } from "../components/SpeakGate";
@@ -85,10 +84,11 @@ export function StoryScreen() {
   const foreign = line.speaker === "npc";
 
   return (
-    <div className="relative min-h-dvh overflow-hidden">
-      <CityScene language={user.language} />
+    <div className="lesson-night relative min-h-dvh overflow-hidden">
+      <img className="lesson-night-bg" src="/art/london-720.webp" alt="" />
+      <div className="lesson-night-shade" />
       <StarBurst token={burst} />
-      <div className="pointer-events-none absolute bottom-[34%] left-1 z-20 h-44 w-36">
+      <div className="story-mascot">
         <Companion mascot={mascot} pose="point" />
       </div>
       <TopStats

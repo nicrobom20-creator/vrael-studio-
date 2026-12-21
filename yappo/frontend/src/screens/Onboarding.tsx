@@ -3,7 +3,6 @@ import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiError, api, deviceId, haptic, readInitData, readStartParam } from "../api";
 import { Companion } from "../components/Companion";
-import { CityScene } from "../components/CityScene";
 import { GoldButton } from "../components/World";
 import { LEVEL_COPY } from "../lib/plans";
 import { StarsAmount, rubPrice, useStarsPrices } from "../components/StarsCheckout";
@@ -277,38 +276,42 @@ export function Onboarding() {
   if (phase === "age") {
     return (
       <div className="age-screen">
-        <img src="/mascots/parrot-point.webp" alt="" style={{ width: 140, display: "block", marginLeft: "auto" }} />
-        <p className="nw-bubble" style={{ position: "relative", top: -80, width: 180 }}>Привет! Я Яппо. Давай познакомимся?</p>
+        <div className="age-hero">
+          <p className="age-hello">Привет! Я Яппо. Давай познакомимся?</p>
+          <img src="/mascots/parrot-point.webp" alt="" />
+        </div>
         <h1>Сколько вам лет?</h1>
         <p className="fine">Подберу уроки и включу нужные настройки безопасности</p>
         <div className="profile-grid" style={{ marginTop: 16 }}>
           {([["under14", "до 14"], ["teen", "14–17"], ["adult", "18+"]] as const).map(([id, label]) => (
-            <button key={id} type="button" className={`age-choice ${age === id ? "is-on" : ""}`} onClick={() => setAge(id)}>{label}</button>
+            <button key={id} type="button" className={`age-choice ${age === id ? "is-on" : ""}`} onClick={() => { haptic("select"); setAge(id); }}>{label}</button>
           ))}
         </div>
-        <div className="glass-card" style={{ marginTop: 16 }}>
+        <div className="glass-card age-consents">
           <div className="checks"><button type="button" className={termsOk ? "is-on" : ""} onClick={() => setTermsOk((v) => !v)} aria-pressed={termsOk}>{termsOk ? "✓" : ""}</button><span>Принимаю <a href="/terms">Условия использования</a> и <a href="/privacy">Политику конфиденциальности</a></span></div>
-          <div className="checks" style={{ marginTop: 12 }}><button type="button" className={voiceOk ? "is-on" : ""} onClick={() => setVoiceOk((v) => !v)} aria-pressed={voiceOk}>{voiceOk ? "✓" : ""}</button><span>Согласен, что мой голос обрабатывается для проверки произношения. Запись не хранится</span></div>
-          <div className="checks" style={{ marginTop: 12 }}><button type="button" className={remindersOk ? "is-on" : ""} onClick={() => setRemindersOk((v) => !v)} aria-pressed={remindersOk}>{remindersOk ? "✓" : ""}</button><span>Хочу получать напоминания об уроках от Яппо в Telegram</span></div>
+          <div className="checks"><button type="button" className={voiceOk ? "is-on" : ""} onClick={() => setVoiceOk((v) => !v)} aria-pressed={voiceOk}>{voiceOk ? "✓" : ""}</button><span>Согласен, что мой голос обрабатывается для проверки произношения. Запись не хранится</span></div>
+          <div className="checks"><button type="button" className={remindersOk ? "is-on" : ""} onClick={() => setRemindersOk((v) => !v)} aria-pressed={remindersOk}>{remindersOk ? "✓" : ""}</button><span>Хочу получать напоминания об уроках от Яппо в Telegram</span></div>
           {age === "under14" && (
-            <div className="checks" style={{ marginTop: 12 }}><button type="button" className={parentOk ? "is-on" : ""} onClick={() => setParentOk((v) => !v)} aria-pressed={parentOk}>{parentOk ? "✓" : ""}</button><span>Рядом взрослый, он согласен. Включим детский режим.</span></div>
+            <div className="checks"><button type="button" className={parentOk ? "is-on" : ""} onClick={() => setParentOk((v) => !v)} aria-pressed={parentOk}>{parentOk ? "✓" : ""}</button><span>Рядом взрослый, он согласен. Включим детский режим.</span></div>
           )}
         </div>
-        <button type="button" className="nw-go" disabled={!ageReady} onClick={() => setPhase("langs")}>Поехали</button>
-        <p className="fine">Если вам нет 14 лет, занятия пойдут в детском режиме — темы спокойнее, и нужен взрослый рядом.</p>
+        <button type="button" className="nw-go" disabled={!ageReady} onClick={() => { haptic("light"); setPhase("langs"); }}>Поехали</button>
+        <p className="fine age-foot">Если вам нет 14 лет, нужно согласие родителей — мы отправим им ссылку</p>
+        <div className="age-dots" aria-hidden>
+          <i className="is-on" /><i /><i />
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="relative min-h-dvh overflow-hidden">
-      <CityScene language="en" />
+    <div className="onboard-night relative min-h-dvh overflow-hidden">
       <div className="relative z-10 flex min-h-dvh flex-col px-4 pb-8 pt-[max(16px,env(safe-area-inset-top))]">
         <div className="flex items-end gap-3">
           <div className="h-28 w-24 shrink-0">
             <Companion mascot={mascotNow} pose={phase === "results" ? "celebrate" : "wave"} />
           </div>
-          <motion.div key={phase + quizAt} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="glass flex-1 p-3 text-sm leading-relaxed">
+          <motion.div key={phase + quizAt} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="onboard-prompt flex-1 p-3 text-sm leading-relaxed">
             {prompt}
           </motion.div>
         </div>

@@ -121,7 +121,7 @@ export function NightMap({
             <h2>{current.title}</h2>
           </div>
           <b>★ +20</b>
-          <button type="button" className="nw-go" onClick={() => onStart(current)}>Начать урок</button>
+          <button type="button" className="nw-go" onClick={() => { haptic("light"); onStart(current); }}>Начать урок</button>
         </article>
       ) : section?.complete ? (
         <article className="nw-now">

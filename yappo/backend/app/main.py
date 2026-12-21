@@ -1018,10 +1018,9 @@ def create_app() -> FastAPI:
         from app.engagement import pet_view
         from app.reminders import local_today
 
-        payload = pet_view(user, local_today(user.timezone, datetime.now(timezone.utc)))
+        pet = pet_view(user, local_today(user.timezone, datetime.now(timezone.utc)))
         session.commit()
-        payload["user"] = serialize_user(session, user)
-        return payload
+        return {"pet": pet, "user": serialize_user(session, user)}
 
     @app.post("/api/pet/feed")
     def pet_feed(user: User = Depends(current_user), session: Session = Depends(get_session)):
@@ -1087,7 +1086,7 @@ def create_app() -> FastAPI:
         if body.phrase and body.ok is False:
             note_mistake(session, user, body.phrase, body.translation)
         elif body.phrase:
-            note_mistake(session, user, body.phrase, body.translation)
+            grade_mistake(session, user, body.phrase, True)
         return {"ok": True}
 
     @app.post("/api/mistakes/grade")
