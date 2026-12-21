@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { api, readInitData, syncBilling } from "../api";
+import { api, haptic, readInitData, syncBilling } from "../api";
 import { Atmosphere } from "../components/World";
 import { botLink, premiumStatusLine } from "../lib/premium";
 import { useStarsCheckout } from "../components/StarsCheckout";
@@ -142,10 +142,10 @@ export function PremiumScreen() {
         </button>
       </div>
       {trialOk && (
-        <button type="button" className="nw-gold" onClick={() => void startTrial()}>Попробовать 3 дня бесплатно</button>
+        <button type="button" className="nw-gold" onClick={() => { haptic("light"); void startTrial(); }}>Попробовать 3 дня бесплатно</button>
       )}
-      <button type="button" className={trialOk ? "nw-ghost" : "nw-gold"} disabled={busy} onClick={() => void payStars()}>{checking ? "Проверяем оплату…" : "Оплатить звёздами"}</button>
-      <button type="button" className="nw-ghost" disabled={busy} onClick={() => void pay()}>Карта или СБП · {plan === "year" ? yearRub.toLocaleString("ru-RU") : monthRub} ₽</button>
+      <button type="button" className={trialOk ? "nw-ghost" : "nw-gold"} disabled={busy} onClick={() => { haptic("medium"); void payStars(); }}>{checking ? "Проверяем оплату…" : "Оплатить звёздами"}</button>
+      <button type="button" className="nw-ghost" disabled={busy} onClick={() => { haptic("medium"); void pay(); }}>Карта или СБП · {plan === "year" ? yearRub.toLocaleString("ru-RU") : monthRub} ₽</button>
       <p className="fine">Оплата Telegram Stars. Месячная подписка продлевается каждые 30 дней, отменить можно в любой момент в приложении — доступ сохранится до конца оплаченного срока. {save > 0 ? `Год выгоднее на ${save} ₽.` : ""}</p>
       <p className="fine">
         <button type="button" onClick={() => openLegal("/terms")}>Условия</button>

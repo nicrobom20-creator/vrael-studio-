@@ -2,7 +2,6 @@ import { AnimatePresence, motion } from "framer-motion";
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { useLocation, useNavigate, useRoutes } from "react-router-dom";
 import { readStartParam } from "./api";
-import { CityScene } from "./components/CityScene";
 import { BottomNav } from "./components/Shell";
 import { OPEN_IN_BOT } from "./api";
 import { prefersReducedMotion } from "./lib/motion";
@@ -128,9 +127,11 @@ export function App() {
   }
   if (!user || !user.onboarded) {
     return (
-      <Suspense fallback={<Splash label="Собираем карту…" />}>
-        <Onboarding />
-      </Suspense>
+      <div className={`night mx-auto min-h-dvh max-w-[480px] overflow-x-hidden bg-ink ${user?.kids_mode ? "kids" : ""}`}>
+        <Suspense fallback={<Splash label="Собираем карту…" />}>
+          <Onboarding />
+        </Suspense>
+      </div>
     );
   }
 
@@ -168,8 +169,7 @@ export function App() {
 
 function Splash({ label, children }: { label: string; children?: ReactNode }) {
   return (
-    <div className="relative grid min-h-dvh place-items-center px-6 text-center">
-      <CityScene language="world" />
+    <div className="night relative grid min-h-dvh place-items-center bg-ink px-6 text-center">
       <div className="relative z-10">
         <div className="font-display text-5xl font-extrabold text-cream">Yappo</div>
         <p className="mt-2 text-lg font-bold text-cream/75">{label}</p>

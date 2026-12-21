@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Fire, Lightbulb, Play, Star } from "../components/icons";
 import { useNavigate, useParams } from "react-router-dom";
 import { ApiError, api, haptic } from "../api";
-import { CityScene } from "../components/CityScene";
 import { Companion } from "../components/Companion";
 import { GoalRing, TopStats } from "../components/Shell";
 import { SentenceGame } from "../components/SentenceGame";
@@ -338,7 +337,7 @@ export function TrialScreen() {
     );
   }
   if (blocked) {
-    return <LimitNote text={blocked} onBack={() => navigate("/")} />;
+    return <MissingLesson text={blocked} onBack={() => navigate("/")} />;
   }
   if (!lesson || !step) {
     return <div className="grid min-h-dvh place-items-center text-cream/70">Открываем урок…</div>;
@@ -371,8 +370,9 @@ export function TrialScreen() {
   const hintsRemain = hintsLeft ?? Math.max(0, (user.usage.hints_limit ?? 5) - (user.usage.hints ?? 0));
 
   return (
-    <div className="relative min-h-dvh overflow-hidden">
-      <CityScene language={user.language} />
+    <div className="lesson-night relative min-h-dvh overflow-hidden">
+      <img className="lesson-night-bg" src={`/art/${cityArt(user.language)}-720.webp`} alt="" />
+      <div className="lesson-night-shade" />
       <StarBurst token={burst} />
       <TopStats
         title={done ? "Урок пройден" : lesson.title}
@@ -451,11 +451,11 @@ export function TrialScreen() {
               <div className="combo-pop mb-2 text-center text-sm text-gold2">Серия {combo}</div>
             )}
             {praise && !done && <div className={combo > 0 ? "result-ok" : "result-bad"}>{praise}</div>}
-            <div className="mb-3 flex items-center gap-3">
-              <div className="h-14 w-14 shrink-0">
+            <div className="lesson-mascot mb-3 flex items-center gap-3">
+              <div className="lesson-mascot-art h-14 w-14 shrink-0 overflow-hidden">
                 <Companion mascot={mascot} pose={pose} className="h-full w-full" />
               </div>
-              <div className="text-xs leading-snug text-cream/70">
+              <div className="min-w-0 flex-1 text-xs leading-snug text-cream/70">
                 {praise || (done ? "Готово. Тропа открыта." : stepHelp(step.type))}
               </div>
             </div>
@@ -813,6 +813,26 @@ function wordsWord(count: number) {
   return "слов";
 }
 
+function cityArt(language: string) {
+  if (language === "fr") return "paris";
+  if (language === "es") return "madrid";
+  if (language === "de") return "berlin";
+  if (language === "zh") return "beijing";
+  return "london";
+}
+
+function MissingLesson({ text, onBack }: { text: string; onBack: () => void }) {
+  return (
+    <div className="lesson-night relative grid min-h-dvh place-items-center px-6 text-center">
+      <div className="flat-card w-full max-w-sm p-5">
+        <h1 className="font-display text-3xl leading-tight">{text === "Урок не найден" ? "Урок не найден" : "Урок недоступен"}</h1>
+        <p className="mt-2 text-sm text-cream/75">{text === "Урок не найден" ? "Этой остановки нет на карте. Вернись и выбери другой урок." : text}</p>
+        <button type="button" className="nw-go mt-4" onClick={onBack}>На карту</button>
+      </div>
+    </div>
+  );
+}
+
 function LimitNote({ text, onBack, onPaid }: { text: string; onBack: () => void; onPaid?: () => void }) {
   const { user } = useApp();
   const [plan, setPlan] = useState<StarsPlan>("year");
@@ -828,8 +848,7 @@ function LimitNote({ text, onBack, onPaid }: { text: string; onBack: () => void;
   }, [user?.timezone]);
 
   return (
-    <div className="relative grid min-h-dvh place-items-end px-4 pb-8">
-      <CityScene language={user?.language || "world"} />
+    <div className="lesson-night relative grid min-h-dvh place-items-end px-4 pb-8">
       <div className="relative z-10 w-full max-w-sm">
         <div className="pointer-events-none absolute -top-28 left-1 h-36 w-32 -rotate-6">
           <Companion mascot={(user?.mascot || "parrot") as MascotId} pose="idle" className="h-full w-full" />
@@ -851,7 +870,7 @@ function LimitNote({ text, onBack, onPaid }: { text: string; onBack: () => void;
               <StarsPayActions
                 busy={busy}
                 checking={checking}
-                onStars={() => void payStars()}
+                onStars={() => { haptic("medium"); void payStars(); }}
                 onCard={() => void pay()}
               />
             </>
