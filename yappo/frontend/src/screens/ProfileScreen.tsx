@@ -26,7 +26,7 @@ export function ProfileScreen() {
   const ratio = user.level_goal ? Math.min(100, (user.level_xp / user.level_goal) * 100) : 0;
   const ring = 264 - (264 * ratio) / 100;
   const week = user.home?.week?.days || [];
-  const cefr = LEVEL_NAME[user.english_level] || (user.level >= 7 ? "A2" : "A1");
+  const cefr = user.level_override || user.cefr || LEVEL_NAME[user.english_level] || (user.level >= 7 ? "A2" : "A1");
   const rank = user.level >= 10 ? "Капитан" : user.level >= 7 ? "Путешественник" : user.level >= 4 ? "Гость" : "Новичок";
 
   return (
@@ -86,6 +86,7 @@ export function ProfileScreen() {
         <Link className="nw-ghost" to="/league">Лига</Link>
         <Link className="nw-ghost" to="/duel">Дуэль</Link>
         <Link className="nw-ghost" to="/chest">Сундук</Link>
+        <Link className="nw-ghost" to="/certificate">Грамота</Link>
       </div>
       {user.access && <Link className="nw-go" to="/admin">Админ-панель</Link>}
       <p className="fine">

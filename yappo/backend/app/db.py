@@ -59,6 +59,7 @@ def init_db() -> None:
     _migrate_payments(engine)
     _migrate_game_results(engine)
     _migrate_partners(engine)
+    _migrate_mistakes(engine)
     _backfill_public_ids()
     _backfill_wardrobe()
 
@@ -113,6 +114,10 @@ def _migrate_users(engine) -> None:
         "mistake_ping": "DATE",
         "partner_id": "INTEGER",
         "partner_link_id": "INTEGER",
+        "cefr": "VARCHAR(8) DEFAULT ''",
+        "level_override": "VARCHAR(8) DEFAULT ''",
+        "adaptive_answers": "INTEGER NOT NULL DEFAULT 0",
+        "last_lesson_key": "VARCHAR(64) DEFAULT ''",
     }
     with engine.begin() as conn:
         for name, ddl in columns.items():
@@ -190,6 +195,24 @@ def _migrate_payments(engine) -> None:
             if name not in have:
                 conn.execute(text(f"ALTER TABLE payments ADD COLUMN {name} {ddl}"))
         conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_charge_id ON payments (charge_id)"))
+
+
+def _migrate_mistakes(engine) -> None:
+    inspector = inspect(engine)
+    if "mistakes" not in inspector.get_table_names():
+        return
+    have = {column["name"] for column in inspector.get_columns("mistakes")}
+    dialect = engine.dialect.name
+    when = "TIMESTAMP" if dialect == "postgresql" else "DATETIME"
+    columns = {
+        "error_type": "VARCHAR(16) DEFAULT ''",
+        "interval_days": "INTEGER NOT NULL DEFAULT 1",
+        "due_at": when,
+    }
+    with engine.begin() as conn:
+        for name, ddl in columns.items():
+            if name not in have:
+                conn.execute(text(f"ALTER TABLE mistakes ADD COLUMN {name} {ddl}"))
 
 
 def _migrate_game_results(engine) -> None:

@@ -193,6 +193,16 @@ def spend_hint(session: Session, user: User, lesson_id: str, step_index: int, st
     chapter = chapter_by_id(node["chapter_id"])
     if is_city_boss(node):
         steps = steps + boss_steps(node, user)
+    if user.language == "en":
+        from app.models import LessonRun
+        from sqlalchemy import select as sql_select
+        import json as json_lib
+
+        run = session.scalar(sql_select(LessonRun).where(LessonRun.user_id == user.id, LessonRun.lesson_key == lesson_id))
+        if run and run.payload:
+            stored = json_lib.loads(run.payload)
+            if stored.get("steps"):
+                steps = stored["steps"]
     if not 0 <= int(step_index) < len(steps):
         raise ServiceError(400, "Нет такого шага")
     today = _today(user, now)
@@ -266,6 +276,8 @@ def serialize_user(session: Session, user: User, now: datetime | None = None) ->
         "study_goal": user.study_goal or "",
         "languages": [code for code in (user.languages or "").split(",") if code],
         "placement_level": user.placement_level or "",
+        "cefr": user.cefr or "",
+        "level_override": user.level_override or "",
         "trial_used": bool(user.trial_used),
         "coins": user.coins or 0,
         "outfit": user.equipped or "",
@@ -517,6 +529,11 @@ def _apply_profile(user: User, data: dict, *, require: bool) -> None:
         if placement not in _LEVELS:
             raise ServiceError(400, "Неизвестный уровень")
         user.placement_level = placement
+    if "level_override" in data:
+        locked = str(data.get("level_override") or "").strip().upper()
+        if locked and locked not in {"A1", "A2", "B1", "B2", "C1"}:
+            raise ServiceError(400, "Неизвестный уровень")
+        user.level_override = locked
     if "kids_mode" in data and data.get("kids_mode") is not None:
         user.kids_mode = bool(data["kids_mode"])
     age = data.get("age_band", None)
@@ -652,11 +669,24 @@ def lesson_payload(session: Session, user: User, lesson_id: str) -> dict:
     meta = language_meta(user.language)
     chapter = chapter_by_id(node["chapter_id"])
     band = effective_band(user, chapter["index"] if chapter else 1)
-    steps = shuffle_steps(steps_for(node["id"], user))
     boss = is_city_boss(node)
-    if boss:
-        steps = steps + boss_steps(node, user)
-    return {
+    adaptive = None
+    if user.language == "en":
+        from app.adaptive import assemble_lesson, rating_payload
+
+        topic = None
+        title_l = (node.get("title") or "").lower()
+        if "аэропорт" in title_l or "airport" in title_l:
+            topic = "airport"
+        adaptive = assemble_lesson(session, user, node["id"], topic=topic)
+        steps = shuffle_steps(adaptive["steps"])
+        session.commit()
+        band = adaptive["cefr"]
+    else:
+        steps = shuffle_steps(steps_for(node["id"], user))
+        if boss:
+            steps = steps + boss_steps(node, user)
+    payload = {
         "id": node["id"],
         "title": node["title"],
         "skill": node["skill"],
@@ -667,6 +697,14 @@ def lesson_payload(session: Session, user: User, lesson_id: str) -> dict:
         "boss": boss,
         "steps": steps,
     }
+    if adaptive:
+        payload["cefr"] = adaptive["cefr"]
+        payload["badge"] = adaptive["badge"]
+        payload["hide_ru"] = adaptive["hide_ru"]
+        payload["adaptive"] = True
+        payload["rating"] = rating_payload(session, user)
+        payload["next_meta"] = __import__("app.adaptive", fromlist=["next_lesson_meta"]).next_lesson_meta(session, user)
+    return payload
 
 
 def story_payload(session: Session, user: User, story_id: str) -> dict:
@@ -825,14 +863,26 @@ def complete_lesson(session: Session, user: User, lesson_id: str, mistakes: int,
         session.add(Progress(
             user_id=user.id, node_id=lesson_id, mistakes=mistakes, xp=gained, completed_at=now_n,
         ))
-        already = False
-        user.coins = (user.coins or 0) + 8
-        from app.engagement import grant_cracker
+        try:
+            session.flush()
+        except IntegrityError:
+            session.rollback()
+            user = session.get(User, user.id) or user
+            row = _usage(session, user, today)
+            existing = session.scalar(
+                select(Progress).where(Progress.user_id == user.id, Progress.node_id == lesson_id)
+            )
+            gained = 5
+            already = True
+        else:
+            already = False
+            user.coins = (user.coins or 0) + 8
+            from app.engagement import grant_cracker
 
-        grant_cracker(user, today)
-        if user.boost_double:
-            gained *= 2
-            user.boost_double -= 1
+            grant_cracker(user, today)
+            if user.boost_double:
+                gained *= 2
+                user.boost_double -= 1
     else:
         gained = 5
         already = True
@@ -849,9 +899,18 @@ def complete_lesson(session: Session, user: User, lesson_id: str, mistakes: int,
     badges.extend(chapter_badges)
     quests = _claim_daily(session, user, today, now_n)
     badges.extend(_sync_achievements(session, user, now_n))
+    level_up = None
+    if user.language == "en":
+        from app.adaptive import mark_lesson_seen, rating_payload
+        from app.models import LessonRun
+
+        mark_lesson_seen(session, user, lesson_id)
+        run = session.scalar(select(LessonRun).where(LessonRun.user_id == user.id, LessonRun.lesson_key == lesson_id))
+        rating = rating_payload(session, user)
+        level_up = None
     session.commit()
     fresh = _done(session, user.id)
-    return {
+    result = {
         "xp_gained": gained + chapter_xp,
         "chapter_xp": chapter_xp,
         "perfect": perfect and not already,
@@ -862,6 +921,12 @@ def complete_lesson(session: Session, user: User, lesson_id: str, mistakes: int,
         "chapter_unlocked": opened,
         "next": _next_node(user, lesson_id, fresh),
     }
+    if user.language == "en":
+        from app.adaptive import rating_payload
+
+        result["rating"] = rating_payload(session, user)
+        result["cefr"] = user.cefr or ""
+    return result
 
 
 def complete_story(session: Session, user: User, story_id: str, now: datetime | None = None) -> dict:

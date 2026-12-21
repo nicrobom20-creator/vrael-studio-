@@ -36,6 +36,7 @@ export function SettingsScreen() {
   const [mascot, setMascot] = useState<MascotId>((user?.mascot || "parrot") as MascotId);
   const [busy, setBusy] = useState(false);
   const [kids, setKids] = useState(Boolean(user?.kids_mode));
+  const [lock, setLock] = useState(user?.level_override || "");
   const time = `${hour}:${minute}`;
   const zoneKnown = ZONES.some((item) => item.id === zone);
   const minutes = ["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"];
@@ -55,6 +56,7 @@ export function SettingsScreen() {
           kids_mode: kids,
           language,
           mascot,
+          level_override: lock,
         }),
       });
       setUser(next);
@@ -109,6 +111,15 @@ export function SettingsScreen() {
         <input type="checkbox" checked={kids} onChange={(event) => setKids(event.target.checked)} />
         Детский режим: крупнее кнопки и спокойнее текст
       </label>
+      <h2>Уровень английского</h2>
+      <p className="fine">Яппо сам поднимает уровень. Можно зафиксировать его, если хочешь остаться на текущей ступени.</p>
+      <div className="settings-list">
+        {["", "A1", "A2", "B1", "B2", "C1"].map((item) => (
+          <button key={item || "auto"} type="button" onClick={() => setLock(item)} className={`choice-btn px-3 py-3 text-left ${lock === item ? "choice-on" : ""}`}>
+            {item ? `Зафиксировать ${item}` : "Автоматически"}
+          </button>
+        ))}
+      </div>
       <h2>Язык</h2>
       <div className="settings-list">
         {config?.languages.map((item) => (

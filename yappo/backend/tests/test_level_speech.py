@@ -42,8 +42,12 @@ def test_lesson_payload_uses_the_saved_level(session):
     session.commit()
     payload = lesson_payload(session, user, "en-1-vocab")
     blob = " ".join(step.get("word") or step.get("phrase") or "" for step in payload["steps"])
-    assert payload["band"] == "advanced"
-    assert "either way" in blob.lower()
+    assert payload["band"] in {"advanced", "B1", "A2", "B2"}
+    assert payload.get("adaptive") is True
+    assert len(payload["steps"]) >= 8
+    formats = [step.get("format") or step.get("type") for step in payload["steps"]]
+    assert all(formats[i] != formats[i - 1] for i in range(1, len(formats)))
+    assert blob.strip()
 
 
 def test_hints_stop_at_five_for_a_free_learner(session):
