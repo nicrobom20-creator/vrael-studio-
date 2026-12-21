@@ -1,9 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ApiError } from "../api";
 import "../partners.css";
-
-const TOKEN = "yappo_partner_token";
 
 type Offer = {
   bot_username: string;
@@ -14,12 +12,19 @@ type Offer = {
   year_rub: string;
   month_share: string;
   year_share: string;
+  csrf?: string;
+  smtp?: boolean;
 };
 
 type LinkRow = { id: number; code: string; title: string; url: string; clicks: number; signups: number; purchases: number; earned: string };
 type Profile = {
   status: string;
   channel?: string;
+  email?: string;
+  phone?: string;
+  email_verified?: boolean;
+  phone_verified?: boolean;
+  smtp?: boolean;
   audience?: number;
   frozen?: boolean;
   fraud_note?: string;
@@ -37,13 +42,19 @@ type Dash = Profile & {
   period?: { start: string; end: string };
 };
 type Payout = { id: number; amount: string; method: string; mask: string; status: string; created_at: string; paid_at: string };
+type Gate = "landing" | "login" | "register" | "forgot" | "dashboard" | "payouts" | "materials";
+
+function cookie(name: string) {
+  const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+  return match ? decodeURIComponent(match[1]) : "";
+}
 
 async function partnerApi<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  const token = localStorage.getItem(TOKEN);
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  const response = await fetch(path, { ...init, headers });
+  const csrf = cookie("yappo_partner_csrf") || cookie("yappo_form");
+  if (csrf && init.method && init.method !== "GET") headers.set("x-csrf-token", csrf);
+  const response = await fetch(path, { ...init, headers, credentials: "include" });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new ApiError(response.status, data.detail ?? data);
   return data as T;
@@ -54,11 +65,52 @@ function rub(value?: string | number) {
   return `${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(number)} ₽`;
 }
 
-function pageOf(path: string) {
+function pageOf(path: string): Gate {
   if (path.startsWith("/partners/payouts")) return "payouts";
   if (path.startsWith("/partners/materials")) return "materials";
   if (path.startsWith("/partners/dashboard") || path.startsWith("/partners/links")) return "dashboard";
+  if (path.startsWith("/partners/login")) return "login";
+  if (path.startsWith("/partners/register")) return "register";
+  if (path.startsWith("/partners/forgot")) return "forgot";
   return "landing";
+}
+
+function passwordScore(password: string) {
+  let score = 0;
+  if (password.length >= 12) score += 1;
+  if (password.length >= 16) score += 1;
+  if (/[a-z]/.test(password) && /[A-Z]/.test(password)) score += 1;
+  if (/\d/.test(password) || /[^A-Za-z0-9]/.test(password)) score += 1;
+  return Math.min(4, score);
+}
+
+function luhnOk(value: string) {
+  const digits = value.replace(/\D/g, "");
+  if (digits.length < 16 || digits.length > 19) return false;
+  let total = 0;
+  let alt = false;
+  for (let index = digits.length - 1; index >= 0; index -= 1) {
+    let digit = Number(digits[index]);
+    if (alt) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    total += digit;
+    alt = !alt;
+  }
+  return total % 10 === 0;
+}
+
+function tonOk(value: string) {
+  const text = value.trim();
+  return /^(EQ|UQ|kQ|0Q)[A-Za-z0-9_-]{46}$/.test(text) || /^-?[0-9]:[0-9a-fA-F]{64}$/.test(text);
+}
+
+function needsVerify(profile: Profile | null) {
+  if (!profile) return false;
+  if (profile.email && !profile.email_verified && profile.smtp !== false) return true;
+  if (profile.phone && !profile.phone_verified) return true;
+  return false;
 }
 
 export function PartnersPage() {
@@ -69,32 +121,33 @@ export function PartnersPage() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [dash, setDash] = useState<Dash | null>(null);
   const [payouts, setPayouts] = useState<Payout[]>([]);
-  const [authed, setAuthed] = useState(Boolean(localStorage.getItem(TOKEN)));
+  const [authed, setAuthed] = useState(false);
+  const [ready, setReady] = useState(false);
   const [note, setNote] = useState("");
   const [channel, setChannel] = useState("");
   const [audience, setAudience] = useState("");
   const [title, setTitle] = useState("");
   const [method, setMethod] = useState<"rub" | "ton">("rub");
   const [requisites, setRequisites] = useState("");
+  const [verifyLink, setVerifyLink] = useState("");
 
   useEffect(() => {
     partnerApi<Offer>("/api/partners/offer").then(setOffer).catch(() => undefined);
   }, []);
 
   useEffect(() => {
-    const token = new URLSearchParams(location.search).get("token");
-    if (!token || !location.pathname.startsWith("/partners/enter")) return;
-    partnerApi<{ token: string }>("/api/partners/auth/link", { method: "POST", body: JSON.stringify({ token }) })
+    partnerApi<Dash>("/api/partners/me")
       .then((data) => {
-        localStorage.setItem(TOKEN, data.token);
+        setDash(data);
+        setProfile(data);
         setAuthed(true);
-        navigate("/partners/dashboard", { replace: true });
       })
-      .catch((error: Error) => setNote(error.message));
-  }, [location.pathname, location.search, navigate]);
+      .catch(() => setAuthed(false))
+      .finally(() => setReady(true));
+  }, [page]);
 
   useEffect(() => {
-    if (!authed || page === "landing") return;
+    if (!authed || (page !== "dashboard" && page !== "payouts" && page !== "materials")) return;
     partnerApi<Dash>("/api/partners/me").then((data) => {
       setDash(data);
       setProfile(data);
@@ -108,53 +161,72 @@ export function PartnersPage() {
   }, [authed, page]);
 
   useEffect(() => {
-    const win = window as Window & { onTelegramAuth?: (user: Record<string, string | number>) => void };
-    win.onTelegramAuth = (user) => {
-      partnerApi<{ token: string }>("/api/partners/auth/widget", { method: "POST", body: JSON.stringify(user) })
-        .then((data) => {
-          localStorage.setItem(TOKEN, data.token);
-          setAuthed(true);
-          navigate("/partners/dashboard");
-        })
-        .catch((error: Error) => setNote(error.message));
-    };
-    return () => {
-      delete win.onTelegramAuth;
-    };
-  }, [navigate]);
+    if (!authed || !needsVerify(profile)) return;
+    const timer = window.setInterval(() => {
+      partnerApi<Dash>("/api/partners/me").then((data) => {
+        setProfile(data);
+        setDash(data);
+      }).catch(() => undefined);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [authed, profile]);
 
-  const bot = offer?.bot_username || "YappoLang_Bot";
-  const botHref = `https://t.me/${bot}?start=partner`;
+  const cabinet = page === "dashboard" || page === "payouts" || page === "materials";
+
+  async function leave() {
+    try {
+      await partnerApi("/api/partners/logout", { method: "POST" });
+    } catch {
+      /* cookie may already be gone */
+    }
+    setAuthed(false);
+    setProfile(null);
+    setDash(null);
+    navigate("/partners");
+  }
 
   return (
     <div className="partners">
       <header className="p-top">
         <a className="p-logo" href="/partners"><img src="/mascots/parrot-idle.webp" alt="" /> Yappo <span className="p-tag">ПАРТНЁРАМ</span></a>
-        {page === "landing" ? (
+        {page === "landing" || page === "login" || page === "register" || page === "forgot" ? (
           <>
             <nav className="p-nav">
-              <a href="#how">Как это работает</a>
-              <a href="#calc">Сколько можно заработать</a>
-              <a href="#faq">Вопросы</a>
+              <a href="/partners#how">Как это работает</a>
+              <a href="/partners#calc">Сколько можно заработать</a>
+              <a href="/partners#faq">Вопросы</a>
             </nav>
-            <a className="p-tg" href={authed ? "/partners/dashboard" : botHref}>Войти через Telegram</a>
+            <a className="p-tg" href={authed ? "/partners/dashboard" : "/partners/login"}>{authed ? "Кабинет" : "Войти"}</a>
           </>
         ) : (
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <div className="p-who">
             <div>
               <b>{profile?.channel || "Партнёр"}</b>
-              <div className="p-muted" style={{ fontSize: 13 }}>{profile?.audience ? `${profile.audience.toLocaleString("ru-RU")} подписчиков` : ""}</div>
+              <div className="p-muted p-who-sub">{profile?.audience ? `${profile.audience.toLocaleString("ru-RU")} подписчиков` : ""}</div>
             </div>
-            <button type="button" className="p-ghost" onClick={() => { localStorage.removeItem(TOKEN); setAuthed(false); navigate("/partners"); }}>Выйти</button>
+            <button type="button" className="p-ghost" onClick={() => void leave()}>Выйти</button>
           </div>
         )}
       </header>
-      {page === "landing" && <Landing offer={offer} bot={bot} authed={authed} onApply={() => navigate(authed ? "/partners/dashboard" : botHref)} />}
-      {page !== "landing" && (
+      {page === "landing" && <Landing offer={offer} authed={authed} onApply={() => navigate(authed ? "/partners/dashboard" : "/partners/register")} />}
+      {(page === "login" || page === "register" || page === "forgot") && (
+        <AuthPanel
+          mode={page}
+          offer={offer}
+          note={note}
+          onNote={setNote}
+          onDone={(next) => {
+            setAuthed(true);
+            setVerifyLink(next.link || "");
+            navigate("/partners/dashboard");
+          }}
+        />
+      )}
+      {cabinet && (
         <div className="p-layout">
           <aside className="p-side">
-            <a className={page === "dashboard" ? "on" : ""} href="/partners/dashboard">Обзор</a>
-            <a href="/partners/dashboard#links">Мои ссылки</a>
+            <a className={page === "dashboard" && !location.pathname.startsWith("/partners/links") ? "on" : ""} href="/partners/dashboard">Обзор</a>
+            <a className={location.pathname.startsWith("/partners/links") ? "on" : ""} href="/partners/links">Мои ссылки</a>
             <a className={page === "payouts" ? "on" : ""} href="/partners/payouts">Выплаты</a>
             <a className={page === "materials" ? "on" : ""} href="/partners/materials">Материалы для поста</a>
             <div className="p-card" style={{ marginTop: "auto", textAlign: "center" }}>
@@ -165,8 +237,27 @@ export function PartnersPage() {
           </aside>
           <main className="p-main">
             {note && <p className="p-muted">{note}</p>}
-            {!authed && <p>Войдите через бота: отправьте /partner в @{bot}. Придёт одноразовая ссылка.</p>}
-            {authed && profile?.status !== "active" && page !== "materials" && (
+            {authed && profile?.email && !profile.email_verified && profile.smtp === false && (
+              <p className="p-muted">Почта сейчас не отправляется. Заявку всё равно можно оставить — её одобрит владелец.</p>
+            )}
+            {ready && !authed && (
+              <p>Войдите по почте или телефону. <a href="/partners/login">Открыть вход</a></p>
+            )}
+            {authed && needsVerify(profile) && (
+              <VerifyBox
+                profile={profile}
+                link={verifyLink}
+                onVerified={() => {
+                  partnerApi<Dash>("/api/partners/me").then((data) => {
+                    setProfile(data);
+                    setDash(data);
+                  }).catch((error: Error) => setNote(error.message));
+                }}
+                onLink={setVerifyLink}
+                onNote={setNote}
+              />
+            )}
+            {authed && !needsVerify(profile) && profile?.status !== "active" && page !== "materials" && page !== "payouts" && !location.pathname.startsWith("/partners/links") && (
               <ApplyForm
                 status={profile?.status || ""}
                 channel={channel}
@@ -183,7 +274,13 @@ export function PartnersPage() {
                 }}
               />
             )}
-            {authed && profile?.status === "active" && page === "dashboard" && dash && (
+            {authed && !needsVerify(profile) && profile?.status !== "active" && (page === "payouts" || location.pathname.startsWith("/partners/links")) && (
+              <article className="p-card" style={{ maxWidth: 520 }}>
+                <h2 className="h">{location.pathname.startsWith("/partners/links") ? "Мои ссылки" : "Выплаты"}</h2>
+                <p className="p-muted">Этот раздел откроется после одобрения заявки. Пока кабинет на проверке.</p>
+              </article>
+            )}
+            {authed && !needsVerify(profile) && profile?.status === "active" && page === "dashboard" && dash && (
               <Dashboard
                 dash={dash}
                 title={title}
@@ -196,7 +293,7 @@ export function PartnersPage() {
                 }}
               />
             )}
-            {authed && profile?.status === "active" && page === "payouts" && (
+            {authed && !needsVerify(profile) && profile?.status === "active" && page === "payouts" && (
               <Payouts
                 profile={profile}
                 items={payouts}
@@ -205,6 +302,12 @@ export function PartnersPage() {
                 onMethod={setMethod}
                 onRequisites={setRequisites}
                 onSave={async () => {
+                  if (method === "ton" && !tonOk(requisites)) throw new Error("Проверьте адрес TON. Он выглядит как EQ… или UQ…");
+                  if (method === "rub") {
+                    const digits = requisites.replace(/\D/g, "");
+                    const phone = digits.length === 10 || digits.length === 11;
+                    if (!phone && !luhnOk(requisites)) throw new Error("Нужен номер карты или телефон для СБП");
+                  }
                   const data = await partnerApi<Profile>("/api/partners/requisites", { method: "POST", body: JSON.stringify({ method, requisites }) });
                   setProfile(data);
                 }}
@@ -216,13 +319,13 @@ export function PartnersPage() {
                 }}
               />
             )}
-            {page === "materials" && <Materials link={profile?.links?.[0]?.url || `https://t.me/${bot}?start=p_`} />}
+            {page === "materials" && <Materials link={profile?.links?.[0]?.url || ""} pending={profile?.status !== "active"} />}
           </main>
           <nav className="p-bottom">
-            <a className={page === "dashboard" ? "on" : ""} href="/partners/dashboard">Обзор</a>
-            <a href="/partners/dashboard#links">Ссылки</a>
+            <a className={page === "dashboard" && !location.pathname.startsWith("/partners/links") ? "on" : ""} href="/partners/dashboard">Обзор</a>
+            <a className={location.pathname.startsWith("/partners/links") ? "on" : ""} href="/partners/links">Ссылки</a>
             <a className={page === "payouts" ? "on" : ""} href="/partners/payouts">Выплаты</a>
-            <a href="/partners">Профиль</a>
+            <a className={page === "materials" ? "on" : ""} href="/partners/materials">Пост</a>
           </nav>
         </div>
       )}
@@ -230,7 +333,7 @@ export function PartnersPage() {
   );
 }
 
-function Landing({ offer, bot, authed, onApply }: { offer: Offer | null; bot: string; authed: boolean; onApply: () => void }) {
+function Landing({ offer, authed, onApply }: { offer: Offer | null; authed: boolean; onApply: () => void }) {
   const [subs, setSubs] = useState(40000);
   const [rate, setRate] = useState(3);
   const [mix, setMix] = useState<"month" | "mix" | "year">("mix");
@@ -248,18 +351,17 @@ function Landing({ offer, bot, authed, onApply }: { offer: Offer | null; bot: st
       <section className="p-hero">
         <div>
           <div className="p-kicker">ПАРТНЁРСКАЯ ПРОГРАММА YAPPO</div>
-          <h1>Зарабатывайте <span>50% с каждой покупки</span></h1>
-          <p className="p-lead">Рекомендуйте Yappo — приложение в Telegram, где попугай Яппо учит английскому через живые диалоги. Подписчики покупают Premium по вашей ссылке, а половина чистой выручки — ваша. С каждой оплаты и с каждого продления.</p>
+          <h1>Зарабатывайте <span>50% с каждой оплаты</span></h1>
+          <p className="p-lead">Рекомендуйте Yappo — приложение в Telegram, где попугай Яппо учит английскому через живые диалоги. 50% с каждой оплаты, пожизненно: и с первой покупки, и со всех продлений. В кабинете видна статистика, ссылок можно сделать несколько, выплаты приходят 2 раза в месяц на карту, СБП или USDT от {rub(offer?.min_payout || 1000)}. Для постов есть готовые материалы.</p>
           <div style={{ display: "flex", gap: 12, marginTop: 22, flexWrap: "wrap" }}>
             <button type="button" className="p-tg" onClick={onApply}>{authed ? "Открыть кабинет" : "Стать партнёром"}</button>
             <a className="p-ghost" href="#calc">Посчитать доход</a>
           </div>
-          <p className="p-muted">Вход через Telegram за минуту. Заявка рассматривается в течение суток. Если виджет не открылся, напишите /partner боту @{bot}.</p>
-          <Widget bot={bot} />
+          <p className="p-muted">Регистрация по почте или телефону и паролю. Заявка рассматривается в течение суток.</p>
           <div className="p-stats">
-            <div><b className="h">50%</b><div className="p-muted">от чистой выручки</div></div>
-            <div><b className="h">всё время</b><div className="p-muted">с покупок и продлений</div></div>
-            <div><b className="h">от {rub(offer?.min_payout || 1000)}</b><div className="p-muted">минимальная выплата</div></div>
+            <div><b className="h">50%</b><div className="p-muted">с каждой оплаты, пожизненно</div></div>
+            <div><b className="h">кабинет</b><div className="p-muted">статистика и несколько ссылок</div></div>
+            <div><b className="h">от {rub(offer?.min_payout || 1000)}</b><div className="p-muted">карта, СБП или USDT</div></div>
             <div><b className="h">2 раза</b><div className="p-muted">в месяц выплаты</div></div>
           </div>
         </div>
@@ -267,7 +369,7 @@ function Landing({ offer, bot, authed, onApply }: { offer: Offer | null; bot: st
           <img src="/mascots/parrot-point.webp" alt="" />
           <div className="p-card p-float" style={{ left: 0, top: 10 }}>
             <div className="p-muted">ВАША ССЫЛКА</div>
-            <div className="p-link">t.me/{bot}?start=p_…</div>
+            <div className="p-link">t.me/{offer?.bot_username || "YappoLang_Bot"}?start=p_…</div>
           </div>
           <div className="p-card p-float" style={{ right: 0, top: 180 }}>
             <div className="p-muted">ГОД PREMIUM · {rub(offer?.year_rub || 1999)}</div>
@@ -279,9 +381,9 @@ function Landing({ offer, bot, authed, onApply }: { offer: Offer | null; bot: st
       <section id="how" style={{ marginTop: 48 }}>
         <h2 className="h" style={{ textAlign: "center" }}>Как это работает</h2>
         <div className="p-grid3">
-          <article className="p-card"><b>1. Получите ссылки</b><p className="p-muted">Войдите через Telegram и оставьте заявку. После одобрения в кабинете появятся ссылки вида t.me/{bot}?start=p_… — для поста, закрепа, сторис.</p></article>
-          <article className="p-card"><b>2. Расскажите о Yappo</b><p className="p-muted">Кто перешёл по ссылке и впервые открыл Yappo, закрепляется за вами навсегда. В кабинете видно переходы, регистрации и покупки.</p></article>
-          <article className="p-card"><b>3. Получайте 50%</b><p className="p-muted">С каждой покупки и продления начисляется 50% чистой выручки. Через {offer?.hold_days || 14} дней сумма доступна к выводу на карту, по СБП или в USDT (TON).</p></article>
+          <article className="p-card"><b>1. Получите ссылки</b><p className="p-muted">Зарегистрируйтесь и оставьте заявку. После одобрения в кабинете появятся ссылки вида t.me/{offer?.bot_username || "YappoLang_Bot"}?start=p_… — для поста, закрепа, сторис. Ссылок можно сделать несколько.</p></article>
+          <article className="p-card"><b>2. Расскажите о Yappo</b><p className="p-muted">Кто перешёл по ссылке и впервые открыл Yappo, закрепляется за вами навсегда. В личном кабинете видно переходы, регистрации и покупки. Готовые тексты для поста лежат в разделе материалов.</p></article>
+          <article className="p-card"><b>3. Получайте 50%</b><p className="p-muted">С каждой оплаты и со всех продлений начисляется 50% чистой выручки. Через {offer?.hold_days || 14} дней сумма доступна к выводу. Выплаты 2 раза в месяц на карту, СБП или USDT от {rub(offer?.min_payout || 1000)}.</p></article>
         </div>
       </section>
       <section id="calc" className="p-card p-calc">
@@ -309,7 +411,7 @@ function Landing({ offer, bot, authed, onApply }: { offer: Offer | null; bot: st
           <div className="h" style={{ fontSize: 42 }}>≈ {rub(calc.income)}</div>
           <p className="p-muted">Месяц Premium ≈ {rub(offer?.month_share)} за покупку</p>
           <p className="p-muted">Год Premium ≈ {rub(offer?.year_share)} за покупку</p>
-          <p className="p-green">Продления месяца тоже 50%</p>
+          <p className="p-green">Продления тоже 50%, всё время</p>
           <button type="button" className="p-gold" onClick={onApply}>Стать партнёром</button>
         </div>
       </section>
@@ -318,32 +420,156 @@ function Landing({ offer, bot, authed, onApply }: { offer: Offer | null; bot: st
         <div className="p-faq" style={{ marginTop: 16 }}>
           <article className="p-card"><b>Что такое «чистая выручка»?</b><p className="p-muted">Сумма покупки за вычетом комиссии платёжной системы: RollyPay для карты и СБП или Telegram для оплаты звёздами.</p></article>
           <article className="p-card"><b>Почему вывод через {offer?.hold_days || 14} дней?</b><p className="p-muted">Это срок, за который может прийти возврат. Если покупателю вернули деньги, начисление по этой покупке отменяется.</p></article>
-          <article className="p-card"><b>Можно несколько ссылок?</b><p className="p-muted">Да, сколько угодно: отдельная ссылка на каждый пост или канал, чтобы видеть, что сработало лучше.</p></article>
-          <article className="p-card"><b>Как быстро одобряют заявку?</b><p className="p-muted">Обычно в течение суток. Мы смотрим канал и пишем вам в Telegram, когда кабинет открыт.</p></article>
+          <article className="p-card"><b>Можно несколько ссылок?</b><p className="p-muted">Да: отдельная ссылка на каждый пост или канал, чтобы в кабинете видеть, что сработало лучше.</p></article>
+          <article className="p-card"><b>Как войти в кабинет?</b><p className="p-muted">Почта или телефон и пароль. При регистрации на почту приходит код, а для телефона бот просит отправить контакт. СМС нет. Если письмо не ушло, заявку всё равно смотрит владелец.</p></article>
         </div>
       </section>
       <footer className="p-muted" style={{ marginTop: 28, display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-        <span>© 2026 Yappo · @{bot}</span>
+        <span>© 2026 Yappo · @{offer?.bot_username || "YappoLang_Bot"}</span>
         <span>Поддержка @vraelstudio</span>
       </footer>
     </div>
   );
 }
 
-function Widget({ bot }: { bot: string }) {
-  useEffect(() => {
-    const holder = document.getElementById("tg-login");
-    if (!holder || holder.childElementCount) return;
-    const script = document.createElement("script");
-    script.async = true;
-    script.src = "https://telegram.org/js/telegram-widget.js?22";
-    script.setAttribute("data-telegram-login", bot);
-    script.setAttribute("data-size", "large");
-    script.setAttribute("data-onauth", "onTelegramAuth(user)");
-    script.setAttribute("data-request-access", "write");
-    holder.appendChild(script);
-  }, [bot]);
-  return <div id="tg-login" style={{ marginTop: 12 }} />;
+function AuthPanel({ mode, offer, note, onNote, onDone }: {
+  mode: "login" | "register" | "forgot";
+  offer: Offer | null;
+  note: string;
+  onNote: (value: string) => void;
+  onDone: (result: { link?: string }) => void;
+}) {
+  const [channel, setChannel] = useState("email");
+  const [login, setLogin] = useState("");
+  const [password, setPassword] = useState("");
+  const [audience, setAudience] = useState("");
+  const [title, setTitle] = useState("");
+  const [code, setCode] = useState("");
+  const [resetSent, setResetSent] = useState(false);
+  const [phoneLink, setPhoneLink] = useState("");
+  const score = passwordScore(password);
+  const labels = ["Слабый", "Так себе", "Нормальный", "Хороший", "Надёжный"];
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    onNote("");
+    try {
+      if (mode === "login") {
+        await partnerApi("/api/partners/login", { method: "POST", body: JSON.stringify({ login, password }) });
+        onDone({});
+        return;
+      }
+      if (mode === "register") {
+        const body = channel === "email"
+          ? { channel: title, audience: Number(audience || 0), email: login, password }
+          : { channel: title, audience: Number(audience || 0), phone: login, password };
+        const data = await partnerApi<{ link?: string; hint?: string }>("/api/partners/register", { method: "POST", body: JSON.stringify(body) });
+        if (data.hint) onNote(data.hint);
+        onDone({ link: data.link });
+        return;
+      }
+      if (!resetSent) {
+        const data = await partnerApi<{ need: string; link?: string }>("/api/partners/password/forgot", { method: "POST", body: JSON.stringify({ login }) });
+        setResetSent(true);
+        setPhoneLink(data.link || "");
+        onNote(data.need === "phone" ? "Откройте бота и отправьте номер. Код придёт в Telegram." : "Если кабинет есть, код уже ушёл на почту.");
+        return;
+      }
+      await partnerApi("/api/partners/password/reset", { method: "POST", body: JSON.stringify({ login, code, password }) });
+      onNote("Пароль обновлён. Теперь можно войти.");
+    } catch (error) {
+      onNote(error instanceof Error ? error.message : "Не получилось");
+    }
+  }
+
+  return (
+    <div className="p-wrap">
+      <form className="p-card p-auth" onSubmit={(event) => void submit(event)}>
+        <h1 className="h">{mode === "login" ? "Вход в кабинет" : mode === "register" ? "Стать партнёром" : "Новый пароль"}</h1>
+        <p className="p-muted">
+          {mode === "register"
+            ? "Почта или телефон и пароль от 12 символов. Telegram для входа не нужен."
+            : "Войдите по почте или номеру телефона."}
+        </p>
+        {mode === "register" && (
+          <>
+            <div className="p-seg">
+              <button type="button" className={channel === "email" ? "on" : ""} onClick={() => setChannel("email")}>Почта</button>
+              <button type="button" className={channel === "phone" ? "on" : ""} onClick={() => setChannel("phone")}>Телефон</button>
+            </div>
+            <input className="p-field" placeholder="Название канала" value={title} onChange={(event) => setTitle(event.target.value)} />
+            <input className="p-field" placeholder="Подписчиков, примерно" value={audience} onChange={(event) => setAudience(event.target.value)} />
+          </>
+        )}
+        <input className="p-field" placeholder={mode === "register" && channel === "phone" ? "Телефон" : "Почта или телефон"} value={login} onChange={(event) => setLogin(event.target.value)} autoComplete="username" />
+        {(mode !== "forgot" || resetSent) && (
+          <input className="p-field" type="password" placeholder={mode === "forgot" ? "Новый пароль" : "Пароль"} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={mode === "login" ? "current-password" : "new-password"} />
+        )}
+        {(mode === "register" || (mode === "forgot" && resetSent)) && (
+          <div className="p-meter" aria-hidden="true">
+            {[0, 1, 2, 3].map((index) => <span key={index} className={score > index ? `on s${score}` : ""} />)}
+            <em>{password ? labels[score] : "Пароль от 12 символов"}</em>
+          </div>
+        )}
+        {mode === "forgot" && resetSent && (
+          <input className="p-field" placeholder="Код из письма или Telegram" value={code} onChange={(event) => setCode(event.target.value)} />
+        )}
+        {phoneLink && <p><a className="p-tg" href={phoneLink}>Открыть бота и отправить номер</a></p>}
+        {note && <p className="p-muted">{note}</p>}
+        <button className="p-btn green" type="submit">{mode === "login" ? "Войти" : mode === "register" ? "Создать кабинет" : resetSent ? "Сохранить пароль" : "Прислать код"}</button>
+        <p className="p-muted">
+          {mode === "login" && <><a href="/partners/forgot">Забыли пароль?</a> · <a href="/partners/register">Регистрация</a></>}
+          {mode === "register" && (
+            <>
+              Уже есть кабинет? <a href="/partners/login">Войти</a>
+              {offer?.smtp === false && <><br />Письма сейчас могут не уйти — заявку всё равно рассмотрит владелец.</>}
+            </>
+          )}
+          {mode === "forgot" && <a href="/partners/login">Вернуться ко входу</a>}
+        </p>
+      </form>
+    </div>
+  );
+}
+
+function VerifyBox({ profile, link, onVerified, onLink, onNote }: {
+  profile: Profile | null;
+  link: string;
+  onVerified: () => void;
+  onLink: (value: string) => void;
+  onNote: (value: string) => void;
+}) {
+  const [code, setCode] = useState("");
+  const email = Boolean(profile?.email && !profile.email_verified);
+  return (
+    <form className="p-card" style={{ maxWidth: 520 }} onSubmit={(event) => {
+      event.preventDefault();
+      if (!email) return;
+      partnerApi("/api/partners/verify-email", { method: "POST", body: JSON.stringify({ code }) })
+        .then(onVerified)
+        .catch((error: Error) => onNote(error.message));
+    }}>
+      <h2 className="h">Подтвердите контакт</h2>
+      {email ? (
+        <>
+          <p className="p-muted">Мы отправили 6 цифр на {profile?.email}. Код действует 15 минут.</p>
+          <input className="p-field" placeholder="Код из письма" value={code} onChange={(event) => setCode(event.target.value)} />
+          <button className="p-btn green" style={{ marginTop: 12 }} type="submit">Подтвердить почту</button>
+        </>
+      ) : (
+        <p className="p-muted">Откройте бота и отправьте номер, который указали при регистрации. СМС нет.</p>
+      )}
+      <button type="button" className="p-ghost" style={{ marginTop: 8 }} onClick={() => {
+        partnerApi<{ link?: string }>("/api/partners/resend", { method: "POST" })
+          .then((data) => {
+            if (data.link) onLink(data.link);
+            onNote(email ? "Новый код отправили, если почта настроена." : "Ссылка обновлена.");
+          })
+          .catch((error: Error) => onNote(error.message));
+      }}>Прислать ещё раз</button>
+      {link && <p style={{ marginTop: 12 }}><a className="p-tg" href={link}>Открыть бота и отправить номер</a></p>}
+    </form>
+  );
 }
 
 function ApplyForm(props: { status: string; channel: string; audience: string; onChannel: (v: string) => void; onAudience: (v: string) => void; onSubmit: () => Promise<void> }) {
@@ -438,10 +664,11 @@ function Payouts(props: {
   onAsk: () => Promise<void>;
 }) {
   const box = props.profile.balances;
+  const [error, setError] = useState("");
   return (
     <div>
       <h2 className="h">Выплаты</h2>
-      <p className="p-muted">Выплаты 1-го и 15-го числа. Начисление становится доступным через 14 дней после покупки.</p>
+      <p className="p-muted">Выплаты 1-го и 15-го числа. Начисление становится доступным через 14 дней после покупки. Минимум — 1 000 ₽, на карту, СБП или USDT в сети TON.</p>
       <div className="p-split">
         <article className="p-card">
           <div className="p-muted">Доступно к выводу</div>
@@ -460,7 +687,11 @@ function Payouts(props: {
             <button type="button" className={props.method === "ton" ? "on" : ""} onClick={() => props.onMethod("ton")}>USDT в сети TON</button>
           </div>
           <input className="p-field" style={{ marginTop: 10 }} placeholder={props.method === "ton" ? "Адрес кошелька" : "Карта или телефон СБП"} value={props.requisites} onChange={(event) => props.onRequisites(event.target.value)} />
-          <button type="button" className="p-ghost" style={{ marginTop: 8 }} onClick={() => void props.onSave()}>Сохранить реквизиты</button>
+          {error && <p className="p-muted">{error}</p>}
+          <button type="button" className="p-ghost" style={{ marginTop: 8 }} onClick={() => {
+            setError("");
+            void props.onSave().catch((reason: Error) => setError(reason.message));
+          }}>Сохранить реквизиты</button>
         </article>
       </div>
       <article className="p-card" style={{ marginTop: 12, overflowX: "auto" }}>
@@ -491,12 +722,13 @@ function labelStatus(status: string) {
   return "На проверке";
 }
 
-function Materials({ link }: { link: string }) {
-  const text = `Яппо — английский в Telegram, с попугаем, который отвечает вслух.\nМесяц Premium 199 ₽, год 1 999 ₽.\n${link}`;
+function Materials({ link, pending }: { link: string; pending?: boolean }) {
+  const ready = Boolean(link);
+  const text = `Яппо — английский в Telegram, с попугаем, который отвечает вслух.\nМесяц Premium 199 ₽, год 1 999 ₽.\n${ready ? link : "Ссылка появится в кабинете после одобрения заявки."}`;
   return (
     <article className="p-card">
       <h2 className="h">Материалы для поста</h2>
-      <p className="p-muted">Картинка попугая уже в приложении. Текст можно скопировать и поставить свою ссылку.</p>
+      <p className="p-muted">{pending || !ready ? "Текст можно скопировать уже сейчас. Партнёрская ссылка появится после одобрения заявки." : "Готовый текст и картинка попугая. Скопируйте и поставьте свою ссылку."}</p>
       <img src="/mascots/parrot-point.webp" alt="" width={160} />
       <pre style={{ whiteSpace: "pre-wrap" }}>{text}</pre>
       <button type="button" className="p-btn green" onClick={() => void navigator.clipboard.writeText(text)}>Скопировать текст</button>
