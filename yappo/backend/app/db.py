@@ -58,6 +58,7 @@ def init_db() -> None:
     _migrate_usage(engine)
     _migrate_payments(engine)
     _migrate_game_results(engine)
+    _migrate_partners(engine)
     _backfill_public_ids()
     _backfill_wardrobe()
 
@@ -119,6 +120,38 @@ def _migrate_users(engine) -> None:
                 conn.execute(text(f"ALTER TABLE users ADD COLUMN {name} {ddl}"))
         conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email ON users (email)"))
         conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_users_public_id ON users (public_id)"))
+
+
+def _migrate_partners(engine) -> None:
+    inspector = inspect(engine)
+    if "partners" not in inspector.get_table_names():
+        return
+    have = {column["name"] for column in inspector.get_columns("partners")}
+    dialect = engine.dialect.name
+    flag = "BOOLEAN NOT NULL DEFAULT FALSE" if dialect == "postgresql" else "INTEGER NOT NULL DEFAULT 0"
+    when = "TIMESTAMP" if dialect == "postgresql" else "DATETIME"
+    columns = {
+        "email": "VARCHAR(255) DEFAULT ''",
+        "phone": "VARCHAR(20) DEFAULT ''",
+        "password_hash": "VARCHAR(255) DEFAULT ''",
+        "email_verified": flag,
+        "phone_verified": flag,
+        "verified_telegram_id": "BIGINT",
+        "failed_logins": "INTEGER NOT NULL DEFAULT 0",
+        "locked_until": when,
+        "contact_token": "VARCHAR(64) DEFAULT ''",
+        "contact_purpose": "VARCHAR(16) DEFAULT ''",
+        "pending_chat": "BIGINT",
+        "code_hash": "VARCHAR(64) DEFAULT ''",
+        "code_expires": when,
+        "code_tries": "INTEGER NOT NULL DEFAULT 0",
+    }
+    with engine.begin() as conn:
+        for name, ddl in columns.items():
+            if name not in have:
+                conn.execute(text(f"ALTER TABLE partners ADD COLUMN {name} {ddl}"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_partners_email ON partners (email)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_partners_phone ON partners (phone)"))
 
 
 def _migrate_usage(engine) -> None:

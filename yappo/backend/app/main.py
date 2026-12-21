@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
@@ -225,6 +225,41 @@ def _token(user: User) -> str:
     return sign_session(user.id, get_settings().app_secret)
 
 
+def _cookie_secure() -> bool:
+    return get_settings().public_base_url.strip().lower().startswith("https://")
+
+
+def _set_partner_cookies(response: Response, raw: str, csrf: str) -> None:
+    secure = _cookie_secure()
+    max_age = int(get_settings().partner_session_days or 14) * 86400
+    response.set_cookie("yappo_partner", raw, httponly=True, secure=secure, samesite="lax", max_age=max_age, path="/")
+    response.set_cookie("yappo_partner_csrf", csrf, httponly=False, secure=secure, samesite="lax", max_age=max_age, path="/")
+
+
+def _check_form_csrf(request: Request) -> None:
+    cookie = request.cookies.get("yappo_form", "")
+    header = request.headers.get("x-csrf-token", "")
+    if not cookie or not header or cookie != header:
+        raise HTTPException(status_code=403, detail="Обновите страницу и попробуйте ещё раз")
+
+
+def current_partner(request: Request, session: Session = Depends(get_session)):
+    from app.models import Partner
+    from app.partner_auth import partner_from_token, session_csrf
+
+    raw = request.cookies.get("yappo_partner", "")
+    partner = partner_from_token(session, raw)
+    if partner is None:
+        raise HTTPException(status_code=401, detail="Нужно войти")
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        csrf = request.cookies.get("yappo_partner_csrf", "")
+        header = request.headers.get("x-csrf-token", "")
+        expected = session_csrf(session, raw)
+        if not csrf or not header or csrf != header or csrf != expected:
+            raise HTTPException(status_code=403, detail="Сессия устарела. Обновите страницу")
+    return partner
+
+
 def staff_user(
     user: User = Depends(current_user),
     session: Session = Depends(get_session),
@@ -250,11 +285,26 @@ async def _configure_bot() -> None:
         button = menu_button(url)
         if button is not None:
             await bot.set_chat_menu_button(menu_button=button)
-        from app.bot import BOT_DESCRIPTION, PUBLIC_COMMANDS
+        from app.bot import PUBLIC_COMMANDS, bot_description, bot_short_description
 
-        await bot.set_my_commands(PUBLIC_COMMANDS)
-        await bot.set_my_description(description=BOT_DESCRIPTION)
-        await bot.set_my_short_description(short_description="Язык в Telegram. Поддержка: @vraelstudio")
+        try:
+            await bot.set_my_commands(PUBLIC_COMMANDS)
+        except Exception:
+            logger.exception("bot commands")
+        try:
+            wanted = bot_description()
+            current = await bot.get_my_description()
+            if (getattr(current, "description", None) or "") != wanted:
+                await bot.set_my_description(description=wanted)
+        except Exception:
+            logger.exception("bot description")
+        try:
+            wanted_short = bot_short_description()
+            current_short = await bot.get_my_short_description()
+            if (getattr(current_short, "short_description", None) or "") != wanted_short:
+                await bot.set_my_short_description(short_description=wanted_short)
+        except Exception:
+            logger.exception("bot short description")
         public = settings.public_base_url.strip().rstrip("/")
         if settings.bot_mode == "webhook" and public.startswith("https://"):
             token = telegram_webhook_token(settings.app_secret, "bot")
@@ -1373,48 +1423,166 @@ def create_app() -> FastAPI:
         token: str
 
     @app.get("/api/partners/offer")
-    def partners_offer():
+    def partners_offer(response: Response):
+        import secrets
+
         from app.partners import public_offer
 
-        return public_offer()
+        token = secrets.token_urlsafe(24)
+        response.set_cookie(
+            "yappo_form",
+            token,
+            httponly=False,
+            secure=_cookie_secure(),
+            samesite="lax",
+            max_age=3600,
+            path="/",
+        )
+        payload = public_offer()
+        payload["csrf"] = token
+        payload["smtp"] = bool((get_settings().smtp_host or "").strip())
+        return payload
 
-    @app.post("/api/partners/auth/widget")
-    async def partners_widget(request: Request, session: Session = Depends(get_session)):
-        from app.partners import verify_login_widget
+    class PartnerRegisterIn(BaseModel):
+        channel: str
+        password: str
+        email: str = ""
+        phone: str = ""
+        audience: int = 0
 
-        payload = await request.json()
-        if not isinstance(payload, dict) or not verify_login_widget(payload, settings.bot_token):
-            raise HTTPException(status_code=401, detail="Не удалось проверить Telegram")
+    class PartnerLoginIn(BaseModel):
+        login: str
+        password: str
+
+    class PartnerCodeIn(BaseModel):
+        code: str = ""
+        login: str = ""
+        password: str = ""
+
+    @app.post("/api/partners/register")
+    def partners_register(body: PartnerRegisterIn, request: Request, response: Response, session: Session = Depends(get_session)):
+        from app.models import Partner
+        from app.partner_auth import open_session, register_partner
+        from app.ratelimit import client_ip, limiter
+
+        _check_form_csrf(request)
+        if not limiter.allow(f"partner-reg:{client_ip(request)}", 8, 3600):
+            raise HTTPException(status_code=429, detail="Слишком много регистраций. Попробуйте позже")
         try:
-            user, _joined = get_or_create_user(
+            result = register_partner(
                 session,
-                int(payload["id"]),
-                str(payload.get("username") or ""),
-                str(payload.get("first_name") or ""),
-                "",
+                channel=body.channel,
+                password=body.password,
+                email=body.email,
+                phone=body.phone,
+                audience=body.audience,
             )
-            session.commit()
+            partner = session.get(Partner, result["partner_id"])
+            raw, csrf = open_session(session, partner)
         except ServiceError as error:
             _raise(error)
-        return {"token": _token(user)}
+        _set_partner_cookies(response, raw, csrf)
+        result["csrf"] = csrf
+        return result
 
-    @app.post("/api/partners/auth/link")
-    def partners_link_login(body: PartnerTokenIn, session: Session = Depends(get_session)):
-        from app.partners import consume_login
+    @app.post("/api/partners/login")
+    def partners_login(body: PartnerLoginIn, request: Request, response: Response, session: Session = Depends(get_session)):
+        from app.partner_auth import login_partner, open_session
+        from app.ratelimit import client_ip, limiter
+
+        _check_form_csrf(request)
+        if not limiter.allow(f"partner-login:{client_ip(request)}", 10, 60):
+            raise HTTPException(status_code=429, detail="Слишком много попыток входа. Подождите минуту")
+        try:
+            partner = login_partner(session, body.login, body.password)
+            raw, csrf = open_session(session, partner)
+        except ServiceError as error:
+            _raise(error)
+        _set_partner_cookies(response, raw, csrf)
+        return {"ok": True, "csrf": csrf, "status": partner.status}
+
+    @app.post("/api/partners/logout")
+    def partners_logout(request: Request, response: Response, session: Session = Depends(get_session)):
+        from app.partner_auth import drop_session, session_csrf
+
+        raw = request.cookies.get("yappo_partner", "")
+        if raw:
+            csrf = request.cookies.get("yappo_partner_csrf", "")
+            header = request.headers.get("x-csrf-token", "")
+            expected = session_csrf(session, raw)
+            if not csrf or not header or csrf != header or csrf != expected:
+                raise HTTPException(status_code=403, detail="Сессия устарела. Обновите страницу")
+        drop_session(session, raw)
+        response.delete_cookie("yappo_partner", path="/")
+        response.delete_cookie("yappo_partner_csrf", path="/")
+        return {"ok": True}
+
+    @app.post("/api/partners/verify-email")
+    def partners_verify_email(body: PartnerCodeIn, partner=Depends(current_partner), session: Session = Depends(get_session)):
+        from app.partner_auth import confirm_email
 
         try:
-            user = consume_login(session, body.token)
+            confirm_email(session, partner, body.code)
         except ServiceError as error:
             _raise(error)
-        return {"token": _token(user)}
+        return {"ok": True}
+
+    @app.post("/api/partners/resend")
+    def partners_resend(partner=Depends(current_partner), session: Session = Depends(get_session)):
+        from app.partner_auth import phone_link, request_email_code
+
+        if partner.email and not partner.email_verified:
+            request_email_code(session, partner.email, "verify")
+            return {"ok": True, "need": "email"}
+        if partner.phone and not partner.phone_verified:
+            return {"ok": True, "need": "phone", "link": phone_link(session, partner, "verify")}
+        return {"ok": True}
+
+    @app.post("/api/partners/password/forgot")
+    def partners_forgot(body: PartnerCodeIn, request: Request, session: Session = Depends(get_session)):
+        from app.models import Partner
+        from app.partner_auth import normalize_phone, phone_link, request_email_code
+        from app.ratelimit import client_ip, limiter
+
+        _check_form_csrf(request)
+        if not limiter.allow(f"partner-reset:{client_ip(request)}", 5, 3600):
+            raise HTTPException(status_code=429, detail="Слишком много запросов. Попробуйте позже")
+        login = (body.login or "").strip()
+        if "@" in login:
+            try:
+                request_email_code(session, login, "reset")
+            except ServiceError:
+                return {"need": "email"}
+            return {"need": "email"}
+        try:
+            phone = normalize_phone(login)
+        except ServiceError:
+            return {"need": "phone"}
+        found = session.scalar(select(Partner).where(Partner.phone == phone))
+        if found is None:
+            return {"need": "phone"}
+        return {"need": "phone", "link": phone_link(session, found, "reset")}
+
+    @app.post("/api/partners/password/reset")
+    def partners_reset(body: PartnerCodeIn, request: Request, session: Session = Depends(get_session)):
+        from app.partner_auth import reset_with_code
+
+        _check_form_csrf(request)
+        try:
+            reset_with_code(session, body.login, body.code, body.password)
+        except ServiceError as error:
+            _raise(error)
+        return {"ok": True}
 
     @app.get("/api/partners/me")
     def partners_me(
         period: str = "half",
-        user: User = Depends(current_user),
+        partner=Depends(current_partner),
         session: Session = Depends(get_session),
     ):
         from app.partners import dashboard, partner_view
+
+        user = session.get(User, partner.user_id)
 
         now = datetime.utcnow()
         if period == "month":
@@ -1440,8 +1608,10 @@ def create_app() -> FastAPI:
             _raise(error)
 
     @app.post("/api/partners/apply")
-    def partners_apply(body: PartnerApplyIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+    def partners_apply(body: PartnerApplyIn, partner=Depends(current_partner), session: Session = Depends(get_session)):
         from app.partners import apply_for_program, partner_view
+
+        user = session.get(User, partner.user_id)
 
         try:
             apply_for_program(session, user, body.channel, body.audience)
@@ -1450,8 +1620,10 @@ def create_app() -> FastAPI:
         return partner_view(session, user)
 
     @app.post("/api/partners/links")
-    def partners_add_link(body: PartnerLinkIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+    def partners_add_link(body: PartnerLinkIn, partner=Depends(current_partner), session: Session = Depends(get_session)):
         from app.partners import add_link, partner_view
+
+        user = session.get(User, partner.user_id)
 
         try:
             add_link(session, user, body.title)
@@ -1460,8 +1632,10 @@ def create_app() -> FastAPI:
         return partner_view(session, user)
 
     @app.post("/api/partners/requisites")
-    def partners_requisites(body: PartnerPayIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+    def partners_requisites(body: PartnerPayIn, partner=Depends(current_partner), session: Session = Depends(get_session)):
         from app.partners import partner_view, save_requisites
+
+        user = session.get(User, partner.user_id)
 
         try:
             save_requisites(session, user, body.method, body.requisites)
@@ -1470,14 +1644,18 @@ def create_app() -> FastAPI:
         return partner_view(session, user)
 
     @app.get("/api/partners/payouts")
-    def partners_payouts(user: User = Depends(current_user), session: Session = Depends(get_session)):
+    def partners_payouts(partner=Depends(current_partner), session: Session = Depends(get_session)):
         from app.partners import partner_view, payout_history
+
+        user = session.get(User, partner.user_id)
 
         return {"items": payout_history(session, user), "profile": partner_view(session, user)}
 
     @app.post("/api/partners/payouts")
-    def partners_payout_request(body: PartnerPayoutIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+    def partners_payout_request(body: PartnerPayoutIn, partner=Depends(current_partner), session: Session = Depends(get_session)):
         from app.partners import partner_view, payout_history, request_payout
+
+        user = session.get(User, partner.user_id)
 
         try:
             request_payout(session, user, body.amount)

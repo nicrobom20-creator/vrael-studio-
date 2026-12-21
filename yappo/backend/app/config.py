@@ -59,6 +59,13 @@ class Settings(BaseSettings):
     partner_stars_fee_rate: str = "0.10"
     # Used only when a RollyPay payment does not include its own fee.
     partner_rollypay_fee_rate: str = "0.10"
+    partner_session_days: int = 14
+
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
 
     reminder_poll_seconds: int = 30
     webhook_max_age_seconds: int = 300

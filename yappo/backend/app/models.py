@@ -313,6 +313,20 @@ class Partner(Base):
     payout_requisites: Mapped[str] = mapped_column(String(255), default="")
     payouts_frozen: Mapped[bool] = mapped_column(Boolean, default=False)
     fraud_note: Mapped[str] = mapped_column(String(255), default="")
+    email: Mapped[str] = mapped_column(String(255), default="")
+    phone: Mapped[str] = mapped_column(String(20), default="")
+    password_hash: Mapped[str] = mapped_column(String(255), default="")
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    phone_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    verified_telegram_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    contact_token: Mapped[str] = mapped_column(String(64), default="")
+    contact_purpose: Mapped[str] = mapped_column(String(16), default="")
+    pending_chat: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    code_hash: Mapped[str] = mapped_column(String(64), default="")
+    code_expires: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    code_tries: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -370,6 +384,19 @@ class PartnerPayout(Base):
     status: Mapped[str] = mapped_column(String(16), default="requested")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class PartnerSession(Base):
+    """Cabinet session. The cookie stores the raw token; the database stores its hash."""
+
+    __tablename__ = "partner_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    partner_id: Mapped[int] = mapped_column(ForeignKey("partners.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    csrf: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class PartnerLogin(Base):

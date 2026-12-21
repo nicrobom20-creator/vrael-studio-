@@ -78,6 +78,30 @@ def _public_base() -> str:
     return (settings.public_base_url or settings.webapp_url or "").strip().rstrip("/")
 
 
+def partners_url(base: str | None = None) -> str:
+    root = (base if base is not None else _public_base()).strip().rstrip("/")
+    return f"{root}/partners" if root else "/partners"
+
+
+def bot_description(base: str | None = None) -> str:
+    """Learning pitch plus the partner line. Telegram allows 512 characters."""
+    text = f"{BOT_DESCRIPTION}\nСтать партнёром и получать 50%: {partners_url(base)}"
+    return text[:512]
+
+
+def bot_short_description(base: str | None = None) -> str:
+    """Short pitch with the partner URL when it still fits in 120 characters."""
+    url = partners_url(base)
+    for text in (
+        f"Язык в Telegram. Партнёрам 50%: {url}",
+        f"Партнёрам 50%: {url}",
+        "Язык в Telegram. Партнёрам 50% с каждой оплаты.",
+    ):
+        if len(text) <= 120:
+            return text
+    return "Язык в Telegram. Партнёрам 50% с каждой оплаты."[:120]
+
+
 def _stars_rows() -> list[list[InlineKeyboardButton]]:
     stars = stars_prices(get_settings())
     return [
@@ -187,6 +211,23 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
         )
         session.commit()
         payload = (command.args or "").strip()
+        if payload.startswith("pverify_") or payload.startswith("preset_"):
+            from app.partner_auth import begin_bot_contact
+            from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
+
+            token = payload.split("_", 1)[1]
+            purpose = "verify" if payload.startswith("pverify_") else "reset"
+            found = begin_bot_contact(session, token, message.chat.id, purpose)
+            if found is None:
+                await message.answer("Ссылка для подтверждения номера уже не действует. Запросите новую в кабинете.")
+                return
+            keyboard = ReplyKeyboardMarkup(
+                keyboard=[[KeyboardButton(text="Отправить номер", request_contact=True)]],
+                resize_keyboard=True,
+                one_time_keyboard=True,
+            )
+            await message.answer("Нажмите кнопку и отправьте номер, который указали в кабинете.", reply_markup=keyboard)
+            return
         if payload in {"paid", "fail"}:
             from app.services import sync_checkout
 
@@ -217,6 +258,24 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
         await message.answer(text, reply_markup=info_keyboard())
     finally:
         session.close()
+
+
+@router.message(F.contact)
+async def partner_contact(message: Message) -> None:
+    if message.contact is None or message.from_user is None:
+        return
+    if message.contact.user_id and message.contact.user_id != message.from_user.id:
+        await message.answer("Нужен именно ваш номер, с этого аккаунта.")
+        return
+    from app.partner_auth import confirm_contact
+
+    session = _session()
+    try:
+        text = confirm_contact(session, message.chat.id, message.contact.phone_number or "", message.from_user.id)
+    finally:
+        session.close()
+    if text:
+        await message.answer(text)
 
 
 @router.message(Command("help"))
@@ -407,58 +466,14 @@ async def cmd_subscription(message: Message) -> None:
 
 
 @router.message(Command("partner"))
-async def cmd_partner(message: Message, command: CommandObject) -> None:
-    if message.from_user is None:
-        return
-    from app.partners import apply_for_program, cabinet_url, issue_login
-    from app.services import ServiceError
-
-    session = _session()
-    try:
-        user, _joined = get_or_create_user(
-            session,
-            message.from_user.id,
-            message.from_user.username or "",
-            message.from_user.first_name or "",
-            "",
-        )
-        session.commit()
-        from sqlalchemy import select
-
-        from app.models import Partner
-
-        partner = session.scalar(select(Partner).where(Partner.user_id == user.id))
-        channel = (command.args or "").strip()
-        if partner is None or partner.status == "rejected":
-            if len(channel) < 2:
-                await message.answer(
-                    "Партнёрская программа Yappo: 50% чистой выручки с покупок по твоей ссылке.\n"
-                    "Чтобы оставить заявку, напиши название канала:\n"
-                    "/partner English Daily"
-                )
-                return
-            try:
-                apply_for_program(session, user, channel)
-            except ServiceError as error:
-                await message.answer(str(error.detail))
-                return
-            await message.answer(
-                "Заявку получили. Обычно смотрим канал в течение суток и пишем сюда, когда кабинет открыт."
-            )
-            return
-        if partner.status == "pending":
-            await message.answer("Заявка ещё на проверке. Как одобрим — пришлю ссылку в кабинет.")
-            return
-        if partner.status != "active":
-            await message.answer("Кабинет сейчас закрыт. Если это ошибка, напиши в @vraelstudio.")
-            return
-        token = issue_login(session, user)
-        await message.answer(
-            "Кабинет партнёра. Ссылка одноразовая и живёт 20 минут.\n"
-            f"{cabinet_url(token)}"
-        )
-    finally:
-        session.close()
+async def cmd_partner(message: Message) -> None:
+    base = _public_base().rstrip("/")
+    url = f"{base}/partners" if base.startswith("http") else "/partners"
+    await message.answer(
+        "Партнёрская программа Yappo: 50% чистой выручки с покупок по вашей ссылке.\n"
+        f"Регистрация и вход — по почте или телефону и паролю: {url}\n"
+        "Если входите по номеру, бот попросит отправить контакт. СМС нет."
+    )
 
 
 @router.message(Command("support"))

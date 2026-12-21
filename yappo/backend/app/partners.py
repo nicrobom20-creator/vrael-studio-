@@ -192,6 +192,10 @@ def accrue_for_payment(
         return "skip"
     if partner.user_id == buyer.id:
         return "skip"
+    if partner.verified_telegram_id and int(partner.verified_telegram_id) == int(buyer.telegram_id or 0):
+        return "skip"
+    if partner.email and buyer.email and partner.email.lower() == buyer.email.lower():
+        return "skip"
     if _same_requisites(partner, event):
         _freeze(partner, "Покупка с реквизитов партнёра")
         return "skip"
@@ -322,7 +326,10 @@ def apply_for_program(session: Session, user: User, channel: str, audience: int 
             existing.audience = max(0, int(audience or 0))
             existing.reviewed_at = None
             session.commit()
-            notify_owner(f"Заявка в партнёрку снова: {title}. Открой панель → Партнёры.")
+            notify_owner(
+                f"Заявка в партнёрку снова: {title}.",
+                [[{"text": "Одобрить", "callback_data": f"pa:ok:{existing.id}"}, {"text": "Отклонить", "callback_data": f"pa:no:{existing.id}"}]],
+            )
             return existing
         return existing
     row = Partner(
@@ -333,7 +340,10 @@ def apply_for_program(session: Session, user: User, channel: str, audience: int 
     )
     session.add(row)
     session.commit()
-    notify_owner(f"Новая заявка в партнёрку: {title}, @{user.username or user.telegram_id}. Открой панель → Партнёры.")
+    notify_owner(
+        f"Новая заявка в партнёрку: {title}, @{user.username or user.telegram_id}.",
+        [[{"text": "Одобрить", "callback_data": f"pa:ok:{row.id}"}, {"text": "Отклонить", "callback_data": f"pa:no:{row.id}"}]],
+    )
     return row
 
 
@@ -385,12 +395,29 @@ def _active(session: Session, user: User) -> Partner:
 
 
 def save_requisites(session: Session, user: User, method: str, requisites: str) -> Partner:
+    from app.partner_auth import luhn_ok, ton_ok
+
     partner = _active(session, user)
-    if method not in {"rub", "ton"}:
+    kind = (method or "").strip().lower()
+    if kind in {"card", "sbp"}:
+        kind = "rub"
+    if kind not in {"rub", "ton"}:
         _fail(400, "Способ выплаты: карта или СБП, либо USDT в сети TON")
     clean = " ".join((requisites or "").split())[:255]
-    if len(clean) < 4:
-        _fail(400, "Укажи реквизиты для выплаты")
+    if kind == "ton":
+        if not ton_ok(clean):
+            _fail(400, "Проверьте адрес TON. Он выглядит как EQ… или UQ…")
+    else:
+        digits = re.sub(r"\D", "", clean)
+        if luhn_ok(digits):
+            clean = digits
+        elif len(digits) in {10, 11}:
+            if len(digits) == 11 and digits.startswith("8"):
+                digits = "7" + digits[1:]
+            clean = "+" + digits
+            kind = "sbp"
+        else:
+            _fail(400, "Нужен номер карты или телефон для СБП")
     open_request = session.scalar(
         select(PartnerPayout.id).where(
             PartnerPayout.partner_id == partner.id,
@@ -399,7 +426,7 @@ def save_requisites(session: Session, user: User, method: str, requisites: str) 
     )
     if open_request:
         _fail(400, "Реквизиты можно сменить, когда нет заявки в работе")
-    partner.payout_method = method
+    partner.payout_method = kind
     partner.payout_requisites = clean
     session.commit()
     return partner
@@ -409,7 +436,7 @@ def request_payout(session: Session, user: User, amount: str = "", now: datetime
     partner = _active(session, user)
     if partner.payouts_frozen:
         _fail(403, "Выплаты на паузе: мы проверяем переходы. Напишите в поддержку.")
-    if not partner.payout_requisites or partner.payout_method not in {"rub", "ton"}:
+    if not partner.payout_requisites or partner.payout_method not in {"rub", "sbp", "ton"}:
         _fail(400, "Сначала укажи, куда выводить")
     moment = naive_utc(now)
     box = balances(session, partner.id, moment)
@@ -432,7 +459,13 @@ def request_payout(session: Session, user: User, amount: str = "", now: datetime
     session.add(row)
     session.commit()
     notify_owner(
-        f"Запрос выплаты: {partner.channel}, {_q(wanted)} ₽, { 'TON' if partner.payout_method == 'ton' else 'карта или СБП' }."
+        f"Запрос выплаты: {partner.channel}, {_q(wanted)} ₽, {'TON' if partner.payout_method == 'ton' else 'карта или СБП'}.",
+        [[
+            {"text": "Одобрить", "callback_data": f"pp:ok:{row.id}"},
+            {"text": "Отклонить", "callback_data": f"pp:no:{row.id}"},
+        ], [
+            {"text": "Выплачено", "callback_data": f"pp:paid:{row.id}"},
+        ]],
     )
     return row
 
@@ -498,16 +531,19 @@ def verify_login_widget(payload: dict, bot_token: str, *, now: float | None = No
     return abs(current - auth_date) <= 86400
 
 
-def notify_owner(text: str) -> None:
+def notify_owner(text: str, buttons: list | None = None) -> None:
     settings = get_settings()
     token = (settings.admin_bot_token or "").strip()
     chat = int(settings.owner_telegram_id or settings.admin_telegram_id or 0)
     if not token or not chat:
         return
+    payload: dict = {"chat_id": chat, "text": text[:500]}
+    if buttons:
+        payload["reply_markup"] = {"inline_keyboard": buttons}
     try:
         httpx.post(
             f"https://api.telegram.org/bot{token}/sendMessage",
-            json={"chat_id": chat, "text": text[:500]},
+            json=payload,
             timeout=8,
         )
     except httpx.HTTPError:
@@ -552,6 +588,11 @@ def partner_view(session: Session, user: User, now: datetime | None = None) -> d
     return {
         "status": partner.status,
         "channel": partner.channel,
+        "email": partner.email or "",
+        "phone": partner.phone or "",
+        "email_verified": bool(partner.email_verified),
+        "phone_verified": bool(partner.phone_verified),
+        "smtp": bool((settings.smtp_host or "").strip()),
         "audience": partner.audience or 0,
         "frozen": bool(partner.payouts_frozen),
         "fraud_note": partner.fraud_note or "",
