@@ -46,6 +46,11 @@ for (const font of ['inter-tight', 'onest']) {
       dir + font + '-' + subset + '.woff2',
     )
 }
+// The portrait composition uses only the central 60% of the landscape.
+await sharp('assets/horizon.webp')
+  .resize(900, 846, { fit: 'cover', position: 'centre' })
+  .webp({ quality: 85 })
+  .toFile(dir + 'horizon-small.webp')
 await sharp('assets/titan.webp')
   .resize(800)
   .webp({ quality: 90 })

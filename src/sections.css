@@ -1,3 +1,11 @@
+:root {
+  --landscape: url(horizon.webp);
+}
+@media (max-width: 760px) {
+  :root {
+    --landscape: url(horizon-small.webp);
+  }
+}
 /* Chapters */
 body {
   --bg: #030508;
@@ -268,7 +276,7 @@ body {
   z-index: -1;
   background:
     linear-gradient(#030508, #030508c2 35%, #03050855 70%, #030508),
-    url(horizon.webp) center bottom / cover;
+    var(--landscape) center bottom / cover;
 }
 .skills {
   color: #fff;
@@ -373,7 +381,7 @@ body {
 footer {
   background:
     linear-gradient(#030508 10%, #030508c7 45%, #02050e73 84%, #030508 100%),
-    url(horizon.webp) center bottom/cover;
+    var(--landscape) center bottom/cover;
 }
 .massive i {
   color: #f5f7ff;

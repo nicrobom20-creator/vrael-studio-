@@ -377,3 +377,10 @@ body:has(dialog[open]) {
     gap: 0.65em;
   }
 }
+
+@media (max-width: 760px) {
+  .backdrop img {
+    width: 100%;
+    left: 0;
+  }
+}

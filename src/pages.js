@@ -33,7 +33,7 @@ export function render(l, path, data) {
     `<div class="heading"><div><div class="label">${label}</div><h2>${h}</h2></div>${text ? `<p>${text}</p>` : ''}</div>`
   const hero = `<div id="intro" hidden><div>${mark.replace('<path', '<defs><linearGradient id="silver" x2="1" y2="1"><stop stop-color="#fff"/><stop offset=".5" stop-color="#7489a3"/><stop offset=".7" stop-color="white"/><stop offset="1" stop-color="#4169ff"/></linearGradient></defs><path')}<span>VRAEL STUDIO</span><progress max="2" value="0"></progress></div><button>${t('Пропустить', 'Skip')} ${arrow()}</button></div>
  <section class="hero">
- <div class="backdrop"><img fetchpriority="high" src="${asset('horizon.webp')}" alt=""></div>
+ <div class="backdrop"><picture><source media="(max-width: 760px)" srcset="${asset('horizon-small.webp')}"><img fetchpriority="high" src="${asset('horizon.webp')}" alt=""></picture></div>
  <div class="stage">
  <div class="mast">
  <h1 aria-label="VRAEL Studio"><span>${letters('VRAEL')}</span><span>${letters('STUDIO')}</span></h1>
@@ -136,6 +136,7 @@ export function render(l, path, data) {
   return `<!doctype html><html lang="${l ? 'en' : 'ru'}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">${path === '404.html' ? '<meta name="robots" content="noindex">' : ''}<meta name="theme-color" content="#07080A">
  <title>${heading}</title><meta name="description" content="${desc}"><link rel="canonical" href="${canonical}">${['ru', 'en'].map((a, i) => `<link rel="alternate" hreflang="${a}" href="${studio.url}${i ? 'en/' : ''}${path}">`).join('')}
  <meta property="og:title" content="${heading}"><meta property="og:type" content="website"><meta property="og:locale" content="${t('ru_RU', 'en_US')}"><meta property="og:description" content="${desc}"><meta property="og:url" content="${canonical}"><meta property="og:image" content="${og}"><meta name="twitter:card" content="summary_large_image">
+ ${!path ? `<link rel="preload" href="${asset('horizon-small.webp')}" as="image" media="(max-width: 760px)" fetchpriority="high"><link rel="preload" href="${asset('horizon.webp')}" as="image" media="(min-width: 761px)" fetchpriority="high">` : ''}
  <link rel="icon" href="${asset('v.svg')}"><link rel="preload" href="${asset('inter-tight-latin.woff2')}" as="font" type="font/woff2" crossorigin>
  <link rel="preload" href="${asset('onest-latin.woff2')}" as="font" type="font/woff2" crossorigin>
  ${!l ? `<link rel="preload" href="${asset('onest-cyrillic.woff2')}" as="font" type="font/woff2" crossorigin>` : ''}
