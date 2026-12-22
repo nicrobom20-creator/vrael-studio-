@@ -18,7 +18,7 @@ from aiogram.types import (
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.db import SessionLocal
+from app import db as database
 from app.reminders import is_reminder_due, local_today, parrot_daily_text
 from app.services import DEMO_ID_BASE, ServiceError, admin_stats, get_or_create_user, render_stats
 from app.stars import apply_stars_success, create_stars_invoice, raw_update, stars_prices, validate_stars_pre_checkout
@@ -247,9 +247,9 @@ async def send_premium_reminder(user, text: str) -> str:
 
 
 def _session() -> Session:
-    if SessionLocal is None:
+    if database.SessionLocal is None:
         raise RuntimeError("database is not ready")
-    return SessionLocal()
+    return database.SessionLocal()
 
 
 @router.message(CommandStart())
@@ -746,3 +746,14 @@ async def on_stars_paid(message: Message) -> None:
                 await notify_premium_activated(owner)
     finally:
         session.close()
+
+FALLBACK_TEXT = (
+    "Уроки, диалоги и мини-игры открываются в приложении Yappo — нажмите «🦊 Открыть Yappo» ниже.\n\n"
+    "Если у вас есть промокод, отправьте /promo КОД.\n"
+    "Список всех команд: /help"
+)
+
+
+@router.message(F.text)
+async def on_fallback_text(message: Message) -> None:
+    await message.answer(FALLBACK_TEXT, reply_markup=start_keyboard())

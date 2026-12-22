@@ -30,7 +30,8 @@ from app.admin_service import (
     user_card,
 )
 from app.config import get_settings
-from app.db import SessionLocal, get_session, init_db
+from app import db as database
+from app.db import get_session, init_db
 from app.models import Payment, User
 from app.payments import apply_payment_event
 from app.practice import grade_placement, placement_questions
@@ -421,8 +422,8 @@ async def _reminder_loop(stop: asyncio.Event) -> None:
 
     settings = get_settings()
     while not stop.is_set():
-        if SessionLocal is not None and settings.bot_token:
-            session = SessionLocal()
+        if database.SessionLocal is not None and settings.bot_token:
+            session = database.SessionLocal()
             try:
                 await dispatch_reminders(get_bot(), session)
                 from app.bot import dispatch_care
@@ -1375,8 +1376,8 @@ def create_app() -> FastAPI:
         refunded = ((data.get("message") or {}).get("refunded_payment")) or None
         if isinstance(refunded, dict) and refunded.get("telegram_payment_charge_id"):
             payer = ((data.get("message") or {}).get("from") or {}).get("id")
-            if payer and SessionLocal is not None:
-                refund_session = SessionLocal()
+            if payer and database.SessionLocal is not None:
+                refund_session = database.SessionLocal()
                 try:
                     from app.stars import apply_stars_refund
 
@@ -2048,14 +2049,15 @@ def create_app() -> FastAPI:
 
 def configure_logging() -> None:
     """Uvicorn does not show INFO from app loggers unless they have their own handler."""
-    log = logging.getLogger("yappo")
-    log.setLevel(logging.INFO)
-    if not any(getattr(handler, "_yappo", False) for handler in log.handlers):
-        handler = logging.StreamHandler()
-        handler.setLevel(logging.INFO)
-        handler.setFormatter(logging.Formatter("%(levelname)s %(name)s %(message)s"))
-        handler._yappo = True  # type: ignore[attr-defined]
-        log.addHandler(handler)
+    for name, level in (("yappo", logging.INFO), ("aiogram", logging.WARNING)):
+        log = logging.getLogger(name)
+        log.setLevel(level)
+        if not any(getattr(handler, "_yappo", False) for handler in log.handlers):
+            handler = logging.StreamHandler()
+            handler.setLevel(level)
+            handler.setFormatter(logging.Formatter("%(levelname)s %(name)s %(message)s"))
+            handler._yappo = True  # type: ignore[attr-defined]
+            log.addHandler(handler)
 
 
 configure_logging()
