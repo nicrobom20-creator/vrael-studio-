@@ -28,7 +28,7 @@ export function SettingsScreen() {
   const { user, config, setUser, notify } = useApp();
   const navigate = useNavigate();
   const initial = splitTime(user?.reminder_time || "19:30");
-  const [goal, setGoal] = useState(user?.daily_goal || 15);
+  const [goal, setGoal] = useState(Math.max(5, Math.min(45, user?.daily_goal || 15)));
   const [hour, setHour] = useState(initial.hour);
   const [minute, setMinute] = useState(initial.minute);
   const [zone, setZone] = useState(user?.timezone || "Europe/Moscow");
@@ -77,11 +77,31 @@ export function SettingsScreen() {
       </header>
       <p className="fine" style={{ marginTop: 10 }}>Напоминание придёт в голосе спутника, если в этот день ещё не было испытания. Часовой пояс по умолчанию — Москва.</p>
       <div className="settings-goals">
-        {[5, 10, 15, 20, 30, 45, 60].map((minutes) => (
-          <button key={minutes} type="button" onClick={() => setGoal(minutes)} className={`age-choice ${goal === minutes ? "is-on" : ""}`}>
-            {minutes === 60 ? "1 ч" : `${minutes} мин`}
+        {[5, 10, 15, 20, 30, 45].map((m) => (
+          <button key={m} type="button" onClick={() => setGoal(m)} className={`age-choice ${goal === m ? "is-on" : ""}`}>
+            {m === 60 ? "1 ч" : `${m} мин`}
           </button>
         ))}
+      </div>
+      <div className="settings-custom-goal">
+        <span>Своё время (5–45 мин)</span>
+        <div className="onb-stepper">
+          <button type="button" aria-label="Уменьшить на 5 минут" onClick={() => setGoal((v) => Math.max(5, v - 5))}>−</button>
+          <input
+            type="number"
+            inputMode="numeric"
+            min={5}
+            max={45}
+            aria-label="Цель дня в минутах"
+            value={goal}
+            onChange={(event) => {
+              const n = parseInt(event.target.value, 10);
+              if (!Number.isNaN(n)) setGoal(Math.max(5, Math.min(45, n)));
+            }}
+          />
+          <span className="onb-stepper-unit">мин</span>
+          <button type="button" aria-label="Увеличить на 5 минут" onClick={() => setGoal((v) => Math.min(45, v + 5))}>+</button>
+        </div>
       </div>
       <label className="settings-label">
         Время

@@ -53,11 +53,14 @@
 .night .flat-nav {
   width: calc(100% - 28px);
   max-width: 452px;
-  bottom: 12px;
-  height: 70px;
-  border-radius: 26px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(12, 16, 42, 0.88);
+  bottom: max(12px, env(safe-area-inset-bottom));
+  height: auto;
+  min-height: 68px;
+  padding: 8px 6px;
+  border-radius: 24px;
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  background: rgba(20, 26, 58, 0.94);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(16px);
 }
 .night .flat-tab { color: #7f89c2; font-weight: 650; }
@@ -684,4 +687,291 @@
 @media (prefers-reduced-motion: reduce) {
   .speak-wave i, .nw-parrot, .post-card, .chest-lid, .chest-glow { animation: none !important; transition: none !important; }
   .post-card { transform: none; }
+}
+
+/* Onboarding v2: progress bar, single-column time cards, custom stepper */
+.onb-progress-wrap {
+  margin-bottom: 14px;
+}
+.onb-progress {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.onb-progress i {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: #2a3060;
+  transition: background 0.2s ease;
+}
+.onb-progress i.is-on {
+  background: #79d13c;
+}
+.onb-step {
+  font-size: 13px;
+  color: rgba(255, 245, 222, 0.6);
+  font-weight: 600;
+}
+.onb-time-list {
+  display: grid;
+  gap: 10px;
+}
+.onb-time-opt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 18px;
+  text-align: left;
+  cursor: pointer;
+}
+.onb-time-num {
+  font-family: Unbounded, Onest, sans-serif;
+  font-size: 20px;
+  font-weight: 800;
+  width: 40px;
+  text-align: center;
+  flex: none;
+}
+.onb-time-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.onb-time-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  font-size: 15px;
+  color: #f3f5ff;
+  flex-wrap: nowrap;
+}
+.onb-time-sub {
+  font-size: 13px;
+  color: rgba(243, 245, 255, 0.65);
+}
+.onb-hit {
+  display: inline-block;
+  font-size: 11px;
+  line-height: 1;
+  background: #ffc22e;
+  color: #161b3d;
+  padding: 4px 8px;
+  border-radius: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+  flex: none;
+}
+.onb-radio {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid #4b507a;
+  flex: none;
+}
+.onb-radio.is-on {
+  background: #79d13c;
+  border-color: #79d13c;
+  box-shadow: 0 0 0 3px rgba(121, 209, 60, 0.22);
+}
+.onb-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #0b0e22;
+  border: 1.5px solid #2a3060;
+  border-radius: 12px;
+  padding: 4px 6px;
+  flex: none;
+}
+.onb-stepper button {
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 8px;
+  background: #2a3060;
+  color: #f3f5ff;
+  font-weight: 800;
+  font-size: 16px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.onb-stepper input {
+  width: 34px;
+  background: transparent;
+  border: none;
+  color: #f3f5ff;
+  font-weight: 800;
+  font-size: 13px;
+  text-align: center;
+  outline: none;
+  -moz-appearance: textfield;
+}
+.onb-stepper input::-webkit-outer-spin-button,
+.onb-stepper input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.onb-stepper-unit {
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(243, 245, 255, 0.7);
+  margin-right: 2px;
+}
+.onb-time-hint {
+  margin: 4px 0 0;
+  text-align: center;
+  font-size: 13px;
+  color: rgba(243, 245, 255, 0.6);
+}
+.settings-custom-goal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* Home screen v2 */
+.nw-home {
+  padding-bottom: calc(112px + env(safe-area-inset-bottom));
+}
+.nw-home-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.nw-home-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 14px;
+  border-radius: 16px;
+  background: rgba(20, 26, 58, 0.9);
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  color: #f3f5ff;
+  font-weight: 800;
+  font-size: 14px;
+}
+.nw-home-icon {
+  min-width: 44px;
+  padding: 9px 12px;
+  cursor: pointer;
+}
+.nw-home-card {
+  width: 100%;
+  background: rgba(20, 26, 58, 0.92);
+  border: 1.5px solid #2a3060;
+  border-radius: 20px;
+  padding: 16px;
+  margin-bottom: 12px;
+  color: #f3f5ff;
+  text-align: left;
+}
+.nw-goal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 800;
+  font-size: 15px;
+}
+.nw-goal-bar {
+  height: 10px;
+  background: #2a3060;
+  border-radius: 6px;
+  margin-top: 10px;
+  overflow: hidden;
+}
+.nw-goal-bar i {
+  display: block;
+  height: 100%;
+  background: #79d13c;
+  border-radius: 6px;
+  transition: width 0.25s ease;
+}
+.nw-hero-card {
+  background: linear-gradient(135deg, rgba(31, 74, 26, 0.92), rgba(20, 26, 58, 0.96));
+  border-color: #79d13c;
+}
+.nw-hero-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: rgba(243, 245, 255, 0.72);
+}
+.nw-hero-card h2 {
+  margin: 6px 0 4px;
+  font-family: Unbounded, Onest, sans-serif;
+  font-size: 19px;
+  line-height: 1.25;
+  font-weight: 800;
+}
+.nw-hero-sub {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: rgba(243, 245, 255, 0.72);
+}
+.nw-home-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.nw-home-grid .nw-home-card {
+  margin-bottom: 0;
+}
+.nw-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+}
+.nw-tile-title {
+  display: block;
+  font-weight: 800;
+  font-size: 15px;
+  color: #f3f5ff;
+}
+.nw-tile small {
+  display: block;
+  font-weight: 400;
+  font-size: 12px;
+  color: rgba(243, 245, 255, 0.62);
+}
+.nw-map-toggle {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.nw-map-chevron {
+  font-size: 16px;
+  color: rgba(243, 245, 255, 0.65);
+}
+.nw-map-drawer {
+  margin-top: 4px;
+  padding-top: 4px;
+}
+.nw-home-bubble {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(255, 245, 222, 0.08);
+  font-size: 13px;
+  color: rgba(255, 245, 222, 0.85);
 }

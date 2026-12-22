@@ -24,7 +24,23 @@ const GOALS = [
   ["fun", "Для души"],
 ] as const;
 
-const MINUTES = [5, 10, 15];
+const TIME_OPTIONS = [
+  { value: 5, title: "Лёгкий темп", sub: "1 короткий урок в день" },
+  { value: 10, title: "Оптимально", sub: "Урок + повторение слов", badge: "ХИТ" },
+  { value: 15, title: "Интенсив", sub: "Урок, слова и разговор" },
+] as const;
+
+const STEP_INDEX: Partial<Record<Phase, number>> = {
+  langs: 1,
+  goal: 2,
+  level: 3,
+  time: 4,
+};
+
+function clampMinutes(value: number): number {
+  if (!Number.isFinite(value)) return 10;
+  return Math.max(5, Math.min(45, Math.round(value)));
+}
 
 type Phase = "age" | "langs" | "level" | "goal" | "time" | "ask" | "quiz" | "results" | "account" | "trial";
 type AgeBand = "under14" | "teen" | "adult";
@@ -51,7 +67,9 @@ export function Onboarding() {
   const [languages, setLanguages] = useState<string[]>(["en"]);
   const [level, setLevel] = useState("start");
   const [goal, setGoal] = useState("fun");
-  const [minutes, setMinutes] = useState(15);
+  const [minutes, setMinutes] = useState(10);
+  const [customMode, setCustomMode] = useState(false);
+  const [customMinutes, setCustomMinutes] = useState(25);
   const [mascot, setMascot] = useState<MascotId>("parrot");
   const [questions, setQuestions] = useState<Question[]>([]);
   const [quizAt, setQuizAt] = useState(0);
@@ -310,6 +328,16 @@ export function Onboarding() {
   return (
     <div className="onboard-night relative min-h-[var(--tg-viewport-stable-height,100dvh)] overflow-hidden">
       <div className="relative z-10 flex min-h-[var(--tg-viewport-stable-height,100dvh)] flex-col px-4 pb-[calc(28px+env(safe-area-inset-bottom))] pt-[max(16px,env(safe-area-inset-top))]">
+        {STEP_INDEX[phase] && (
+          <div className="onb-progress-wrap">
+            <div className="onb-progress" aria-hidden>
+              {[1, 2, 3, 4].map((step) => (
+                <i key={step} className={step <= (STEP_INDEX[phase] || 0) ? "is-on" : ""} />
+              ))}
+            </div>
+            <div className="onb-step">Шаг {STEP_INDEX[phase]} из 4</div>
+          </div>
+        )}
         <div className="flex items-end gap-3">
           <div className="h-28 w-24 shrink-0">
             <Companion mascot={mascotNow} pose={phase === "results" ? "celebrate" : "wave"} />
@@ -318,7 +346,7 @@ export function Onboarding() {
             {prompt}
           </motion.div>
         </div>
-        <div className="mt-4 flex-1 overflow-y-auto">
+        <div className={phase === "time" ? "mt-4" : "mt-4 flex-1 overflow-y-auto"}>
           {phase === "langs" && (
             <div className="grid gap-2">
               {(config?.languages || [{ code: "en", name: "Английский", native: "English", city: "Лондон", country: "", tts: "en-GB", available: true }]).map((item) => {
@@ -356,18 +384,114 @@ export function Onboarding() {
             </div>
           )}
           {phase === "time" && (
-            <div className="grid grid-cols-2 gap-2">
-              {MINUTES.map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={minutes === value}
-                  onClick={() => { haptic("select"); setMinutes(value); }}
-                  className={`choice-btn px-3 py-3 ${minutes === value ? "choice-on" : ""}`}
-                >
-                  {value === 60 ? "1 час и более" : `${value} мин`}
-                </button>
-              ))}
+            <div className="onb-time-list">
+              {TIME_OPTIONS.map((opt) => {
+                const active = !customMode && minutes === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      haptic("select");
+                      setCustomMode(false);
+                      setMinutes(opt.value);
+                    }}
+                    className={`choice-btn onb-time-opt ${active ? "choice-on" : ""}`}
+                  >
+                    <span className="onb-time-num">{opt.value}</span>
+                    <span className="onb-time-body">
+                      <span className="onb-time-title">
+                        {opt.title}
+                        {"badge" in opt && opt.badge && <span className="onb-hit">{opt.badge}</span>}
+                      </span>
+                      <span className="onb-time-sub">{opt.sub}</span>
+                    </span>
+                    <span className={`onb-radio ${active ? "is-on" : ""}`} aria-hidden />
+                  </button>
+                );
+              })}
+              <div
+                role="button"
+                tabIndex={0}
+                aria-pressed={customMode}
+                onClick={() => {
+                  haptic("select");
+                  setCustomMode(true);
+                  setMinutes(customMinutes);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    haptic("select");
+                    setCustomMode(true);
+                    setMinutes(customMinutes);
+                  }
+                }}
+                className={`choice-btn onb-time-opt onb-time-custom ${customMode ? "choice-on" : ""}`}
+              >
+                <span className="onb-time-num" aria-hidden>✎</span>
+                <span className="onb-time-body">
+                  <span className="onb-time-title">Своё время</span>
+                  <span className="onb-time-sub">5–45 мин в день</span>
+                </span>
+                <div className="onb-stepper" onClick={(event) => event.stopPropagation()}>
+                  <button
+                    type="button"
+                    aria-label="Уменьшить на 5 минут"
+                    onClick={() => {
+                      haptic("select");
+                      const next = clampMinutes(customMinutes - 5);
+                      setCustomMinutes(next);
+                      setCustomMode(true);
+                      setMinutes(next);
+                    }}
+                  >
+                    −
+                  </button>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={5}
+                    max={45}
+                    aria-label="Своё время в минутах"
+                    value={customMinutes}
+                    onFocus={() => {
+                      setCustomMode(true);
+                      setMinutes(customMinutes);
+                    }}
+                    onChange={(event) => {
+                      const raw = parseInt(event.target.value, 10);
+                      if (!Number.isNaN(raw)) {
+                        const clamped = clampMinutes(raw);
+                        setCustomMinutes(raw > 45 ? 45 : raw < 1 ? 5 : raw);
+                        setCustomMode(true);
+                        setMinutes(clamped);
+                      }
+                    }}
+                    onBlur={() => {
+                      const clamped = clampMinutes(customMinutes);
+                      setCustomMinutes(clamped);
+                      if (customMode) setMinutes(clamped);
+                    }}
+                  />
+                  <span className="onb-stepper-unit">мин</span>
+                  <button
+                    type="button"
+                    aria-label="Увеличить на 5 минут"
+                    onClick={() => {
+                      haptic("select");
+                      const next = clampMinutes(customMinutes + 5);
+                      setCustomMinutes(next);
+                      setCustomMode(true);
+                      setMinutes(next);
+                    }}
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+              <p className="onb-time-hint">Цель можно поменять в любой момент в профиле</p>
             </div>
           )}
           {phase === "quiz" && questions[quizAt] && (
@@ -445,7 +569,7 @@ export function Onboarding() {
           {phase === "langs" && <GoldButton onClick={() => setPhase("goal")}>Дальше</GoldButton>}
           {phase === "goal" && <GoldButton onClick={() => setPhase("level")}>Дальше</GoldButton>}
           {phase === "level" && <GoldButton onClick={() => setPhase("time")}>Дальше</GoldButton>}
-          {phase === "time" && <GoldButton disabled={busy} onClick={() => void beginFirstLesson(false)}>{busy ? "Открываем урок…" : "Начать первый урок"}</GoldButton>}
+          {phase === "time" && <GoldButton disabled={busy} onClick={() => void beginFirstLesson(false)}>{busy ? "Открываем урок…" : "Начать первый урок →"}</GoldButton>}
           {phase === "langs" && (
             <button type="button" className="text-sm text-cream/60" disabled={busy} onClick={() => void beginFirstLesson(false)}>Пропустить</button>
           )}

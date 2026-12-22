@@ -57,3 +57,56 @@ def test_onboarding_ios_safe_area_and_night_button_feedback():
     # Haptic helper must never throw and block button onClick handlers
     haptic_fn = api_ts.split("export function haptic", 1)[1]
     assert "try {" in haptic_fn and "catch" in haptic_fn
+
+
+def test_onboarding_and_settings_custom_daily_goal(client):
+    auth = client.post("/api/auth/demo", json={"device_id": "custom-goal-device-01"})
+    assert auth.status_code == 200
+    headers = {"Authorization": f"Bearer {auth.json()['token']}"}
+
+    for minutes in (5, 25, 45):
+        res = client.post(
+            "/api/onboarding",
+            headers=headers,
+            json={
+                "language": "en",
+                "mascot": "parrot",
+                "daily_goal": minutes,
+                "reminder_time": "19:00",
+                "timezone": "Europe/Moscow",
+                "english_level": "start",
+                "study_goal": "fun",
+                "languages": ["en"],
+                "placement_level": "start",
+                "age_band": "adult",
+                "consent_terms": True,
+                "consent_voice": True,
+                "reminders": False,
+            },
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["daily_goal"] == minutes
+        me = client.get("/api/me", headers=headers)
+        assert me.status_code == 200
+        assert me.json()["daily_goal"] == minutes
+
+    # Settings PATCH accepts custom values 5..120
+    patch_ok = client.patch("/api/settings", headers=headers, json={"daily_goal": 42})
+    assert patch_ok.status_code == 200, patch_ok.text
+    assert patch_ok.json()["daily_goal"] == 42
+
+    # Out-of-range values are rejected with 400 or 422
+    for bad in (0, 4, -10, 46, 60, 120):
+        res_onb = client.post(
+            "/api/onboarding",
+            headers=headers,
+            json={
+                "language": "en",
+                "mascot": "parrot",
+                "daily_goal": bad,
+                "timezone": "Europe/Moscow",
+            },
+        )
+        assert res_onb.status_code in (400, 422), (bad, res_onb.status_code, res_onb.text)
+        res_set = client.patch("/api/settings", headers=headers, json={"daily_goal": bad})
+        assert res_set.status_code in (400, 422), (bad, res_set.status_code, res_set.text)

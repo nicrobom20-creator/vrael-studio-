@@ -43,7 +43,8 @@ _CLOCK = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _LEVELS = {"start", "words", "base", "talk", "confident"}
 _STUDY_GOALS = {"people", "fun", "growth", "travel", "family", "career", "other"}
-_MINUTES = {5, 10, 15, 20, 30, 45, 60}
+MIN_DAILY_GOAL = 5
+MAX_DAILY_GOAL = 45
 DEMO_ID_BASE = 9_000_000_000_000
 
 
@@ -517,8 +518,8 @@ def _apply_profile(user: User, data: dict, *, require: bool, session: Session | 
                 raise ServiceError(403, "Этот спутник открывается промокодом партнёра")
         user.mascot = mascot
     if goal is not None:
-        if goal not in _MINUTES:
-            raise ServiceError(400, "Цель — 5, 10, 15, 20, 30, 45 или 60 минут")
+        if isinstance(goal, bool) or not isinstance(goal, int) or not (MIN_DAILY_GOAL <= goal <= MAX_DAILY_GOAL):
+            raise ServiceError(400, f"Цель — от {MIN_DAILY_GOAL} до {MAX_DAILY_GOAL} минут в день")
         user.daily_goal = goal
     level = data.get("english_level", None)
     if level:
