@@ -1,126 +1,105 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { api } from "../api";
 import { openLegal } from "./LegalScreen";
-import { Companion } from "../components/Companion";
-import { MuteButton } from "../components/Shell";
-import { Atmosphere } from "../components/World";
-import { premiumStatusLine } from "../lib/premium";
-import { StarsPayActions, StarsPlanTiles, useStarsCheckout, useStarsPrices } from "../components/StarsCheckout";
-import type { StarsPlan } from "../lib/stars";
 import { useApp } from "../state";
-import type { MascotId } from "../types";
+import type { Chapter, PathData } from "../types";
+import { PromoRedeem } from "../components/PromoRedeem";
+
+const LEVEL_NAME: Record<string, string> = {
+  start: "A1",
+  words: "A1",
+  base: "A2",
+  talk: "A2",
+  confident: "B1",
+};
 
 export function ProfileScreen() {
   const { user } = useApp();
-  const [plan, setPlan] = useState<StarsPlan>("year");
-  const { starsPrices, starsPricesState } = useStarsPrices();
-  const { busy, starsNote, checking, pay, payStars } = useStarsCheckout(plan);
+  const navigate = useNavigate();
+  const [chapters, setChapters] = useState<Chapter[]>([]);
+
+  useEffect(() => {
+    api<PathData>("/api/path").then((data) => setChapters(data.chapters)).catch(() => undefined);
+  }, [user?.language]);
+
   if (!user) return null;
-  const mascot = (user.mascot || "parrot") as MascotId;
   const ratio = user.level_goal ? Math.min(100, (user.level_xp / user.level_goal) * 100) : 0;
+  const ring = 264 - (264 * ratio) / 100;
+  const week = user.home?.week?.days || [];
+  const cefr = user.level_override || user.cefr || LEVEL_NAME[user.english_level] || (user.level >= 7 ? "A2" : "A1");
+  const rank = user.level >= 10 ? "Капитан" : user.level >= 7 ? "Путешественник" : user.level >= 4 ? "Гость" : "Новичок";
+
   return (
-    <Atmosphere language={user.language}>
-      <div className="px-4 pb-28 pt-[max(18px,env(safe-area-inset-top))]">
-        <div className="glass flex items-center gap-3 p-4">
-          <div className="h-24 w-24">
-            <Companion mascot={mascot} pose="celebrate" outfit={user.outfit} pet={user.pet?.code} tint={user.look?.tint} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-2">
-              <div className="font-display text-3xl leading-none">{user.name}</div>
-              <MuteButton />
-            </div>
-            <div className="mt-1 text-sm text-gold2">{user.mascot_name} · {user.language_name}</div>
-            {user.public_id && <div className="mt-1 text-[11px] text-cream/60">Аккаунт {user.public_id}</div>}
-            {user.pet && <div className="mt-1 text-[11px] text-cream/70">Питомец: {user.pet.title}{user.look?.name ? ` · ${user.look.name}` : ""}</div>}
-            <div className="mt-2 text-xs text-cream/70">Уровень {user.level}</div>
-            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/10">
-              <div className="h-full bg-gradient-to-r from-[#f6e6bf] to-[#b8893e]" style={{ width: `${ratio}%` }} />
-            </div>
-            <div className="mt-1 text-[11px] text-cream/55">{user.level_xp} / {user.level_goal} XP</div>
-          </div>
+    <div className="profile-night">
+      <header className="screen-top">
+        <h1 className="screen-title">Профиль</h1>
+        <button type="button" className="nw-icon" style={{ marginLeft: "auto" }} onClick={() => navigate("/settings")} aria-label="Настройки">⚙</button>
+      </header>
+      <div className="glass-card" style={{ marginTop: 16, display: "flex", gap: 14, alignItems: "center" }}>
+        <div style={{ position: "relative", width: 92, height: 92 }}>
+          <svg width="92" height="92" viewBox="0 0 92 92" aria-hidden>
+            <circle cx="46" cy="46" r="42" fill="none" stroke="rgba(255,255,255,.12)" strokeWidth="6" />
+            <circle cx="46" cy="46" r="42" fill="none" stroke="#6bf5a0" strokeWidth="6" strokeLinecap="round" strokeDasharray="264" strokeDashoffset={ring} transform="rotate(-90 46 46)" />
+          </svg>
+          <img src="/mascots/parrot-idle.webp" alt="" style={{ position: "absolute", width: 58, left: 17, top: 16 }} />
+          <b style={{ position: "absolute", right: -4, bottom: -2, background: "#ffc94a", color: "#3a2400", borderRadius: 10, padding: "2px 6px", fontSize: 12 }}>Ур. {user.level}</b>
         </div>
-        {user.premium ? (
-          <div className="mt-3 glass border border-[#e7c98a] p-4">
-            <div className="font-display text-3xl leading-tight text-gold2">
-              {premiumStatusLine(user)}
-            </div>
-            <p className="mt-2 text-sm text-cream/75">Уроки, подсказки и звонки без дневного потолка.</p>
-            <Link to="/premium" className="mt-3 inline-block text-sm text-gold2 underline">Продлить</Link>
-          </div>
-        ) : (
-          <div className="mt-3 glass border border-[#e7c98a] p-4">
-            <div className="font-display text-3xl leading-tight">Купить Premium</div>
-            <ul className="mt-3 space-y-1 text-sm text-cream/80">
-              <li>Уроки и разговоры без дневного лимита</li>
-              <li>10 подсказок в день и 15 минут звонка</li>
-              <li>Плащ, корона и фонарь в гардеробе</li>
-            </ul>
-            {starsNote && (
-              <div className="mt-3 text-sm text-cream" role="status">
-                {starsNote}
-              </div>
-            )}
-            <div className="mt-5">
-              <StarsPlanTiles plan={plan} onPlan={setPlan} starsPrices={starsPrices} starsPricesState={starsPricesState} />
-            </div>
-            <StarsPayActions
-              busy={busy}
-              checking={checking}
-              onStars={() => void payStars()}
-              onCard={() => void pay()}
-            />
-          </div>
-        )}
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <Link className="gold-btn grid h-11 place-items-center text-sm" to="/shop">Гардероб</Link>
-          <Link className="choice-btn grid place-items-center text-sm" to="/creator">Образ</Link>
-          <Link className="choice-btn grid place-items-center py-3 text-sm" to="/words">Мои слова</Link>
-          <Link className="choice-btn grid place-items-center py-3 text-sm" to="/league">Лига</Link>
-          <Link className="choice-btn grid place-items-center py-3 text-sm" to="/duel">Дуэль</Link>
-          <Link className="choice-btn grid place-items-center py-3 text-sm" to="/chest">Сундук</Link>
-          <Link className="choice-btn col-span-2 grid place-items-center py-3 text-sm" to="/certificate">Грамота</Link>
+        <div style={{ flex: 1 }}>
+          <h2 style={{ margin: 0 }}>{user.name}</h2>
+          <p className="fine">Уровень {cefr} · «{rank}»</p>
+          <div className="bar"><i style={{ width: `${ratio}%`, background: "linear-gradient(90deg,#8b7cff,#6bf5a0)" }} /></div>
+          <p className="fine">Опыт {user.level_xp} / {user.level_goal}</p>
         </div>
-        <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-          <Stat label="Серия" value={`🔥 ${user.streak}`} />
-          <Stat label="Опыт" value={`${user.xp}`} />
-          <Stat label="Минуты" value={`${user.usage.studied_minutes}`} />
-        </div>
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <Link className="glass p-3" to="/friends">Друзья и ссылка</Link>
-          <Link className="glass p-3" to="/board">Рейтинг</Link>
-          <Link className="glass p-3" to="/settings">Напоминания</Link>
-          <Link className="glass p-3" to="/quests">Квесты дня</Link>
-        </div>
-        {user.access && (
-          <Link className="gold-btn mt-4 grid h-11 place-items-center text-sm" to="/admin">Админ-панель</Link>
-        )}
-        <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs text-cream/60">
-          <button type="button" className="underline" onClick={() => openLegal("/pricing")}>Тарифы</button>
-          <button type="button" className="underline" onClick={() => openLegal("/privacy")}>Политика</button>
-          <button type="button" className="underline" onClick={() => openLegal("/terms")}>Соглашение</button>
-          <button type="button" className="underline" onClick={() => openLegal("/support")}>Поддержка</button>
-        </div>
-        <h2 className="mt-6 font-display text-3xl">Знаки пути</h2>
-        <div className="mt-3 grid grid-cols-2 gap-2 pb-4">
-          {user.achievements.map((item) => (
-            <article key={item.code} className={`glass p-3 ${item.unlocked ? "" : "opacity-45"}`}>
-              <div className="text-gold2">{item.unlocked ? "✦" : "·"}</div>
-              <div className="mt-1 font-medium">{item.title}</div>
-              <div className="text-xs text-cream/65">{item.text}</div>
-            </article>
+      </div>
+      <div className="profile-grid" style={{ marginTop: 12 }}>
+        <div className="stat"><div>🔥</div><b>{user.streak}</b><div className="fine">Серия дней</div></div>
+        <div className="stat"><div>★</div><b>{user.coins || 0}</b><div className="fine">Звёзды</div></div>
+        <div className="stat"><div>📚</div><b>{user.home?.words || 0}</b><div className="fine">Слов выучено</div></div>
+      </div>
+      <div className="glass-card" style={{ marginTop: 12 }}>
+        <div style={{ display: "flex", justifyContent: "space-between" }}><b>Эта неделя</b><span className="fine">{user.home?.week?.done || 0} из 7 дней</span></div>
+        <div className="week">
+          {(week.length ? week : ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((label) => ({ label, done: false, today: false }))).map((day) => (
+            <div key={day.label} className={`week-day ${day.done ? "is-on" : ""}`}><i>{day.done ? "✓" : ""}</i>{day.label}</div>
           ))}
         </div>
       </div>
-    </Atmosphere>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="glass py-3">
-      <div className="font-sans text-2xl font-semibold text-gold2">{value}</div>
-      <div className="text-[11px] uppercase tracking-[0.14em] text-cream/55">{label}</div>
+      <h2>Паспорт путешественника</h2>
+      <div className="passport">
+        {chapters.map((chapter) => (
+          <button key={chapter.id} type="button" onClick={() => chapter.complete && navigate(`/postcard/${chapter.city || "london"}`)}>
+            <img src={`/art/${chapter.city || "london"}-720.webp`} alt="" style={{ filter: chapter.unlocked ? "none" : "grayscale(.7) brightness(.5)" }} />
+            <span>{chapter.city_name || chapter.title}<br /><small>{chapter.unlocked ? `${chapter.lessons_done}/${chapter.lessons_total}` : "Закрыт"}</small></span>
+          </button>
+        ))}
+      </div>
+      <button type="button" className="nw-ghost" onClick={() => navigate(user.premium ? "/subscription" : "/premium")}>
+        <span>Yappo Premium<br /><small className="fine">{user.premium ? "Подписка активна" : "Без лимитов · от 199 ₽ в месяц"}</small></span>
+      </button>
+      <div style={{ marginTop: 12 }}>
+        <PromoRedeem />
+      </div>
+      <div className="profile-grid" style={{ marginTop: 12 }}>
+        <Link className="nw-ghost" to="/shop">Гардероб</Link>
+        <Link className="nw-ghost" to="/words">Слова</Link>
+        <Link className="nw-ghost" to="/pet">Дом Яппо</Link>
+        <Link className="nw-ghost" to="/mistakes">Ошибки</Link>
+        <Link className="nw-ghost" to="/gift">Подарок</Link>
+        <Link className="nw-ghost" to="/friends">Друзья</Link>
+        <Link className="nw-ghost" to="/league">Лига</Link>
+        <Link className="nw-ghost" to="/duel">Дуэль</Link>
+        <Link className="nw-ghost" to="/chest">Сундук</Link>
+        <Link className="nw-ghost" to="/certificate">Грамота</Link>
+      </div>
+      {user.access && <Link className="nw-go" to="/admin">Админ-панель</Link>}
+      <p className="fine">
+        <button type="button" onClick={() => openLegal("/terms")}>Условия</button>
+        {" · "}
+        <button type="button" onClick={() => openLegal("/privacy")}>Конфиденциальность</button>
+        {" · "}
+        <button type="button" onClick={() => openLegal("/support")}>Поддержка</button>
+      </p>
     </div>
   );
 }

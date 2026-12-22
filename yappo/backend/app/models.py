@@ -64,6 +64,27 @@ class User(Base):
     look_tint: Mapped[str] = mapped_column(String(16), default="")
     reminders_on: Mapped[bool] = mapped_column(Boolean, default=True)
     streak_freeze_week: Mapped[str] = mapped_column(String(12), default="")
+    age_band: Mapped[str] = mapped_column(String(16), default="")
+    consent_terms_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    consent_voice_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    crackers: Mapped[int] = mapped_column(Integer, default=0)
+    pet_joy: Mapped[int] = mapped_column(Integer, default=82)
+    pet_full: Mapped[int] = mapped_column(Integer, default=70)
+    pet_energy: Mapped[int] = mapped_column(Integer, default=88)
+    pet_since: Mapped[date | None] = mapped_column(Date, nullable=True)
+    pet_tick: Mapped[date | None] = mapped_column(Date, nullable=True)
+    shield_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    shield_month: Mapped[str] = mapped_column(String(7), default="")
+    shield_used: Mapped[int] = mapped_column(Integer, default=0)
+    autorenew: Mapped[bool] = mapped_column(Boolean, default=True)
+    mistake_ping: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # First-touch partner. No FK: partners.user_id already points at users.
+    partner_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    partner_link_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cefr: Mapped[str] = mapped_column(String(8), default="")
+    level_override: Mapped[str] = mapped_column(String(8), default="")
+    adaptive_answers: Mapped[int] = mapped_column(Integer, default=0)
+    last_lesson_key: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
@@ -176,8 +197,27 @@ class Payment(Base):
     charge_id: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
     recurring: Mapped[bool] = mapped_column(Boolean, default=False)
     subscription_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    gift_code: Mapped[str] = mapped_column(String(16), default="")
+    gift_claimed_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class Mistake(Base):
+    """A phrase the learner missed. The review tray reads the heaviest ones."""
+
+    __tablename__ = "mistakes"
+    __table_args__ = (UniqueConstraint("user_id", "phrase"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    phrase: Mapped[str] = mapped_column(String(180))
+    translation: Mapped[str] = mapped_column(String(180), default="")
+    misses: Mapped[int] = mapped_column(Integer, default=1)
+    last_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    error_type: Mapped[str] = mapped_column(String(16), default="")
+    interval_days: Mapped[int] = mapped_column(Integer, default=1)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class GameResult(Base):
@@ -266,6 +306,169 @@ class Admin(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class Partner(Base):
+    """A channel that applied to the partner program. Status pending until the owner approves."""
+
+    __tablename__ = "partners"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    channel: Mapped[str] = mapped_column(String(128), default="")
+    audience: Mapped[int] = mapped_column(Integer, default=0)
+    payout_method: Mapped[str] = mapped_column(String(16), default="")
+    payout_requisites: Mapped[str] = mapped_column(String(255), default="")
+    payouts_frozen: Mapped[bool] = mapped_column(Boolean, default=False)
+    fraud_note: Mapped[str] = mapped_column(String(255), default="")
+    email: Mapped[str] = mapped_column(String(255), default="")
+    phone: Mapped[str] = mapped_column(String(20), default="")
+    password_hash: Mapped[str] = mapped_column(String(255), default="")
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    phone_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    verified_telegram_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    contact_token: Mapped[str] = mapped_column(String(64), default="")
+    contact_purpose: Mapped[str] = mapped_column(String(16), default="")
+    pending_chat: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    code_hash: Mapped[str] = mapped_column(String(64), default="")
+    code_expires: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    code_tries: Mapped[int] = mapped_column(Integer, default=0)
+    audience_tier: Mapped[str] = mapped_column(String(16), default="")
+    tg_chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    notify_sales: Mapped[bool] = mapped_column(Boolean, default=True)
+    notify_token: Mapped[str] = mapped_column(String(64), default="")
+    notify_expires: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class PartnerLink(Base):
+    __tablename__ = "partner_links"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    partner_id: Mapped[int] = mapped_column(ForeignKey("partners.id"), index=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    title: Mapped[str] = mapped_column(String(80), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PartnerClick(Base):
+    """One row per person per link. Opening the bot again does not add another click."""
+
+    __tablename__ = "partner_clicks"
+    __table_args__ = (UniqueConstraint("link_id", "telegram_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    link_id: Mapped[int] = mapped_column(ForeignKey("partner_links.id"), index=True)
+    telegram_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PartnerAccrual(Base):
+    """50% of net revenue for one paid order. order_id is unique so a replayed webhook is a no-op."""
+
+    __tablename__ = "partner_accruals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    partner_id: Mapped[int] = mapped_column(ForeignKey("partners.id"), index=True)
+    link_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    gross: Mapped[str] = mapped_column(String(16), default="0.00")
+    fee: Mapped[str] = mapped_column(String(16), default="0.00")
+    net: Mapped[str] = mapped_column(String(16), default="0.00")
+    share: Mapped[str] = mapped_column(String(16), default="0.00")
+    status: Mapped[str] = mapped_column(String(16), default="held")
+    hold_until: Mapped[datetime] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PartnerPayout(Base):
+    __tablename__ = "partner_payouts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    partner_id: Mapped[int] = mapped_column(ForeignKey("partners.id"), index=True)
+    amount: Mapped[str] = mapped_column(String(16))
+    method: Mapped[str] = mapped_column(String(16), default="rub")
+    requisites: Mapped[str] = mapped_column(String(255), default="")
+    status: Mapped[str] = mapped_column(String(16), default="requested")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class PartnerSession(Base):
+    """Cabinet session. The cookie stores the raw token; the database stores its hash."""
+
+    __tablename__ = "partner_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    partner_id: Mapped[int] = mapped_column(ForeignKey("partners.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    csrf: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PartnerLogin(Base):
+    """One-time cabinet link from /partner. The widget is the other way in."""
+
+    __tablename__ = "partner_logins"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PartnerPromoCode(Base):
+    """A partner-chosen code. Rewards live in reward_json so admin can override them."""
+
+    __tablename__ = "partner_promo_codes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(16), unique=True, index=True)
+    partner_id: Mapped[int] = mapped_column(ForeignKey("partners.id"), index=True)
+    tier: Mapped[str] = mapped_column(String(16), default="micro")
+    reward_json: Mapped[str] = mapped_column(Text, default="{}")
+    max_uses: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    uses: Mapped[int] = mapped_column(Integer, default=0)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PromoRedemption(Base):
+    """One partner promo per user, and one use of a given code per user."""
+
+    __tablename__ = "promo_redemptions"
+    __table_args__ = (
+        UniqueConstraint("user_id"),
+        UniqueConstraint("user_id", "code_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    code_id: Mapped[int] = mapped_column(ForeignKey("partner_promo_codes.id"), index=True)
+    partner_id: Mapped[int] = mapped_column(ForeignKey("partners.id"), index=True)
+    attributed: Mapped[bool] = mapped_column(Boolean, default=False)
+    reward_snapshot_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PromoAttempt(Base):
+    """Every redeem try, including misses, so the hourly cap survives a restart."""
+
+    __tablename__ = "promo_attempts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
 class ReferralReward(Base):
     __tablename__ = "referral_rewards"
     __table_args__ = (UniqueConstraint("referrer_id", "referee_id", "kind"),)
@@ -276,3 +479,62 @@ class ReferralReward(Base):
     kind: Mapped[str] = mapped_column(String(32))
     amount: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class SkillRating(Base):
+    """Elo 0–1000 for one of the four English skills."""
+
+    __tablename__ = "skill_rating"
+    __table_args__ = (UniqueConstraint("user_id", "skill"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    skill: Mapped[str] = mapped_column(String(16))
+    score: Mapped[int] = mapped_column(Integer, default=140)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class SeenItem(Base):
+    """Phrase ids already shown to this learner, so lessons do not repeat."""
+
+    __tablename__ = "seen_items"
+    __table_args__ = (UniqueConstraint("user_id", "item_id", "lesson_key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    item_id: Mapped[str] = mapped_column(String(64), index=True)
+    lesson_key: Mapped[str] = mapped_column(String(64), index=True)
+    seen_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class LessonRun(Base):
+    """Assembled adaptive lesson plus mid-lesson difficulty state."""
+
+    __tablename__ = "lesson_runs"
+    __table_args__ = (UniqueConstraint("user_id", "lesson_key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    lesson_key: Mapped[str] = mapped_column(String(64), index=True)
+    payload: Mapped[str] = mapped_column(Text, default="")
+    clean_streak: Mapped[int] = mapped_column(Integer, default=0)
+    error_skill: Mapped[str] = mapped_column(String(16), default="")
+    error_count: Mapped[int] = mapped_column(Integer, default=0)
+    difficulty_shift: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class CefrCertificate(Base):
+    """Publicly verifiable Yappo English level certificate."""
+
+    __tablename__ = "cefr_certificates"
+    __table_args__ = (UniqueConstraint("user_id", "level"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    code: Mapped[str] = mapped_column(String(24), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(80), default="")
+    level: Mapped[str] = mapped_column(String(8))
+    scores: Mapped[str] = mapped_column(Text, default="{}")
+    issued_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

@@ -3,7 +3,6 @@ import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiError, api, deviceId, haptic, readInitData, readStartParam } from "../api";
 import { Companion } from "../components/Companion";
-import { CityScene } from "../components/CityScene";
 import { GoldButton } from "../components/World";
 import { LEVEL_COPY } from "../lib/plans";
 import { StarsAmount, rubPrice, useStarsPrices } from "../components/StarsCheckout";
@@ -25,9 +24,26 @@ const GOALS = [
   ["fun", "Для души"],
 ] as const;
 
-const MINUTES = [5, 10, 15];
+const TIME_OPTIONS = [
+  { value: 5, title: "Лёгкий темп", sub: "1 короткий урок в день" },
+  { value: 10, title: "Оптимально", sub: "Урок + повторение слов", badge: "ХИТ" },
+  { value: 15, title: "Интенсив", sub: "Урок, слова и разговор" },
+] as const;
 
-type Phase = "langs" | "level" | "goal" | "time" | "ask" | "quiz" | "results" | "account" | "trial";
+const STEP_INDEX: Partial<Record<Phase, number>> = {
+  langs: 1,
+  goal: 2,
+  level: 3,
+  time: 4,
+};
+
+function clampMinutes(value: number): number {
+  if (!Number.isFinite(value)) return 10;
+  return Math.max(5, Math.min(45, Math.round(value)));
+}
+
+type Phase = "age" | "langs" | "level" | "goal" | "time" | "ask" | "quiz" | "results" | "account" | "trial";
+type AgeBand = "under14" | "teen" | "adult";
 
 interface Question {
   id: string;
@@ -42,11 +58,18 @@ export function Onboarding() {
   const { starsPrices, starsPricesState } = useStarsPrices();
   const rubMonth = rubPrice(config?.prices.month);
   const rubYear = rubPrice(config?.prices.year);
-  const [phase, setPhase] = useState<Phase>("langs");
+  const [phase, setPhase] = useState<Phase>("age");
+  const [age, setAge] = useState<AgeBand | "">("");
+  const [termsOk, setTermsOk] = useState(false);
+  const [voiceOk, setVoiceOk] = useState(false);
+  const [parentOk, setParentOk] = useState(false);
+  const [remindersOk, setRemindersOk] = useState(false);
   const [languages, setLanguages] = useState<string[]>(["en"]);
   const [level, setLevel] = useState("start");
   const [goal, setGoal] = useState("fun");
-  const [minutes, setMinutes] = useState(15);
+  const [minutes, setMinutes] = useState(10);
+  const [customMode, setCustomMode] = useState(false);
+  const [customMinutes, setCustomMinutes] = useState(25);
   const [mascot, setMascot] = useState<MascotId>("parrot");
   const [questions, setQuestions] = useState<Question[]>([]);
   const [quizAt, setQuizAt] = useState(0);
@@ -187,8 +210,11 @@ export function Onboarding() {
   async function beginFirstLesson(trial: boolean) {
     setBusy(true);
     try {
-      haptic("light");
-    sessionStorage.setItem("yappo_first_lesson", "1");
+      try {
+        sessionStorage.setItem("yappo_first_lesson", "1");
+      } catch {
+        /* ignore restricted storage */
+      }
       if (!localStorage.getItem("yappo_token")) {
         if (readInitData()) {
           const auth = await api<{ token: string; user: User }>("/api/auth/telegram", {
@@ -235,6 +261,10 @@ export function Onboarding() {
           study_goal: goal,
           languages,
           placement_level: planLevel,
+          age_band: age || "adult",
+          consent_terms: termsOk,
+          consent_voice: voiceOk,
+          reminders: remindersOk,
         }),
       });
       setUser(saved);
@@ -246,6 +276,7 @@ export function Onboarding() {
   }
 
   const prompt = {
+    age: "Сколько вам лет?",
     langs: "Какие языки хочешь учить? Можно до трёх. Сейчас открыт английский.",
     level: "Как сам оценишь английский? Можно не угадывать — есть короткий тест.",
     goal: "Зачем тебе английский?",
@@ -261,20 +292,61 @@ export function Onboarding() {
       : "Три дня Premium открываются через Telegram. По почте его можно подключить в профиле.",
   }[phase];
   const plan = LEVEL_COPY[planLevel] || LEVEL_COPY.start;
+  const ageReady = Boolean(age) && termsOk && voiceOk && (age !== "under14" || parentOk);
+
+  if (phase === "age") {
+    return (
+      <div className="age-screen">
+        <div className="age-hero">
+          <p className="age-hello">Привет! Я Яппо. Давай познакомимся?</p>
+          <img src="/mascots/parrot-point.webp" alt="" />
+        </div>
+        <h1>Сколько вам лет?</h1>
+        <p className="fine">Подберу уроки и включу нужные настройки безопасности</p>
+        <div className="profile-grid" style={{ marginTop: 16 }}>
+          {([["under14", "до 14"], ["teen", "14–17"], ["adult", "18+"]] as const).map(([id, label]) => (
+            <button key={id} type="button" className={`age-choice ${age === id ? "is-on" : ""}`} onClick={() => { haptic("select"); setAge(id); }}>{label}</button>
+          ))}
+        </div>
+        <div className="glass-card age-consents">
+          <div className="checks"><button type="button" className={termsOk ? "is-on" : ""} onClick={() => setTermsOk((v) => !v)} aria-pressed={termsOk}>{termsOk ? "✓" : ""}</button><span>Принимаю <a href="/terms">Условия использования</a> и <a href="/privacy">Политику конфиденциальности</a></span></div>
+          <div className="checks"><button type="button" className={voiceOk ? "is-on" : ""} onClick={() => setVoiceOk((v) => !v)} aria-pressed={voiceOk}>{voiceOk ? "✓" : ""}</button><span>Согласен, что мой голос обрабатывается для проверки произношения. Запись не хранится</span></div>
+          <div className="checks"><button type="button" className={remindersOk ? "is-on" : ""} onClick={() => setRemindersOk((v) => !v)} aria-pressed={remindersOk}>{remindersOk ? "✓" : ""}</button><span>Хочу получать напоминания об уроках от Яппо в Telegram</span></div>
+          {age === "under14" && (
+            <div className="checks"><button type="button" className={parentOk ? "is-on" : ""} onClick={() => setParentOk((v) => !v)} aria-pressed={parentOk}>{parentOk ? "✓" : ""}</button><span>Рядом взрослый, он согласен. Включим детский режим.</span></div>
+          )}
+        </div>
+        <button type="button" className="nw-go" disabled={!ageReady} onClick={() => { haptic("light"); setPhase("langs"); }}>Поехали</button>
+        <p className="fine age-foot">Если вам нет 14 лет, нужно согласие родителей — мы отправим им ссылку</p>
+        <div className="age-dots" aria-hidden>
+          <i className="is-on" /><i /><i />
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="relative min-h-dvh overflow-hidden">
-      <CityScene language="en" />
-      <div className="relative z-10 flex min-h-dvh flex-col px-4 pb-8 pt-[max(16px,env(safe-area-inset-top))]">
+    <div className="onboard-night relative min-h-[var(--tg-viewport-stable-height,100dvh)] overflow-hidden">
+      <div className="relative z-10 flex min-h-[var(--tg-viewport-stable-height,100dvh)] flex-col px-4 pb-[calc(28px+env(safe-area-inset-bottom))] pt-[max(16px,env(safe-area-inset-top))]">
+        {STEP_INDEX[phase] && (
+          <div className="onb-progress-wrap">
+            <div className="onb-progress" aria-hidden>
+              {[1, 2, 3, 4].map((step) => (
+                <i key={step} className={step <= (STEP_INDEX[phase] || 0) ? "is-on" : ""} />
+              ))}
+            </div>
+            <div className="onb-step">Шаг {STEP_INDEX[phase]} из 4</div>
+          </div>
+        )}
         <div className="flex items-end gap-3">
           <div className="h-28 w-24 shrink-0">
             <Companion mascot={mascotNow} pose={phase === "results" ? "celebrate" : "wave"} />
           </div>
-          <motion.div key={phase + quizAt} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="glass flex-1 p-3 text-sm leading-relaxed">
+          <motion.div key={phase + quizAt} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="onboard-prompt flex-1 p-3 text-sm leading-relaxed">
             {prompt}
           </motion.div>
         </div>
-        <div className="mt-4 flex-1 overflow-y-auto">
+        <div className={phase === "time" ? "mt-4" : "mt-4 flex-1 overflow-y-auto"}>
           {phase === "langs" && (
             <div className="grid gap-2">
               {(config?.languages || [{ code: "en", name: "Английский", native: "English", city: "Лондон", country: "", tts: "en-GB", available: true }]).map((item) => {
@@ -312,12 +384,114 @@ export function Onboarding() {
             </div>
           )}
           {phase === "time" && (
-            <div className="grid grid-cols-2 gap-2">
-              {MINUTES.map((value) => (
-                <button key={value} type="button" onClick={() => setMinutes(value)} className={`choice-btn px-3 py-3 ${minutes === value ? "choice-on" : ""}`}>
-                  {value === 60 ? "1 час и более" : `${value} мин`}
-                </button>
-              ))}
+            <div className="onb-time-list">
+              {TIME_OPTIONS.map((opt) => {
+                const active = !customMode && minutes === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      haptic("select");
+                      setCustomMode(false);
+                      setMinutes(opt.value);
+                    }}
+                    className={`choice-btn onb-time-opt ${active ? "choice-on" : ""}`}
+                  >
+                    <span className="onb-time-num">{opt.value}</span>
+                    <span className="onb-time-body">
+                      <span className="onb-time-title">
+                        {opt.title}
+                        {"badge" in opt && opt.badge && <span className="onb-hit">{opt.badge}</span>}
+                      </span>
+                      <span className="onb-time-sub">{opt.sub}</span>
+                    </span>
+                    <span className={`onb-radio ${active ? "is-on" : ""}`} aria-hidden />
+                  </button>
+                );
+              })}
+              <div
+                role="button"
+                tabIndex={0}
+                aria-pressed={customMode}
+                onClick={() => {
+                  haptic("select");
+                  setCustomMode(true);
+                  setMinutes(customMinutes);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    haptic("select");
+                    setCustomMode(true);
+                    setMinutes(customMinutes);
+                  }
+                }}
+                className={`choice-btn onb-time-opt onb-time-custom ${customMode ? "choice-on" : ""}`}
+              >
+                <span className="onb-time-num" aria-hidden>✎</span>
+                <span className="onb-time-body">
+                  <span className="onb-time-title">Своё время</span>
+                  <span className="onb-time-sub">5–45 мин в день</span>
+                </span>
+                <div className="onb-stepper" onClick={(event) => event.stopPropagation()}>
+                  <button
+                    type="button"
+                    aria-label="Уменьшить на 5 минут"
+                    onClick={() => {
+                      haptic("select");
+                      const next = clampMinutes(customMinutes - 5);
+                      setCustomMinutes(next);
+                      setCustomMode(true);
+                      setMinutes(next);
+                    }}
+                  >
+                    −
+                  </button>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={5}
+                    max={45}
+                    aria-label="Своё время в минутах"
+                    value={customMinutes}
+                    onFocus={() => {
+                      setCustomMode(true);
+                      setMinutes(customMinutes);
+                    }}
+                    onChange={(event) => {
+                      const raw = parseInt(event.target.value, 10);
+                      if (!Number.isNaN(raw)) {
+                        const clamped = clampMinutes(raw);
+                        setCustomMinutes(raw > 45 ? 45 : raw < 1 ? 5 : raw);
+                        setCustomMode(true);
+                        setMinutes(clamped);
+                      }
+                    }}
+                    onBlur={() => {
+                      const clamped = clampMinutes(customMinutes);
+                      setCustomMinutes(clamped);
+                      if (customMode) setMinutes(clamped);
+                    }}
+                  />
+                  <span className="onb-stepper-unit">мин</span>
+                  <button
+                    type="button"
+                    aria-label="Увеличить на 5 минут"
+                    onClick={() => {
+                      haptic("select");
+                      const next = clampMinutes(customMinutes + 5);
+                      setCustomMinutes(next);
+                      setCustomMode(true);
+                      setMinutes(next);
+                    }}
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+              <p className="onb-time-hint">Цель можно поменять в любой момент в профиле</p>
             </div>
           )}
           {phase === "quiz" && questions[quizAt] && (
@@ -333,7 +507,7 @@ export function Onboarding() {
               <p className="mt-2 text-sm leading-relaxed">{plan.can}</p>
               <p className="mt-2 text-sm text-cream/70">Ориентир: {plan.when}. В день — {minutes === 60 ? "час и больше" : `${minutes} минут`}.</p>
               <div className="mt-4 grid grid-cols-5 gap-1">
-                {config?.mascots.map((item) => (
+                {config?.mascots.filter((item) => !item.secret || user?.mascots_unlocked?.includes(item.id)).map((item) => (
                   <button key={item.id} type="button" onClick={() => setMascot(item.id)} className={`rounded-2xl border p-1 ${mascot === item.id ? "border-gold" : "border-white/10"}`}>
                     <Companion mascot={item.id} pose="idle" className="h-16 w-full" />
                   </button>
@@ -395,7 +569,7 @@ export function Onboarding() {
           {phase === "langs" && <GoldButton onClick={() => setPhase("goal")}>Дальше</GoldButton>}
           {phase === "goal" && <GoldButton onClick={() => setPhase("level")}>Дальше</GoldButton>}
           {phase === "level" && <GoldButton onClick={() => setPhase("time")}>Дальше</GoldButton>}
-          {phase === "time" && <GoldButton disabled={busy} onClick={() => void beginFirstLesson(false)}>Начать первый урок</GoldButton>}
+          {phase === "time" && <GoldButton disabled={busy} onClick={() => void beginFirstLesson(false)}>{busy ? "Открываем урок…" : "Начать первый урок →"}</GoldButton>}
           {phase === "langs" && (
             <button type="button" className="text-sm text-cream/60" disabled={busy} onClick={() => void beginFirstLesson(false)}>Пропустить</button>
           )}

@@ -77,26 +77,50 @@ export function resumeSharedAudio() {
   }
 }
 
-function holdMic(stream: MediaStream): () => void {
+type Meter = { release: () => void; level: () => number; trusted: () => boolean };
+
+const NO_METER: Meter = { release: () => undefined, level: () => 0, trusted: () => false };
+
+/** Keeps the mic stream alive on iOS and measures how loud the learner is (0 to 1). */
+function holdMic(stream: MediaStream): Meter {
   const ctx = sharedAudio();
-  if (!ctx) return () => undefined;
+  if (!ctx) return NO_METER;
   try {
     const source = ctx.createMediaStreamSource(stream);
     const gain = ctx.createGain();
     gain.gain.value = 0;
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 1024;
+    const samples = new Uint8Array(analyser.fftSize);
     source.connect(gain);
+    source.connect(analyser);
     gain.connect(ctx.destination);
-    return () => {
-      try { source.disconnect(); } catch { /* already disconnected */ }
-      try { gain.disconnect(); } catch { /* already disconnected */ }
+    return {
+      release: () => {
+        try { source.disconnect(); } catch { /* already disconnected */ }
+        try { gain.disconnect(); } catch { /* already disconnected */ }
+      },
+      level: () => {
+        analyser.getByteTimeDomainData(samples);
+        let peak = 0;
+        for (const value of samples) peak = Math.max(peak, Math.abs(value - 128));
+        return peak / 128;
+      },
+      // A suspended context reads as silence, so then the meter must not decide anything.
+      trusted: () => ctx.state === "running",
     };
   } catch {
-    return () => undefined;
+    return NO_METER;
   }
 }
 
 function openMic(): Promise<MediaStream> {
-  const audio: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true };
+  const audio: MediaTrackConstraints = {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+    channelCount: 1,
+  };
   return navigator.mediaDevices.getUserMedia({ audio }).catch((error: unknown) => {
     const name = error instanceof DOMException ? error.name : "";
     if (name === "OverconstrainedError" || name === "ConstraintNotSatisfiedError") {
@@ -234,7 +258,14 @@ export function speakAloud(text: string, lang: string, rate = 1): Promise<void> 
   return playNeural(clean, lang, playback).catch(() => speakDevice(clean, lang, playback === 1 ? 0.9 : playback));
 }
 
-const RECORD_MS = 4000;
+/** A whole sentence fits. The recorder also stops by itself after the learner goes quiet. */
+const RECORD_MS = 10000;
+/** Peak loudness (0 to 1) that counts as the learner talking, and the level below which nothing was said. */
+const SPEECH_LEVEL = 0.06;
+const DEAD_LEVEL = 0.02;
+const QUIET_AFTER_SPEECH_MS = 1600;
+/** Keep recording a moment after the stop tap so the last word is not cut off. */
+const STOP_TAIL_MS = 350;
 
 export function inTelegram(): boolean {
   const app = window.Telegram?.WebApp;
@@ -268,8 +299,8 @@ function fileExt(type: string): string {
 }
 
 export function clock(ms: number): string {
-  const seconds = Math.min(4, Math.max(0, Math.round(ms / 1000)));
-  return `0:0${seconds}`;
+  const seconds = Math.min(RECORD_MS / 1000, Math.max(0, Math.floor(ms / 1000)));
+  return `0:${String(seconds).padStart(2, "0")}`;
 }
 
 type Recorder = { stop: () => void; blob: Promise<Blob> };
@@ -286,9 +317,9 @@ function recordClip(onTick: (ms: number) => void): Recorder {
       return;
     }
     openMic().then((stream) => {
-      const release = holdMic(stream);
+      const meter = holdMic(stream);
       const stopTracks = () => {
-        release();
+        meter.release();
         stream.getTracks().forEach((track) => track.stop());
       };
       if (halt) {
@@ -299,7 +330,7 @@ function recordClip(onTick: (ms: number) => void): Recorder {
       const mime = pickMime();
       let rec: MediaRecorder;
       try {
-        rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+        rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 64000 } : { audioBitsPerSecond: 64000 });
       } catch {
         stopTracks();
         reject(new Error("Это окно не умеет записывать звук. Открой Yappo в Chrome."));
@@ -311,13 +342,31 @@ function recordClip(onTick: (ms: number) => void): Recorder {
       };
       let tick = 0;
       let cap = 0;
+      let meterTick = 0;
+      let heardVoice = false;
+      let loudest = 0;
+      let lastVoice = 0;
+      let stopping = false;
       const clearTimers = () => {
         window.clearInterval(tick);
+        window.clearInterval(meterTick);
         window.clearTimeout(cap);
       };
       const finish = () => {
         clearTimers();
         stopTracks();
+      };
+      const endRec = (delay: number) => {
+        if (stopping) return;
+        stopping = true;
+        halt = true;
+        window.clearInterval(meterTick);
+        const stopNow = () => {
+          if (rec.state !== "inactive") rec.stop();
+          else finish();
+        };
+        if (delay > 0) window.setTimeout(stopNow, delay);
+        else stopNow();
       };
       rec.onerror = () => {
         finish();
@@ -328,19 +377,27 @@ function recordClip(onTick: (ms: number) => void): Recorder {
         const type = rec.mimeType || mime || "audio/webm";
         const out = new Blob(chunks, { type });
         if (out.size < 200) reject(new Error("Запись слишком тихая. Скажи чуть громче и ещё раз."));
-        else resolve(out);
+        else if (meter.trusted() && !heardVoice && loudest < DEAD_LEVEL) {
+          reject(new Error("Не слышу голос. Поднеси телефон ближе и скажи ещё раз."));
+        } else resolve(out);
       };
       const started = Date.now();
       onTick(0);
       tick = window.setInterval(() => onTick(Date.now() - started), 200);
-      cap = window.setTimeout(() => {
-        if (rec.state !== "inactive") rec.stop();
-      }, RECORD_MS);
-      stopRec = () => {
-        halt = true;
-        if (rec.state !== "inactive") rec.stop();
-        else finish();
-      };
+      meterTick = window.setInterval(() => {
+        if (!meter.trusted()) return;
+        const level = meter.level();
+        const now = Date.now();
+        loudest = Math.max(loudest, level);
+        if (level >= SPEECH_LEVEL) {
+          heardVoice = true;
+          lastVoice = now;
+        } else if (heardVoice && now - lastVoice > QUIET_AFTER_SPEECH_MS) {
+          endRec(0);
+        }
+      }, 100);
+      cap = window.setTimeout(() => endRec(0), RECORD_MS);
+      stopRec = () => endRec(STOP_TAIL_MS);
       try {
         rec.start(250);
       } catch {
@@ -355,6 +412,9 @@ function recordClip(onTick: (ms: number) => void): Recorder {
   };
 }
 
+const UPLOAD_TRY_MS = 40000;
+const RETRY_STATUS = new Set([502, 503, 504]);
+
 async function uploadClip(blob: Blob, lang: string): Promise<string> {
   const type = blob.type || "audio/webm";
   const body = new FormData();
@@ -364,13 +424,27 @@ async function uploadClip(blob: Blob, lang: string): Promise<string> {
   const headers = new Headers();
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
-  const response = await fetch(`${base}/api/speech`, { method: "POST", headers, body });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const detail = data?.detail;
-    throw new Error(typeof detail === "string" ? detail : "Не получилось распознать фразу. Проверь интернет и скажи ещё раз.");
+  let message = "Не получилось распознать фразу. Проверь интернет и скажи ещё раз.";
+  // Render may be waking up and the speech service may be busy, so one more try is cheap.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const control = new AbortController();
+    const timer = window.setTimeout(() => control.abort(), UPLOAD_TRY_MS);
+    let retry = true;
+    try {
+      const response = await fetch(`${base}/api/speech`, { method: "POST", headers, body, signal: control.signal });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok) return String(data.text || "").trim();
+      const detail = data?.detail;
+      if (typeof detail === "string") message = detail;
+      retry = RETRY_STATUS.has(response.status);
+    } catch {
+      retry = true;
+    } finally {
+      window.clearTimeout(timer);
+    }
+    if (!retry) break;
   }
-  return String(data.text || "").trim();
+  throw new Error(message);
 }
 
 export type Capture = { stop: () => void; result: Promise<string> };

@@ -52,6 +52,15 @@ MASCOTS = {
         "map_line": "Тише. Сначала услышь слово, потом скажи.",
         "order": 4,
     },
+    "lumi": {
+        "id": "lumi",
+        "name": "Люми",
+        "trait": "Секретный",
+        "blurb": "Спутник автора. Открывается промокодом крупного канала и остаётся в гардеробе.",
+        "map_line": "Этот свет ты открыл сам. Пойдём дальше.",
+        "order": 5,
+        "secret": True,
+    },
 }
 
 LANGUAGES = {
@@ -106,6 +115,88 @@ SCENE_META = {
     "cafe": "Кафе",
     "airport": "Аэропорт",
     "interview": "Собеседование",
+    "passport": "Паспортный контроль",
+    "restaurant": "Ресторан",
+    "hotel": "Отель",
+}
+
+# Live call scenes. The parrot answers through the same Gemini/STT path as the cafe.
+CALL_SCENES = {
+    "passport": {
+        "title": "Паспортный контроль",
+        "blurb": "Отдай паспорт и скажи, куда летишь",
+        "npc": "Officer",
+        "opening": "Passport, please. Where are you flying today?",
+        "beats": [
+            {
+                "expect": ["passport", "london", "here", "flying"],
+                "model": "Here is my passport. I'm flying to London.",
+                "ok": "Thank you. How long are you staying?",
+                "nudge": "Try: Here is my passport. I'm flying to London.",
+                "note": "Here is my passport — вот паспорт.",
+                "hint": "Скажи: Here is my passport. I'm flying to London.",
+            },
+            {
+                "expect": ["week", "days", "three", "holiday", "business"],
+                "model": "For one week. I'm on holiday.",
+                "ok": "Enjoy your trip.",
+                "done": "All clear. Enjoy London.",
+                "nudge": "How long? For one week is enough.",
+                "note": "For one week — на неделю.",
+                "hint": "Скажи: For one week. I'm on holiday.",
+            },
+        ],
+    },
+    "restaurant": {
+        "title": "Ресторан",
+        "blurb": "Закажи еду так, будто ты здесь не первый раз",
+        "npc": "Waiter",
+        "opening": "Good evening. Are you ready to order?",
+        "beats": [
+            {
+                "expect": ["yes", "soup", "chicken", "please", "order"],
+                "model": "Yes. The chicken, please.",
+                "ok": "And to drink?",
+                "nudge": "Yes, and name a dish: The chicken, please.",
+                "note": "The chicken, please — курицу, пожалуйста.",
+                "hint": "Скажи: Yes. The chicken, please.",
+            },
+            {
+                "expect": ["water", "tea", "wine", "please"],
+                "model": "Just water, please.",
+                "ok": "Of course. It will be a few minutes.",
+                "done": "Here you are. Enjoy your meal.",
+                "nudge": "A drink: Just water, please.",
+                "note": "Just water, please — просто воду.",
+                "hint": "Скажи: Just water, please.",
+            },
+        ],
+    },
+    "hotel": {
+        "title": "Отель",
+        "blurb": "Ключ, завтрак и спокойный номер",
+        "npc": "Reception",
+        "opening": "Welcome. Do you have a reservation?",
+        "beats": [
+            {
+                "expect": ["yes", "name", "reservation", "booked"],
+                "model": "Yes, a reservation under my name.",
+                "ok": "I see it. Breakfast is from seven to ten.",
+                "nudge": "Yes, a reservation under my name.",
+                "note": "A reservation — бронь.",
+                "hint": "Скажи: Yes, a reservation under my name.",
+            },
+            {
+                "expect": ["key", "thank", "wifi", "breakfast"],
+                "model": "Thank you. Can I have the key?",
+                "ok": "Here is your key. Third floor.",
+                "done": "Have a good night.",
+                "nudge": "Can I have the key, please?",
+                "note": "Can I have the key — можно ключ.",
+                "hint": "Скажи: Thank you. Can I have the key?",
+            },
+        ],
+    },
 }
 
 _CHAPTERS = {
@@ -248,20 +339,27 @@ def chapter_by_id(chapter_id: str) -> dict | None:
 def scenes_for(code: str) -> list[dict]:
     raw = CATALOG[code]["scenes"]
     items = []
-    for key, scene in raw.items():
+    seen = set()
+    for key, scene in list(raw.items()) + list(CALL_SCENES.items()):
+        if key in seen:
+            continue
+        seen.add(key)
         items.append({
             "id": key,
             "title": scene["title"],
             "blurb": scene["blurb"],
             "npc": scene["npc"],
             "opening": scene["opening"],
-            "group": SCENE_META.get(key, key),
+            "group": SCENE_META.get(key, scene["title"]),
         })
     return items
 
 
 def scene_script(code: str, scene_id: str) -> dict | None:
-    return CATALOG[code]["scenes"].get(scene_id)
+    found = CATALOG[code]["scenes"].get(scene_id)
+    if found is not None:
+        return found
+    return CALL_SCENES.get(scene_id)
 
 
 def node_status(nodes: list[dict], index: int, done: set[str]) -> str:

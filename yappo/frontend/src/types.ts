@@ -1,4 +1,4 @@
-export type MascotId = "bunny" | "bear" | "parrot" | "fox" | "cat";
+export type MascotId = "bunny" | "bear" | "parrot" | "fox" | "cat" | "lumi";
 export type Pose = "idle" | "wave" | "point" | "run" | "jump" | "celebrate" | "think";
 
 export interface PublicMascot {
@@ -7,6 +7,7 @@ export interface PublicMascot {
   trait: string;
   blurb: string;
   map_line: string;
+  secret?: boolean;
 }
 
 export interface PublicLanguage {
@@ -37,6 +38,8 @@ export interface Usage {
   studied_minutes: number;
   hints?: number;
   hints_limit?: number;
+  call_seconds?: number;
+  call_limit?: number | null;
 }
 
 export interface Achievement {
@@ -61,6 +64,7 @@ export interface User {
   city: string;
   mascot: MascotId | "";
   mascot_name: string;
+  mascots_unlocked?: string[];
   xp: number;
   level: number;
   level_xp: number;
@@ -85,6 +89,8 @@ export interface User {
   study_goal: string;
   languages: string[];
   placement_level: string;
+  cefr?: string;
+  level_override?: string;
   trial_used: boolean;
   coins: number;
   outfit: string;
@@ -95,6 +101,53 @@ export interface User {
   access: StaffAccess | null;
   usage: Usage;
   achievements: Achievement[];
+  home?: HomeState;
+}
+
+export interface HomeState {
+  pet?: PetHome;
+  shield?: {
+    open: boolean;
+    streak: number;
+    cost: number;
+    coins: number;
+    free_left: number;
+    premium: boolean;
+    held_today: boolean;
+  };
+  week?: { days: { label: string; done: boolean; today: boolean }[]; done: number; total: number };
+  words?: number;
+  autorenew?: boolean;
+  age_band?: string;
+  subscription?: {
+    active: boolean;
+    plan: string;
+    price: string;
+    method: string;
+    autorenew: boolean;
+    until: string | null;
+    until_label: string;
+    year_rub: number;
+    month_rub: number;
+    year_save: number;
+    can_upgrade: boolean;
+  };
+}
+
+export interface PetHome {
+  code: string;
+  title: string;
+  stage: number;
+  joy: number;
+  full: number;
+  energy: number;
+  crackers: number;
+  friendship: number;
+  next_title: string;
+  days_to_next: number;
+  missed: boolean;
+  line: string;
+  days: number;
 }
 
 export interface PathNode {
@@ -137,7 +190,24 @@ export interface Beat {
 }
 
 export interface Step {
-  type: "vocab" | "choice" | "match" | "build" | "listen" | "speak" | "gap" | "speed" | "dictate" | "talk";
+  type: "vocab" | "choice" | "match" | "build" | "listen" | "speak" | "gap" | "speed" | "dictate" | "talk" | "fix" | "cloze" | "blitz" | "dialogue";
+  id?: string;
+  item_id?: string;
+  format?: string;
+  skill?: string;
+  cefr?: string;
+  difficulty?: number;
+  hide_ru?: boolean;
+  harder?: boolean;
+  sentence?: string;
+  tokens?: string[];
+  wrong_word?: string;
+  fix?: string;
+  correct?: string;
+  story?: string;
+  gap?: string;
+  situation?: string;
+  accept?: string[];
   seconds?: number;
   word?: string;
   reading?: string;
@@ -168,6 +238,37 @@ export interface Lesson {
   band?: string;
   boss?: boolean;
   steps: Step[];
+  cefr?: string;
+  badge?: string;
+  hide_ru?: boolean;
+  adaptive?: boolean;
+}
+
+export interface SkillScore {
+  id: string;
+  label: string;
+  score: number;
+  delta?: number;
+}
+
+export interface LevelUpCard {
+  from: string;
+  to: string;
+  title: string;
+  skills: SkillScore[];
+}
+
+export interface CefrCertificate {
+  id: number;
+  code: string;
+  name: string;
+  level: string;
+  scores: Record<string, number>;
+  issued_at: string;
+  verify_path: string;
+  valid: boolean;
+  issuer?: string;
+  title?: string;
 }
 
 export interface StoryLine {

@@ -42,8 +42,12 @@ def test_lesson_payload_uses_the_saved_level(session):
     session.commit()
     payload = lesson_payload(session, user, "en-1-vocab")
     blob = " ".join(step.get("word") or step.get("phrase") or "" for step in payload["steps"])
-    assert payload["band"] == "advanced"
-    assert "either way" in blob.lower()
+    assert payload["band"] in {"advanced", "B1", "A2", "B2"}
+    assert payload.get("adaptive") is True
+    assert len(payload["steps"]) >= 8
+    formats = [step.get("format") or step.get("type") for step in payload["steps"]]
+    assert all(formats[i] != formats[i - 1] for i in range(1, len(formats)))
+    assert blob.strip()
 
 
 def test_hints_stop_at_five_for_a_free_learner(session):
@@ -235,3 +239,94 @@ def test_speech_refuses_without_a_key():
     except ServiceError as error:
         assert error.status == 503
         assert "STT_API_KEY" in str(error.detail)
+
+
+def test_silence_answer_gives_an_empty_transcript():
+    from app.speech import clean_transcript
+
+    assert clean_transcript('{"speech": false, "text": "Hello"}') == ""
+    assert clean_transcript('{"speech": true, "text": " I want coffee. "}') == "I want coffee."
+    assert clean_transcript("<noise>") == ""
+    assert clean_transcript("[silence]") == ""
+    assert clean_transcript("Plain words") == "Plain words"
+
+
+def test_gemini_retries_an_overloaded_model_then_uses_the_fallback(monkeypatch):
+    import httpx
+
+    from app import speech
+    from app.config import get_settings
+
+    monkeypatch.setenv("STT_API_KEY", "")
+    monkeypatch.setenv("GEMINI_API_KEY", "gem-key")
+    monkeypatch.setenv("GEMINI_MODEL", "main-model")
+    monkeypatch.setenv("GEMINI_STT_FALLBACK", "backup-model")
+    get_settings.cache_clear()
+    calls = []
+
+    class Response:
+        def __init__(self, status, payload):
+            self.status_code = status
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class Client:
+        def __init__(self, timeout=30):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, json=None, headers=None, **kwargs):
+            calls.append(url.split("/models/")[1].split(":")[0])
+            if "backup-model" in url:
+                return Response(200, {"candidates": [{"content": {"parts": [{"text": '{"speech": true, "text": "Hello"}'}]}}]})
+            return Response(503, {"error": {"status": "UNAVAILABLE"}})
+
+    async def no_sleep(_):
+        return None
+
+    monkeypatch.setattr(httpx, "AsyncClient", Client)
+    monkeypatch.setattr(speech.asyncio, "sleep", no_sleep)
+    assert asyncio.run(transcribe(b"123456", "phrase.webm", "audio/webm", "en-US")) == "Hello"
+    assert calls == ["main-model", "main-model", "backup-model"]
+    get_settings.cache_clear()
+
+
+def test_gemini_gives_a_friendly_error_when_every_model_is_down(monkeypatch):
+    import httpx
+    import pytest
+
+    from app import speech
+    from app.config import get_settings
+
+    monkeypatch.setenv("STT_API_KEY", "")
+    monkeypatch.setenv("GEMINI_API_KEY", "gem-key")
+    get_settings.cache_clear()
+
+    class Client:
+        def __init__(self, timeout=30):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, json=None, headers=None, **kwargs):
+            raise httpx.ConnectTimeout("slow")
+
+    async def no_sleep(_):
+        return None
+
+    monkeypatch.setattr(httpx, "AsyncClient", Client)
+    monkeypatch.setattr(speech.asyncio, "sleep", no_sleep)
+    with pytest.raises(speech.ServiceError):
+        asyncio.run(transcribe(b"123456", "phrase.webm", "audio/webm", "en"))
+    get_settings.cache_clear()

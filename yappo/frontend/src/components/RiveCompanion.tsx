@@ -26,8 +26,8 @@ export function RiveCompanion({
   }, [input, pose]);
 
   return (
-    <div className={className}>
-      <RiveComponent />
+    <div className={className} style={{ width: "100%", height: "100%", overflow: "hidden" }}>
+      <RiveComponent style={{ width: "100%", height: "100%" }} />
     </div>
   );
 }

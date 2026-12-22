@@ -43,7 +43,8 @@ _CLOCK = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _LEVELS = {"start", "words", "base", "talk", "confident"}
 _STUDY_GOALS = {"people", "fun", "growth", "travel", "family", "career", "other"}
-_MINUTES = {5, 10, 15, 20, 30, 45, 60}
+MIN_DAILY_GOAL = 5
+MAX_DAILY_GOAL = 45
 DEMO_ID_BASE = 9_000_000_000_000
 
 
@@ -181,7 +182,7 @@ def usage_view(session: Session, user: User, now: datetime | None = None) -> dic
         "hints": row.hints or 0,
         "hints_limit": 10 if caps["premium"] else 5,
         "call_seconds": int(row.call_seconds or 0),
-        "call_limit": 15 * 60 if caps["premium"] else 2 * 60,
+        "call_limit": None if caps["premium"] else 180,
     }
 
 
@@ -193,6 +194,16 @@ def spend_hint(session: Session, user: User, lesson_id: str, step_index: int, st
     chapter = chapter_by_id(node["chapter_id"])
     if is_city_boss(node):
         steps = steps + boss_steps(node, user)
+    if user.language == "en":
+        from app.models import LessonRun
+        from sqlalchemy import select as sql_select
+        import json as json_lib
+
+        run = session.scalar(sql_select(LessonRun).where(LessonRun.user_id == user.id, LessonRun.lesson_key == lesson_id))
+        if run and run.payload:
+            stored = json_lib.loads(run.payload)
+            if stored.get("steps"):
+                steps = stored["steps"]
     if not 0 <= int(step_index) < len(steps):
         raise ServiceError(400, "Нет такого шага")
     today = _today(user, now)
@@ -266,9 +277,12 @@ def serialize_user(session: Session, user: User, now: datetime | None = None) ->
         "study_goal": user.study_goal or "",
         "languages": [code for code in (user.languages or "").split(",") if code],
         "placement_level": user.placement_level or "",
+        "cefr": user.cefr or "",
+        "level_override": user.level_override or "",
         "trial_used": bool(user.trial_used),
         "coins": user.coins or 0,
         "outfit": user.equipped or "",
+        "mascots_unlocked": _unlocked_mascots(session, user),
         "boosts": {"freeze": user.boost_freeze or 0, "double": user.boost_double or 0},
         "pet": pet_view(user.xp),
         "kids_mode": bool(user.kids_mode),
@@ -276,7 +290,26 @@ def serialize_user(session: Session, user: User, now: datetime | None = None) ->
         "access": _access_view(session, user),
         "usage": usage_view(session, user, now_n),
         "achievements": achievements,
+        "home": _home(session, user, now_n),
     }
+
+
+def _home(session: Session, user: User, now: datetime) -> dict:
+    from app.engagement import home_extra
+
+    try:
+        return home_extra(session, user, now)
+    except Exception:
+        return {}
+
+
+def _unlocked_mascots(session: Session, user: User) -> list[str]:
+    from app.promo import unlocked_mascots
+
+    try:
+        return unlocked_mascots(session, user)
+    except Exception:
+        return []
 
 
 def pet_view(xp: int) -> dict:
@@ -304,6 +337,7 @@ def get_or_create_user(
     username: str = "",
     first_name: str = "",
     start_param: str = "",
+    ip: str = "",
 ) -> tuple[User, bool]:
     user = session.scalar(select(User).where(User.telegram_id == telegram_id))
     granted = False
@@ -347,6 +381,9 @@ def get_or_create_user(
         user.public_id = mint_public_id(session)
     if user is None:
         raise ServiceError(500, "Не удалось создать профиль")
+    from app.partners import note_partner_start
+
+    note_partner_start(session, user, created, start_param, ip)
     return user, granted
 
 
@@ -459,7 +496,7 @@ def _check_zone(name: str) -> str:
     return name
 
 
-def _apply_profile(user: User, data: dict, *, require: bool) -> None:
+def _apply_profile(user: User, data: dict, *, require: bool, session: Session | None = None) -> None:
     language = data.get("language", None)
     mascot = data.get("mascot", None)
     goal = data.get("daily_goal", None)
@@ -474,10 +511,15 @@ def _apply_profile(user: User, data: dict, *, require: bool) -> None:
     if mascot is not None:
         if mascot not in MASCOTS:
             raise ServiceError(400, "Такого спутника нет")
+        if MASCOTS[mascot].get("secret"):
+            from app.promo import mascot_unlocked
+
+            if session is None or not mascot_unlocked(session, user, mascot):
+                raise ServiceError(403, "Этот спутник открывается промокодом партнёра")
         user.mascot = mascot
     if goal is not None:
-        if goal not in _MINUTES:
-            raise ServiceError(400, "Цель — 5, 10, 15, 20, 30, 45 или 60 минут")
+        if isinstance(goal, bool) or not isinstance(goal, int) or not (MIN_DAILY_GOAL <= goal <= MAX_DAILY_GOAL):
+            raise ServiceError(400, f"Цель — от {MIN_DAILY_GOAL} до {MAX_DAILY_GOAL} минут в день")
         user.daily_goal = goal
     level = data.get("english_level", None)
     if level:
@@ -503,8 +545,31 @@ def _apply_profile(user: User, data: dict, *, require: bool) -> None:
         if placement not in _LEVELS:
             raise ServiceError(400, "Неизвестный уровень")
         user.placement_level = placement
+    if "level_override" in data:
+        locked = str(data.get("level_override") or "").strip().upper()
+        if locked and locked not in {"A1", "A2", "B1", "B2", "C1"}:
+            raise ServiceError(400, "Неизвестный уровень")
+        user.level_override = locked
     if "kids_mode" in data and data.get("kids_mode") is not None:
         user.kids_mode = bool(data["kids_mode"])
+    age = data.get("age_band", None)
+    if age:
+        if age not in {"under14", "teen", "adult"}:
+            raise ServiceError(400, "Неизвестная возрастная группа")
+        user.age_band = age
+        if age == "under14":
+            user.kids_mode = True
+    consent_terms = data.get("consent_terms", None)
+    consent_voice = data.get("consent_voice", None)
+    if require and (age or consent_terms is not None or consent_voice is not None):
+        if age not in {"under14", "teen", "adult"} or not consent_terms or not consent_voice:
+            raise ServiceError(400, "Нужны возраст и согласие на условия и обработку голоса")
+    if consent_terms:
+        user.consent_terms_at = naive_utc()
+    if consent_voice:
+        user.consent_voice_at = naive_utc()
+    if "reminders" in data and data.get("reminders") is not None:
+        user.reminders_on = bool(data["reminders"])
     look_name = data.get("look_name", None)
     if look_name is not None:
         user.look_name = str(look_name).strip()[:32]
@@ -536,7 +601,14 @@ def public_payload() -> dict:
         },
         "demo": bool(settings.demo_mode or settings.public_demo),
         "mascots": [
-            {"id": m["id"], "name": m["name"], "trait": m["trait"], "blurb": m["blurb"], "map_line": m["map_line"]}
+            {
+                "id": m["id"],
+                "name": m["name"],
+                "trait": m["trait"],
+                "blurb": m["blurb"],
+                "map_line": m["map_line"],
+                "secret": bool(m.get("secret")),
+            }
             for m in mascots
         ],
         "languages": [
@@ -620,11 +692,24 @@ def lesson_payload(session: Session, user: User, lesson_id: str) -> dict:
     meta = language_meta(user.language)
     chapter = chapter_by_id(node["chapter_id"])
     band = effective_band(user, chapter["index"] if chapter else 1)
-    steps = shuffle_steps(steps_for(node["id"], user))
     boss = is_city_boss(node)
-    if boss:
-        steps = steps + boss_steps(node, user)
-    return {
+    adaptive = None
+    if user.language == "en":
+        from app.adaptive import assemble_lesson, rating_payload
+
+        topic = None
+        title_l = (node.get("title") or "").lower()
+        if "аэропорт" in title_l or "airport" in title_l:
+            topic = "airport"
+        adaptive = assemble_lesson(session, user, node["id"], topic=topic)
+        steps = shuffle_steps(adaptive["steps"])
+        session.commit()
+        band = adaptive["cefr"]
+    else:
+        steps = shuffle_steps(steps_for(node["id"], user))
+        if boss:
+            steps = steps + boss_steps(node, user)
+    payload = {
         "id": node["id"],
         "title": node["title"],
         "skill": node["skill"],
@@ -635,6 +720,14 @@ def lesson_payload(session: Session, user: User, lesson_id: str) -> dict:
         "boss": boss,
         "steps": steps,
     }
+    if adaptive:
+        payload["cefr"] = adaptive["cefr"]
+        payload["badge"] = adaptive["badge"]
+        payload["hide_ru"] = adaptive["hide_ru"]
+        payload["adaptive"] = True
+        payload["rating"] = rating_payload(session, user)
+        payload["next_meta"] = __import__("app.adaptive", fromlist=["next_lesson_meta"]).next_lesson_meta(session, user)
+    return payload
 
 
 def story_payload(session: Session, user: User, story_id: str) -> dict:
@@ -793,11 +886,26 @@ def complete_lesson(session: Session, user: User, lesson_id: str, mistakes: int,
         session.add(Progress(
             user_id=user.id, node_id=lesson_id, mistakes=mistakes, xp=gained, completed_at=now_n,
         ))
-        already = False
-        user.coins = (user.coins or 0) + 8
-        if user.boost_double:
-            gained *= 2
-            user.boost_double -= 1
+        try:
+            session.flush()
+        except IntegrityError:
+            session.rollback()
+            user = session.get(User, user.id) or user
+            row = _usage(session, user, today)
+            existing = session.scalar(
+                select(Progress).where(Progress.user_id == user.id, Progress.node_id == lesson_id)
+            )
+            gained = 5
+            already = True
+        else:
+            already = False
+            user.coins = (user.coins or 0) + 8
+            from app.engagement import grant_cracker
+
+            grant_cracker(user, today)
+            if user.boost_double:
+                gained *= 2
+                user.boost_double -= 1
     else:
         gained = 5
         already = True
@@ -814,9 +922,18 @@ def complete_lesson(session: Session, user: User, lesson_id: str, mistakes: int,
     badges.extend(chapter_badges)
     quests = _claim_daily(session, user, today, now_n)
     badges.extend(_sync_achievements(session, user, now_n))
+    level_up = None
+    if user.language == "en":
+        from app.adaptive import mark_lesson_seen, rating_payload
+        from app.models import LessonRun
+
+        mark_lesson_seen(session, user, lesson_id)
+        run = session.scalar(select(LessonRun).where(LessonRun.user_id == user.id, LessonRun.lesson_key == lesson_id))
+        rating = rating_payload(session, user)
+        level_up = None
     session.commit()
     fresh = _done(session, user.id)
-    return {
+    result = {
         "xp_gained": gained + chapter_xp,
         "chapter_xp": chapter_xp,
         "perfect": perfect and not already,
@@ -827,6 +944,12 @@ def complete_lesson(session: Session, user: User, lesson_id: str, mistakes: int,
         "chapter_unlocked": opened,
         "next": _next_node(user, lesson_id, fresh),
     }
+    if user.language == "en":
+        from app.adaptive import rating_payload
+
+        result["rating"] = rating_payload(session, user)
+        result["cefr"] = user.cefr or ""
+    return result
 
 
 def complete_story(session: Session, user: User, story_id: str, now: datetime | None = None) -> dict:
@@ -1002,7 +1125,7 @@ async def voice_turn(
     now_n = naive_utc(now)
     today = _today(user, now or datetime.now(timezone.utc))
     row = _usage(session, user, today)
-    limit = 15 * 60 if is_premium(user, now_n) else 2 * 60
+    limit = None if is_premium(user, now_n) else 180
     used = int(row.call_seconds or 0)
     clean_history = []
     for item in (history or [])[-6:]:
@@ -1021,7 +1144,7 @@ async def voice_turn(
             "call_limit": limit,
             "user": serialize_user(session, user, now_n),
         }
-    if used >= limit:
+    if limit is not None and used >= limit:
         raise ServiceError(429, {
             "code": "call",
             "message": "Минуты на сегодня закончились. Завтра снова можно позвонить.",
@@ -1044,7 +1167,7 @@ async def voice_turn(
         )
     except (asyncio.TimeoutError, KeyError):
         result = demo_reply(user.language, scene, clean_history, text.strip())
-    row.call_seconds = min(limit, used + 12)
+    row.call_seconds = used + 12 if limit is None else min(limit, used + 12)
     session.commit()
     return {
         "reply": result.get("reply") or "",
@@ -1184,19 +1307,23 @@ def render_stats(stats: dict) -> str:
 
 async def start_checkout(session: Session, user: User, plan: str) -> dict:
     settings = get_settings()
-    if plan not in {"month", "year"}:
+    if plan not in {"month", "year", "gift"}:
         raise ServiceError(400, "Неизвестный тариф")
     if not settings.rollypay_api_key and not (settings.demo_mode and settings.rollypay_test):
         return {
             "pay_url": "",
             "order_id": "",
             "test": False,
-            "amount": settings.premium_month_rub if plan == "month" else settings.premium_year_rub,
+            "amount": settings.premium_year_rub if plan == "year" else settings.premium_month_rub,
             "plan": plan,
             "available": False,
             "message": "Оплата скоро заработает",
         }
     payment = create_local_payment(session, user, plan, settings)
+    if plan == "gift" and not payment.gift_code:
+        from app.engagement import new_gift_code
+
+        payment.gift_code = new_gift_code()
     if not settings.rollypay_api_key:
         payment.pay_url = "/premium?demo=1"
         payment.payment_id = "demo_" + payment.order_id
@@ -1207,6 +1334,7 @@ async def start_checkout(session: Session, user: User, plan: str) -> dict:
             "test": True,
             "amount": payment.amount,
             "plan": payment.plan,
+            "gift_code": payment.gift_code or "",
         }
     session.commit()
     try:
@@ -1229,6 +1357,7 @@ async def start_checkout(session: Session, user: User, plan: str) -> dict:
         "test": payment.is_test,
         "amount": payment.amount,
         "plan": payment.plan,
+        "gift_code": payment.gift_code or "",
     }
 
 

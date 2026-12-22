@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     public_base_url: str = "http://localhost:8000"
     admin_telegram_id: int = 0
     admin_bot_token: str = ""
+    partners_bot_token: str = ""
+    partners_bot_username: str = "YappoParter_bot"
+    webhook_base_url: str = ""
+    app_base_url: str = ""
     owner_telegram_id: int = 0
     yappo_channel: str = "@yappolang"
     app_secret: str = "dev-only-change-me"
@@ -31,6 +35,8 @@ class Settings(BaseSettings):
     llm_model: str = "gpt-4o-mini"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.1-flash-lite"
+    # Comma list of Gemini models tried for speech when the main one is overloaded.
+    gemini_stt_fallback: str = "gemini-3.1-flash-lite"
     stt_api_key: str = ""
     stt_base_url: str = "https://api.openai.com/v1"
     stt_model: str = "whisper-1"
@@ -48,6 +54,22 @@ class Settings(BaseSettings):
 
     referral_join_xp: int = 50
     referral_premium_days: int = 7
+
+    # Partner program. Change these without touching the accrual code.
+    partner_share: str = "0.50"
+    partner_hold_days: int = 14
+    partner_min_payout_rub: str = "1000.00"
+    # Stars are valued at the ruble tariff, then this share is the Telegram fee.
+    partner_stars_fee_rate: str = "0.10"
+    # Used only when a RollyPay payment does not include its own fee.
+    partner_rollypay_fee_rate: str = "0.10"
+    partner_session_days: int = 14
+
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
 
     reminder_poll_seconds: int = 30
     webhook_max_age_seconds: int = 300

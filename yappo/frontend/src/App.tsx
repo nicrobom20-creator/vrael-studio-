@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { lazy, Suspense, type ReactNode } from "react";
-import { useLocation, useRoutes } from "react-router-dom";
-import { CityScene } from "./components/CityScene";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
+import { useLocation, useNavigate, useRoutes } from "react-router-dom";
+import { readStartParam } from "./api";
 import { BottomNav } from "./components/Shell";
 import { OPEN_IN_BOT } from "./api";
 import { prefersReducedMotion } from "./lib/motion";
@@ -29,13 +29,28 @@ const LeagueScreen = lazy(() => import("./screens/LeagueScreen").then((m) => ({ 
 const DuelScreen = lazy(() => import("./screens/DuelScreen").then((m) => ({ default: m.DuelScreen })));
 const ChestScreen = lazy(() => import("./screens/ChestScreen").then((m) => ({ default: m.ChestScreen })));
 const CertificateScreen = lazy(() => import("./screens/CertificateScreen").then((m) => ({ default: m.CertificateScreen })));
+const CertVerifyScreen = lazy(() => import("./screens/CertVerifyScreen").then((m) => ({ default: m.CertVerifyScreen })));
 const CreatorScreen = lazy(() => import("./screens/CreatorScreen").then((m) => ({ default: m.CreatorScreen })));
 const GamesScreen = lazy(() => import("./screens/GamesScreen").then((m) => ({ default: m.GamesScreen })));
+const PetScreen = lazy(() => import("./screens/FeatureScreens").then((m) => ({ default: m.PetScreen })));
+const RescueScreen = lazy(() => import("./screens/FeatureScreens").then((m) => ({ default: m.RescueScreen })));
+const MistakesScreen = lazy(() => import("./screens/FeatureScreens").then((m) => ({ default: m.MistakesScreen })));
+const PostcardScreen = lazy(() => import("./screens/FeatureScreens").then((m) => ({ default: m.PostcardScreen })));
+const GiftScreen = lazy(() => import("./screens/FeatureScreens").then((m) => ({ default: m.GiftScreen })));
+const SubscriptionScreen = lazy(() => import("./screens/FeatureScreens").then((m) => ({ default: m.SubscriptionScreen })));
+const PartnersPage = lazy(() => import("./screens/PartnersPage").then((m) => ({ default: m.PartnersPage })));
 
 export function App() {
   const { ready, error, user, boot, toast } = useApp();
   const location = useLocation();
-  const hideNav = /^\/(trial|story|premium|friends|settings|board|admin|call)/.test(location.pathname);
+  const navigate = useNavigate();
+  const hideNav = /^\/(trial|story|premium|friends|settings|board|admin|call|subscription|pet|postcard|gift|mistakes|rescue|certificate|cert)/.test(location.pathname);
+
+  useEffect(() => {
+    const start = readStartParam();
+    if (start === "subscription") navigate("/subscription");
+    else if (start.startsWith("gift_")) navigate(`/gift/${start.slice(5)}`);
+  }, [navigate]);
 
   const element = useRoutes([
     { path: "/", element: <MapScreen /> },
@@ -56,13 +71,35 @@ export function App() {
     { path: "/duel", element: <DuelScreen /> },
     { path: "/chest", element: <ChestScreen /> },
     { path: "/certificate", element: <CertificateScreen /> },
+    { path: "/cert/:code", element: <CertVerifyScreen /> },
     { path: "/creator", element: <CreatorScreen /> },
     { path: "/games", element: <GamesScreen /> },
+    { path: "/pet", element: <PetScreen /> },
+    { path: "/rescue", element: <RescueScreen /> },
+    { path: "/mistakes", element: <MistakesScreen /> },
+    { path: "/postcard/:city", element: <PostcardScreen /> },
+    { path: "/gift/:code", element: <GiftScreen /> },
+    { path: "/gift", element: <GiftScreen /> },
+    { path: "/subscription", element: <SubscriptionScreen /> },
   ]);
 
   if (location.pathname === "/support") {
     window.location.replace("https://t.me/vraelstudio");
     return null;
+  }
+  if (location.pathname.startsWith("/cert/")) {
+    return (
+      <Suspense fallback={<Splash label="Проверяем грамоту…" />}>
+        <CertVerifyScreen />
+      </Suspense>
+    );
+  }
+  if (location.pathname === "/partners" || location.pathname.startsWith("/partners/")) {
+    return (
+      <Suspense fallback={<Splash label="Открываем кабинет…" />}>
+        <PartnersPage />
+      </Suspense>
+    );
   }
   if (location.pathname === "/privacy" || location.pathname === "/terms" || location.pathname === "/pricing" || location.pathname === "/tariffs") {
     const Page = location.pathname === "/privacy" ? PrivacyPage : location.pathname === "/terms" ? TermsPage : PricingPage;
@@ -107,14 +144,30 @@ export function App() {
   }
   if (!user || !user.onboarded) {
     return (
-      <Suspense fallback={<Splash label="Собираем карту…" />}>
-        <Onboarding />
-      </Suspense>
+      <div className={`night mx-auto min-h-dvh max-w-[480px] overflow-x-hidden bg-ink ${user?.kids_mode ? "kids" : ""}`}>
+        <Suspense fallback={<Splash label="Собираем карту…" />}>
+          <Onboarding />
+        </Suspense>
+        <AnimatePresence>
+          {toast && (
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              role="status"
+              aria-live="polite"
+              className="flat-card fixed inset-x-6 bottom-24 z-[70] px-4 py-3 text-center text-sm font-bold leading-snug"
+            >
+              {toast}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
     );
   }
 
   return (
-    <div className={`mx-auto min-h-dvh max-w-[480px] overflow-x-hidden bg-ink ${user.kids_mode ? "kids" : ""}`}>
+    <div className={`night mx-auto min-h-dvh max-w-[480px] overflow-x-hidden bg-ink ${user.kids_mode ? "kids" : ""}`}>
       <AnimatePresence mode="wait">
         <motion.div
           key={location.pathname}
@@ -147,8 +200,7 @@ export function App() {
 
 function Splash({ label, children }: { label: string; children?: ReactNode }) {
   return (
-    <div className="relative grid min-h-dvh place-items-center px-6 text-center">
-      <CityScene language="world" />
+    <div className="night relative grid min-h-dvh place-items-center bg-ink px-6 text-center">
       <div className="relative z-10">
         <div className="font-display text-5xl font-extrabold text-cream">Yappo</div>
         <p className="mt-2 text-lg font-bold text-cream/75">{label}</p>

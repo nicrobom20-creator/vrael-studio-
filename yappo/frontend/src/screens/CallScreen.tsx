@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ApiError, api } from "../api";
+import { ApiError, api, haptic } from "../api";
 import { CallFace } from "../components/CallFace";
 import { GoldButton, MicButton } from "../components/World";
 import { clock, speakAloud, startCapture, stopSpeech, type Capture } from "../lib/speech";
@@ -32,7 +32,7 @@ interface CallResult {
   reply: string;
   hint_ru?: string;
   call_seconds: number;
-  call_limit: number;
+  call_limit: number | null;
   user?: User;
 }
 
@@ -72,7 +72,7 @@ export function CallScreen() {
       body: JSON.stringify({ scene: "cafe", text: "", history: [] }),
     }).then((result) => {
       if (!live) return;
-      setLeft(Math.max(0, result.call_limit - result.call_seconds));
+      setLeft(result.call_limit == null ? null : Math.max(0, result.call_limit - result.call_seconds));
       if (result.user) setUser(result.user);
     }).catch(() => {});
     return () => {
@@ -102,7 +102,7 @@ export function CallScreen() {
         method: "POST",
         body: JSON.stringify({ scene: sceneId, text: heard, history: history.current.slice(0, -1) }),
       });
-      setLeft(Math.max(0, result.call_limit - result.call_seconds));
+      setLeft(result.call_limit == null ? null : Math.max(0, result.call_limit - result.call_seconds));
       if (result.user) setUser(result.user);
       if (result.hint_ru) setHint(result.hint_ru);
       const said = result.reply || "Sorry, once more?";
@@ -123,10 +123,11 @@ export function CallScreen() {
       liveCapture.current.stop();
       return;
     }
+    haptic("medium");
     setListening(true);
-    setMicNote("Запись 0:00. Нажми ещё раз, чтобы остановить.");
+    setMicNote("Включаю микрофон…");
     const capture = startCapture(voice, (ms) => {
-      setMicNote(`Запись ${clock(ms)}. Нажми ещё раз, чтобы остановить.`);
+      setMicNote(`Говори. Запись ${clock(ms)}. Остановится сама, когда замолчишь.`);
     });
     liveCapture.current = capture;
     try {
@@ -152,30 +153,31 @@ export function CallScreen() {
   const last = lines[lines.length - 1];
 
   return (
-    <div className="relative min-h-dvh bg-ink px-4 pb-8 pt-[max(16px,env(safe-area-inset-top))]">
-      <button type="button" className="text-sm text-cream/70" onClick={() => navigate("/chat")}>← разговор</button>
-      <div className="mt-2 flex items-end justify-between gap-3">
-        <h1 className="font-display text-4xl">Позвонить</h1>
-        <div className="text-right text-xs text-cream/70">
+    <div className="call-screen">
+      <header className="screen-top">
+        <button type="button" onClick={() => navigate("/chat")} aria-label="Назад">←</button>
+        <h1 className="screen-title">Позвонить</h1>
+        <div className="call-limit">
           {minutes == null ? (
-            "2 мин бесплатно"
+            user.premium ? "Premium · без лимита" : "3 минуты в день"
           ) : minutes > 0 ? (
             `ещё ${minutes} мин`
           ) : (
-            <button type="button" className="text-gold2 underline" onClick={() => navigate("/premium")}>
-              Минуты кончились. Купить Premium
+            <button type="button" onClick={() => navigate("/premium")}>
+              Минуты кончились
             </button>
           )}
         </div>
-      </div>
+      </header>
       {scenes.length > 0 && (
-        <div className="mt-3 flex gap-2 overflow-x-auto">
+        <div className="call-scenes">
           {scenes.map((item) => (
             <button
               key={item.id}
               type="button"
-              className={`choice-btn shrink-0 px-3 py-2 text-xs ${sceneId === item.id ? "choice-on" : ""}`}
+              className={sceneId === item.id ? "is-on" : ""}
               onClick={() => {
+                haptic("select");
                 setSceneId(item.id);
                 const line = { role: "assistant" as const, text: item.opening };
                 history.current = [line];
@@ -188,36 +190,37 @@ export function CallScreen() {
           ))}
         </div>
       )}
-      <div className="relative mx-auto mt-4 h-48 w-44">
+      <div className="call-face-wrap">
         <CallFace mascot={mascot} talking={listening || busy} happy={!busy && last?.role === "assistant"} />
       </div>
       {last && (
-        <div className="glass mt-4 w-full p-4 text-left">
-          <button type="button" className="text-left" onClick={() => void speakAloud(last.text, voice)}>
-            <div className="text-[11px] text-gold2">{last.role === "assistant" ? "▶ спутник" : "ты"}</div>
-            <div className="mt-1 font-display text-2xl leading-tight">{last.text}</div>
+        <div className="glass-card call-line">
+          <button type="button" onClick={() => void speakAloud(last.text, voice)}>
+            <div className="kicker">{last.role === "assistant" ? "▶ спутник" : "ты"}</div>
+            <div className="call-said">{last.text}</div>
           </button>
-          <button type="button" className="mt-2 text-xs text-gold2" onClick={() => void speakAloud(last.text, voice, 0.75)}>медленно</button>
-          {hint && last.role === "assistant" && <div className="mt-2 text-sm text-cream/70">{hint}</div>}
+          <button type="button" className="call-slow" onClick={() => void speakAloud(last.text, voice, 0.75)}>медленно</button>
+          {hint && last.role === "assistant" && <p className="fine">{hint}</p>}
         </div>
       )}
-      <div className="mt-4 flex flex-col items-center">
+      <div className="call-mic">
         <MicButton live={listening} onClick={() => void talk()} />
-        <p className="mt-2 text-center text-xs text-cream/60">
+        <p className="fine">
           {listening ? micNote : busy ? "Отвечает…" : "Скажи фразу на языке урока"}
         </p>
       </div>
-      <form className="mt-4 grid gap-2" onSubmit={(event) => { event.preventDefault(); void replyTo(draft); }}>
-        <label className="text-xs text-cream/60" htmlFor="call-line">Или напиши</label>
+      <form className="call-form" onSubmit={(event) => { event.preventDefault(); void replyTo(draft); }}>
+        <label htmlFor="call-line">Или напиши</label>
         <input
           id="call-line"
           name="reply"
-          className="field"
+          className="call-input"
           value={draft}
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
           enterKeyHint="send"
+          placeholder="Напиши ответ"
           onChange={(event) => setDraft(event.target.value)}
         />
         <GoldButton type="submit" disabled={!draft.trim() || busy}>Ответить</GoldButton>
