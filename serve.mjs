@@ -27,6 +27,10 @@ createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': types[extname(file)] || 'text/plain' }).end(body)
   } catch (e) {
     if (e.code === 'EISDIR') res.writeHead(302, { Location: path + '/' }).end()
-    else res.writeHead(404, { 'Content-Type': types['.html'] }).end(await readFile('dist/404.html'))
+    else {
+      const page = await readFile('dist/404.html').catch(() => null)
+      if (!page) res.writeHead(503, { 'Retry-After': '2' }).end('Build in progress')
+      else res.writeHead(404, { 'Content-Type': types['.html'] }).end(page)
+    }
   }
 }).listen(4173, '127.0.0.1', () => console.log('http://127.0.0.1:4173' + base))

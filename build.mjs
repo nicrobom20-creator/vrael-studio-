@@ -3,15 +3,20 @@ import { cp, mkdir, writeFile, rm } from 'node:fs/promises'
 import sharp from 'sharp'
 import { studio, projects, services } from './src/config.js'
 import { render } from './src/pages.js'
-import { aura } from './src/graphics.js'
+
 const dir = 'dist/assets/'
 await rm('dist', { recursive: true, force: true })
 await cp('assets', dir, { recursive: true })
 await cp('wishes', 'dist/wishes', { recursive: true })
 // Keep the existing public quiz, without exposing application source files.
 for (const file of [
-  'index.html', 'cafe', 'cover.jpg', 'yappo.webp', 'OFL.txt',
-  'onest-cyrillic-wght-normal.woff2', 'onest-latin-wght-normal.woff2',
+  'index.html',
+  'cafe',
+  'cover.jpg',
+  'yappo.webp',
+  'OFL.txt',
+  'onest-cyrillic-wght-normal.woff2',
+  'onest-latin-wght-normal.woff2',
 ]) {
   await cp('yappo/' + file, 'dist/yappo/' + file, { recursive: true })
 }
@@ -45,15 +50,6 @@ await sharp('assets/titan.webp')
   .resize(800)
   .webp({ quality: 90 })
   .toFile(dir + 'titan-small.webp')
-await sharp(aura())
-  .flatten({ background: '#000' })
-  .resize(960)
-  .webp({ quality: 86 })
-  .toFile(dir + 'light-small.webp')
-await sharp(aura())
-  .flatten({ background: '#000' })
-  .webp({ quality: 89 })
-  .toFile(dir + 'light.webp')
 for (const [id, title, img] of [
   ['studio', 'VRAEL', 'titan.webp'],
   ['yappo', 'YAPPO', 'gamesy.webp'],

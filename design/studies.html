@@ -1,0 +1,86 @@
+<!doctype html><meta charset="utf-8"><style>body{margin:0}</style>
+<script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js","three/addons/":"../node_modules/three/examples/jsm/"}}</script>
+<script type=module>
+import * as T from 'three'
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
+import {environment} from '../src/scene.js'
+const renderer=new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true})
+renderer.toneMapping=T.ACESFilmicToneMapping
+document.body.append(renderer.domElement);renderer.setSize(960,960)
+const scene=new T.Scene(),camera=new T.PerspectiveCamera(33,1,.1,60)
+camera.position.z=10.4
+scene.environment=environment(renderer).texture
+const titanium=new T.MeshStandardMaterial({metalness:1,color:0xbbc5e0,roughness:.165})
+const dark=new T.MeshStandardMaterial({metalness:1,color:0x506199,roughness:.23})
+const blue=new T.MeshStandardMaterial({metalness:.89,color:0x2545ff,emissive:0x0817dd,roughness:.24})
+const metal=new T.MeshStandardMaterial({metalness:1,color:0xf0f0f0,roughness:.17})
+function put(geometry,material=titanium,group=scene){
+ const mesh=new T.Mesh(geometry,material);group.add(mesh);return mesh
+}
+const ring=(r,w,m)=>put(new T.TorusGeometry(r,w,16,112),m)
+const box=(x,y,z,bevel,material)=>put(new RoundedBoxGeometry(x,y,z,4,bevel),material)
+function panel(x,y,h,w,z,m){
+ const frame=box(w,h,.14,.07,m)
+ frame.position.set(x,y,z)
+}
+window.draw=id=>{
+ scene.clear();scene.rotation.set(.3,-.48,-.2)
+ if(id==='web'){
+  scene.rotation.set(.32,-.46,-.48)
+  for(let i=0;i<12;i++){
+   ring(2.12,.048,i===3?blue:metal).rotation.y=i*Math.PI/12
+  }
+  for(let i=-5;i<=5;i++){
+   const h=i*Math.PI/12
+   const slice=ring(2.12*Math.cos(h),.048,i===0?blue:titanium)
+   slice.rotation.x=Math.PI/2;slice.position.y=Math.sin(h)*2.12
+  }
+  const orbit=ring(2.62,.038,blue)
+  orbit.rotation.x=1.48
+  put(new T.SphereGeometry(.24,48,32),metal).position.set(1.95,.16,1.74)
+ }else if(id==='telegram'){
+  const plane=new T.Shape()
+  plane.moveTo(-2.6,.24)
+  for(const [x,y] of [[2.28,1.94],[1.37,-2.14],[-.65,-.65],[1.68,1.46],[-1.02,-.47]])plane.lineTo(x,y)
+  plane.closePath()
+  const geo=new T.ExtrudeGeometry(plane,{depth:.13,bevelThickness:.07,bevelSize:.08,bevelSegments:8})
+  for(let j=0;j<4;j++)put(geo,[dark,blue,dark,metal][j]).position.z=.29*(j-2)
+  scene.rotation.set(.5,-.35,.13)
+ }else if(id==='ai'){
+  put(new T.TorusKnotGeometry(1.35,.43,288,40,2,3))
+  put(new T.TorusKnotGeometry(1.35,.434,288,10,2,3),new T.MeshBasicMaterial({wireframe:true,color:0x2247ff,transparent:true,opacity:.16}))
+  scene.rotation.set(.23,.41,-.24)
+ }else if(id==='design'){
+  for(let j=0;j<4;j++)for(let i=0;i<4;i++){
+   const mesh=box(.88,.88,1,.215,(i===1&&j===2)?blue:(j+i)%2?titanium:metal)
+   mesh.position.set(i-1.5,j-1.5,Math.sin(i*.87+j*1.1)*.52)
+  }
+  scene.rotation.set(.55,-.56,.35)
+ }else if(id==='mobile'){
+  for(let j=0;j<5;j++)panel(0,0,4.14,2.1,(j-2)*.34,[titanium,dark,blue,dark,metal][j])
+  panel(0,0,3.98,1.96,.736,dark)
+  panel(0,1.76,.11,.62,.822,titanium)
+  panel(0,-1.7,.1,.78,.825,blue)
+  const r=ring(.57,.11,metal)
+  r.position.z=.86;r.rotation.x=.25
+  const glow=ring(.315,.045,blue);glow.position.z=.86
+  scene.rotation.set(.3,-.58,-.28)
+ }else if(id==='motion'){
+  for(let i=0;i<42;i++){
+   const piece=ring(1.16,.068,i%7?metal:blue)
+   const theta=i*Math.PI/21
+   piece.position.set(1.25*Math.cos(theta),1.25*Math.sin(theta),.4*Math.cos(theta*3))
+   piece.rotation.set(0,1.4,theta,'ZYX')
+  }
+ }else{
+  for(let j=0;j<12;j++){
+   const piece=box(.62,2.04,.84,.12,j===2?blue:metal)
+   const a=j*Math.PI/6
+   piece.position.set(-1.43*Math.sin(a),1.43*Math.cos(a),0)
+   piece.rotation.set(0,.63,a,'ZYX')
+  }
+  scene.rotation.set(.22,-.56,.32)
+ }
+ renderer.render(scene,camera)
+}
+</script>

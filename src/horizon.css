@@ -1,0 +1,379 @@
+:root {
+  --pad: 4.7vw;
+  --bar: clamp(88px, 11.8svh, 128px);
+}
+header .btn.line {
+  background: #f2f6ff;
+  color: #0b0e12;
+  border-color: transparent;
+  font-weight: 580;
+  min-height: 3.24em;
+}
+header .btn.line:hover {
+  background: #b4d4ff;
+}
+.brand {
+  font-size: clamp(20px, 1.56vw, 34px);
+  letter-spacing: -0.03em;
+}
+.brand svg {
+  width: 1.75em;
+}
+header nav {
+  font-weight: 420;
+  gap: 3.2vw;
+  left: 48%;
+}
+.hero {
+  margin-top: calc(-1 * var(--bar));
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  background: #010207;
+}
+.backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+.backdrop img {
+  width: 100%;
+  height: 110%;
+  object-fit: fill;
+  position: absolute;
+  bottom: 12%;
+  mask-image: linear-gradient(transparent 8%, black 24%);
+}
+.backdrop:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(transparent 57%, #02061533 66%, #020409da 81%, #030508 97%);
+}
+.stage {
+  position: relative;
+  height: max(100svh, 630px);
+}
+.mast {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  --axis: 40%;
+}
+.hero h1 {
+  position: absolute;
+  top: var(--axis);
+  left: 50%;
+  width: min(91%, 2450px);
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: min(9.54vw, 270px);
+  line-height: 1;
+  font-weight: 510;
+  letter-spacing: -0.024em;
+}
+.hero h1 span {
+  display: flex;
+  filter: drop-shadow(0 3px 20px #02061745);
+}
+.hero h1 i {
+  display: block;
+  color: white;
+}
+.hero h1 span:first-child {
+  letter-spacing: -0.008em;
+}
+.hero h1 span:nth-child(2) {
+  font-size: 0.928em;
+}
+.heroArt {
+  position: absolute;
+  width: min(42vw, 69svh, 1150px);
+  left: 50.5%;
+  top: var(--axis);
+  translate: -45% -45%;
+  filter: drop-shadow(0 10px 24px #0104164a);
+  transition: transform 1s var(--ease);
+}
+.statement {
+  position: absolute;
+  inset: auto 0 16%;
+  text-align: center;
+}
+.statement h2 {
+  font: 450 clamp(21px, min(2.12vw, 4svh), 54px)/1.16 Onest;
+  letter-spacing: -0.04em;
+  text-shadow: 0 2px 12px #000;
+}
+.statement .actions {
+  margin-top: clamp(23px, 3.8svh, 54px);
+  justify-content: center;
+  gap: 14px;
+}
+.statement .btn {
+  min-height: 3.58em;
+  font-size: clamp(14px, 1.1vw, 23px);
+}
+.statement .btn:first-child {
+  background: linear-gradient(130deg, #365ff6, #264bea);
+  box-shadow:
+    0 0 25px #183eec44,
+    inset 0 1px 1px #98b3ff77;
+}
+.statement .btn:first-child:hover {
+  box-shadow:
+    0 0 44px #2446ee99,
+    inset 0 1px 1px #98b3ff;
+}
+.statement .line {
+  backdrop-filter: blur(16px);
+  background: #ffffff0b;
+}
+.meta {
+  position: absolute;
+  bottom: 4%;
+  left: 0;
+  right: 0;
+  font: 450 clamp(13px, 1vw, 21px) Onest;
+}
+.meta a {
+  position: absolute;
+  left: 50%;
+  translate: -50%;
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  height: 48px;
+  color: #dee8ff;
+}
+.meta a svg {
+  width: 26px;
+  height: 26px;
+  animation: bob 1.8s infinite;
+}
+.meta .sound,
+.reel {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 0.85em;
+}
+.wave {
+  color: #d6e5ff;
+}
+.reel svg {
+  width: 2.9em;
+  transition:
+    scale 0.3s,
+    color 0.3s;
+}
+.reel:hover svg {
+  scale: 1.12;
+}
+.reel small {
+  color: #99a5bc;
+  font: 400 0.86em 'Courier New';
+}
+#reel {
+  width: min(92vw, 145svh);
+  max-width: 92vw;
+  overflow: visible;
+}
+#reel video {
+  width: 100%;
+  aspect-ratio: 16/9;
+  display: block;
+}
+#reel button {
+  right: 0;
+  top: -50px;
+}
+body:has(dialog[open]) {
+  overflow: hidden;
+}
+.manifest {
+  display: grid;
+  grid-template-columns: 30% auto;
+  padding: 10vw 0 7vw;
+  align-items: baseline;
+  border-bottom: 1px solid var(--rule);
+}
+.manifest p {
+  font: 470 clamp(32px, 3.76vw, 87px)/1.13 Tight;
+  letter-spacing: -0.035em;
+  color: #e3e7ed;
+  text-wrap: pretty;
+}
+.promo {
+  display: inline-flex;
+  gap: 1em;
+  align-items: center;
+  color: var(--ice);
+  margin-top: 2em;
+}
+@media (max-width: 1100px) {
+  header nav {
+    left: 46%;
+    gap: 2vw;
+  }
+  .heroArt {
+    width: 43vw;
+  }
+}
+@media (max-width: 960px) {
+  :root {
+    --bar: 80px;
+  }
+}
+@media (max-width: 760px), (max-width: 1050px) and (orientation: portrait) {
+  :root {
+    --pad: 5.2vw;
+    --bar: calc(74px + env(safe-area-inset-top));
+  }
+  .hero h1 {
+    top: 18%;
+    font-size: 13.72vw;
+    width: 91%;
+    justify-content: center;
+    gap: 0.19em;
+    white-space: nowrap;
+    z-index: 2;
+  }
+  .hero h1 span:first-child {
+    letter-spacing: -0.018em;
+  }
+  .hero h1 span:nth-child(2) {
+    font-size: 1em;
+  }
+  .stage {
+    height: max(100svh, 580px);
+  }
+  .mast {
+    --axis: 42%;
+  }
+  .heroArt {
+    width: min(97vw, 55svh);
+    top: var(--axis);
+    left: 50%;
+  }
+  .backdrop img {
+    width: 167%;
+    max-width: none;
+    left: -33.5%;
+    height: 100%;
+    bottom: 16%;
+  }
+  .statement {
+    bottom: 13.8%;
+    width: 92%;
+    margin: auto;
+  }
+  .statement h2 {
+    font-size: clamp(20px, 5.45vw, 38px);
+    max-width: 17em;
+    margin: auto;
+    line-height: 1.16;
+  }
+  .statement .actions {
+    margin-top: 3svh;
+    gap: 2vw;
+    flex-wrap: nowrap;
+  }
+  .statement .btn {
+    font-size: clamp(12px, 3.4vw, 18px);
+    padding: 0 1.2em;
+    gap: 0.6em;
+    min-height: 3.9em;
+  }
+  .meta {
+    bottom: calc(2.7% + env(safe-area-inset-bottom));
+    font-size: 13px;
+  }
+  .reel small {
+    display: none;
+  }
+  .reel svg {
+    width: 32px;
+  }
+  .manifest {
+    display: block;
+    padding: 84px 0 64px;
+  }
+  .manifest p {
+    font-size: clamp(27px, 5.2vw, 40px);
+  }
+}
+@media (max-width: 365px), (max-height: 665px) and (orientation: portrait) {
+  :root {
+    --bar: 62px;
+  }
+  .stage {
+    height: max(100svh, 565px);
+  }
+  .heroArt {
+    width: 51svh;
+    top: 41%;
+  }
+  .statement {
+    bottom: 13%;
+  }
+  .statement h2 {
+    font-size: 19px;
+  }
+  .statement .btn {
+    padding-inline: 0.85em;
+  }
+  .meta {
+    bottom: 1.8%;
+  }
+}
+@media (orientation: landscape) and (max-height: 565px) {
+  .stage {
+    height: 570px;
+  }
+  .hero h1 {
+    top: 38%;
+    font-size: 10vw;
+  }
+  .heroArt {
+    width: min(41vw, 370px);
+    top: 38%;
+  }
+  .statement .btn {
+    min-height: 44px;
+  }
+  .statement .actions {
+    margin-top: 15px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .heroArt:not(.live) img {
+    animation: drift 7s ease-in-out infinite alternate;
+  }
+}
+@media (min-width: 1051px), (min-width: 761px) and (orientation: landscape) {
+  .backdrop img {
+    bottom: 12%;
+    height: 104%;
+  }
+  .statement {
+    bottom: 15%;
+  }
+  .backdrop:after {
+    background: linear-gradient(transparent 62%, #02061566 70%, #030508 88%);
+  }
+}
+@media (max-width: 365px) {
+  .brand {
+    font-size: 17px;
+  }
+  .meta {
+    font-size: 12px;
+  }
+  .right {
+    gap: 0.65em;
+  }
+}

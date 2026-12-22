@@ -1,7 +1,7 @@
 import * as T from 'three'
 
 // Linear radiance map of a strip-lit studio. The high values survive the PMREM blur.
-function environment(renderer) {
+export function environment(renderer) {
   const w = 512,
     h = 256,
     data = new Float32Array(w * h * 4)
@@ -16,9 +16,9 @@ function environment(renderer) {
       const f = b - 0.52 * a + 0.17
       let bright =
         0.014 +
-        strip(f - 0.55, 0.152) * 1.5 +
+        strip(f - 0.55, 0.18) * 1.13 +
         strip(f - 0.68, 0.042) * 9 +
-        strip(f + 0.61, 0.086) * 4.5 +
+        strip(f + 0.61, 0.068) * 2.8 +
         strip(a + 0.86, 0.07) * 4 +
         strip(a - 0.93, 0.024) * 12
       if (c < 0) bright += strip(a - 0.1, 0.18) * 6 + strip(b - 0.55, 0.025) * 16
@@ -37,26 +37,34 @@ function environment(renderer) {
   filter.dispose()
   return target
 }
-function plate(points, depth, bevel) {
-  const shape = new T.Shape()
-  const pts = points.map((p) => new T.Vector2(...p))
-  pts.forEach((v, i) => {
-    const at = (j) =>
-      v.clone().lerp(pts[j], Math.min(0.13, v.distanceTo(pts[j]) * 0.19) / v.distanceTo(pts[j]))
-    const p = at((i + pts.length - 1) % pts.length),
-      q = at((i + 1) % pts.length)
-    if (i) shape.lineTo(p.x, p.y)
-    else shape.moveTo(p.x, p.y)
-    shape.quadraticCurveTo(v.x, v.y, q.x, q.y)
-  })
-  shape.closePath()
-  return new T.ExtrudeGeometry(shape, {
-    depth,
-    bevelThickness: bevel,
-    bevelSize: bevel,
-    bevelSegments: 8,
-    curveSegments: 8,
-  }).translate(0, 0, -depth / 2)
+
+// Sweep a rounded metal ribbon along a tapering, twisted spine.
+// v runs from the foot to the tip, u across the face.
+function ribbon(right, offset, depth, width = 1, shift = 0) {
+  const g = new T.BoxGeometry(2, 2, 2, 22, 64, 5)
+  const pos = g.attributes.position
+  const p = new T.Vector3(),
+    inside = new T.Vector3()
+  const bevel = Math.min(depth * 0.6, width * 0.3, 0.048)
+  const bound = new T.Vector3(width - bevel, 2.4 - bevel, depth - bevel)
+  for (let n = 0; n < pos.count; n++) {
+    p.fromBufferAttribute(pos, n).multiply(new T.Vector3(width, 2.4, depth))
+    inside.copy(p).clamp(bound.clone().negate(), bound)
+    p.sub(inside).normalize().multiplyScalar(bevel).add(inside)
+    const v = p.y / 4.8 + 0.5,
+      u = p.x + shift
+    const bottom = right ? [-0.71 + 0.69 * (1 + u), -2.27] : [-0.976 + 0.38 * u, -1.03 + 0.965 * u]
+    const top = right ? [2.01 + 0.84 * u, 2.34 + 0.09 * u] : [-2.08 + 0.81 * u, 2.07 - 0.08 * u]
+    const spin =
+      (right ? 1 : -1) * ((right ? 0.64 : 0.52) * Math.sin((v - 0.14) * Math.PI * 1.27) - 0.13)
+    const a = offset + p.z + 0.033 * (1 - u * u)
+    const z = a * Math.cos(spin) + 0.66 * u * Math.sin(spin)
+    const x = bottom[0] * (1 - v) + top[0] * v + 0.75 * u * (Math.cos(spin) - 1) - a * Math.sin(spin)
+    const y = bottom[1] * (1 - v) + top[1] * v
+    pos.setXYZ(n, x, y, z)
+  }
+  g.computeVertexNormals()
+  return g
 }
 export function mount(host, state) {
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' })
@@ -67,8 +75,8 @@ export function mount(host, state) {
   const env = environment(renderer)
   scene.environment = env.texture
   const metal = (color, roughness) => new T.MeshStandardMaterial({ color, roughness, metalness: 1 })
-  const front = metal(0x767e8a, 0.21),
-    edge = metal(0x9ca5b3, 0.14),
+  const front = metal(0x8895aa, 0.158),
+    edge = metal(0x435183, 0.17),
     black = metal(0x414653, 0.29)
   front.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace(
@@ -83,7 +91,7 @@ export function mount(host, state) {
       `
    #include <roughnessmap_fragment>
    float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898,78.233)))*43758.5453);
-   roughnessFactor += (grain-.5)*.064;
+   roughnessFactor += (grain-.5)*.024;
   `,
     )
   }
@@ -93,47 +101,19 @@ export function mount(host, state) {
   scene.add(logo)
   const wings = [new T.Group(), new T.Group()]
   logo.add(...wings)
-  const shapeL = [
-    [-2.8, 1.82],
-    [-1.47, 1.82],
-    [-0.17, -0.55],
-    [-0.84, -1.82],
-  ]
-  const shapeR = [
-    [-0.59, -2.16],
-    [0.73, -2.16],
-    [2.98, 2.39],
-    [1.66, 2.39],
-  ]
+
   wings.forEach((wing, i) => {
-    const corners = i ? shapeR : shapeL
-    function layer(z, depth, b, mat, outline = corners) {
-      const part = new T.Mesh(plate(outline, depth, b), mat)
-      part.position.z = z
+    const add = (offset, depth, mat, width, shift) => {
+      const part = new T.Mesh(ribbon(!!i, offset, depth, width, shift), mat)
       wing.add(part)
+      return part
     }
-    layer(-0.42, 0.29, 0.059, [black, edge])
-    layer(-0.18, 0.047, 0.046, black)
-    layer(-0.099, 0.039, 0.049, light)
-    layer(-0.099, 0.007, 0.052, core)
-    layer(0.016, 0.11, 0.053, [black, edge])
-    layer(0.148, 0.04, 0.034, black)
-    layer(0.315, 0.18, 0.066, [front, edge])
+    for (let j = 0; j < 7; j++) {
+      add(-0.5 + j * 0.108, 0.048, j === 5 ? light : j === 2 ? black : edge)
+    }
+    add(0.235, 0.015, core, 0.98)
+    add(0.39, 0.1, front)
     wing.userData.face = wing.children.at(-1)
-    const [a, b, c, d] = i ? corners : [corners[3], corners[2], corners[1], corners[0]]
-    const line = (u, width) =>
-      [a, b, c, d].map(([x, y], j) => {
-        const m = j === 0 || j === 3 ? 0 : 1
-        const other = [b, a, d, c][j]
-        return [
-          x + (other[0] - x) * (m ? 1 - u - width : u),
-          y + (other[1] - y) * (m ? 1 - u - width : u),
-        ]
-      })
-    const at = i ? 0.086 : 0.87
-    layer(0.47, 0.006, 0.008, black, line(at - 0.016, 0.055))
-    layer(0.482, 0.003, 0.003, light, line(at, 0.032))
-    layer(0.487, 0.001, 0.001, core, line(at + 0.008, 0.014))
   })
   const resize = () => {
     const size = host.clientWidth
@@ -142,9 +122,9 @@ export function mount(host, state) {
   resize()
   function paint(t = 0, x = 0, y = 0, s = 0) {
     logo.rotation.set(
-      0.24 + y + 0.04 * Math.sin(t * 0.57),
-      -0.49 + x + 0.09 * Math.sin(t * 0.44) + s * 0.87,
-      0.14 + 0.025 * Math.sin(t * 0.67) - 0.3 * s,
+      0.06 + y + 0.04 * Math.sin(t * 0.57),
+      -0.18 + x + 0.09 * Math.sin(t * 0.44) + s * 0.87,
+      0.046 + 0.025 * Math.sin(t * 0.67) - 0.3 * s,
     )
     wings[0].position.x = -s * 0.85
     wings[1].position.x = s * 0.85
@@ -193,7 +173,7 @@ export function mount(host, state) {
     if (!reduce && !state.staticMode) elapsed += delta * 0.001
     if (material !== state.material) {
       material = state.material
-      for (const wing of wings) wing.userData.face.material = [[front, glass, chrome][material], edge]
+      for (const wing of wings) wing.userData.face.material = [front, glass, chrome][material]
     }
     if (hue !== state.hue) {
       hue = state.hue

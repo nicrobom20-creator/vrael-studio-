@@ -52,6 +52,10 @@ with sync_playwright() as pw:
         assert p.request.get(url).ok,url
     assert p.request.get(base+'wishes/').ok
     assert p.request.get(base+'missing/').status==404
+    p.locator('.reel').click()
+    p.wait_for_function("document.querySelector('#reel video').currentTime > 0.3")
+    p.keyboard.press('Escape')
+    assert p.locator('#reel video').evaluate('e=>e.paused')
     p.locator('.sound').click()
     assert p.locator('.sound').get_attribute('aria-pressed')=='true'
     p.locator('.sound').click()

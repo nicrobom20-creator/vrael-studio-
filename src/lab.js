@@ -114,8 +114,10 @@ export function scene(host, lab, reduce, signal) {
     for (const button of buttons)
       button.onclick = () => {
         buttons.forEach((b) => b.setAttribute('aria-pressed', String(b === button)))
-        if (key === 'material') state.material = Number(button.dataset.material)
-        else {
+        if (key === 'material') {
+          state.material = Number(button.dataset.material)
+          one('.readout span').textContent = ['TITANIUM', 'GLASS', 'CHROME'][state.material]
+        } else {
           state.hue = button.dataset.color
           stage.style.setProperty('--glow', state.hue)
         }

@@ -163,7 +163,7 @@ if (one('.case')) track('case_view')
 setupForms(l, track, reduce)
 const gallery = all('.gallery button'),
   viewer = one('dialog')
-if (viewer) {
+if (gallery.length && viewer) {
   let idx = 0
   function show(i) {
     idx = (i + gallery.length) % gallery.length
@@ -184,13 +184,44 @@ if (viewer) {
     if (e.target === viewer) viewer.close()
   }
 }
+const reel = one('#reel')
+if (reel) {
+  const film = reel.querySelector('video')
+  one('.reel').onclick = () => {
+    reel.showModal()
+    film.play().catch(() => {})
+  }
+  reel.onclose = () => {
+    film.pause()
+    film.currentTime = 0
+  }
+  reel.onclick = (e) => {
+    if (e.target !== film) reel.close()
+  }
+}
 const cards = all('.service')
+function drawStudy(id) {
+  const object = one('#services .object')
+  if (object.dataset.mode === id) return
+  const img = object.querySelector('img')
+  object.dataset.mode = id
+  img.src = new URL(id + '-obj.webp', import.meta.url).href
+  if (!reduce)
+    img.animate(
+      [
+        { opacity: 0, transform: 'rotateY(-45deg) scale(.72)' },
+        { opacity: 1, transform: 'none' },
+      ],
+      { duration: 480, easing: 'cubic-bezier(.15,.83,.3,1)' },
+    )
+}
+
 function selectCard(item) {
   if (!item) return
   cards.forEach((card) =>
     card.querySelector('button').setAttribute('aria-expanded', String(item === card)),
   )
-  one('#services .sculpt').dataset.mode = item.dataset.id
+  drawStudy(item.dataset.id)
 }
 cards.forEach((card) => {
   const btn = card.querySelector('button')
@@ -200,11 +231,11 @@ cards.forEach((card) => {
     } else selectCard(card)
   }
   btn.onpointerenter = (e) => {
-    if (e.pointerType === 'mouse') one('#services .sculpt').dataset.mode = card.dataset.id
+    if (e.pointerType === 'mouse') drawStudy(card.dataset.id)
   }
   btn.onpointerleave = () => {
     const active = one('.service:has([aria-expanded=true])')
-    if (active) one('#services .sculpt').dataset.mode = active.dataset.id
+    if (active) drawStudy(active.dataset.id)
   }
 })
 if (one('.heroArt')) {
@@ -220,6 +251,8 @@ const steps = all('.step'),
 function updateProcess() {
   const focus = innerHeight * (innerWidth < 700 ? 0.63 : 0.5)
   const index = steps.reduce((n, el, i) => (el.getBoundingClientRect().top < focus ? i : n), 0)
+  const phase = one('.phase')
+  if (phase) phase.textContent = '0' + (index + 1) + ' / 08'
   layers.forEach((el, i) => el.classList.toggle('built', i <= index))
   steps.forEach((el, i) => el.classList.toggle('active', i === index))
 }
@@ -228,6 +261,26 @@ if (steps.length) {
   addEventListener('scroll', updateProcess, { passive: true, signal })
 }
 if (!reduce) {
+  for (const el of all('.object,.showcase')) {
+    const area = el.closest('.cover,.display')
+    area.onpointermove = (e) => {
+      if (e.pointerType !== 'mouse') return
+      const box = area.getBoundingClientRect()
+      const dx = (e.clientX - box.left) / box.width - 0.5,
+        dy = (e.clientY - box.top) / box.height - 0.5
+      el.style.transform =
+        'perspective(900px) rotateY(' +
+        dx * 19 +
+        'deg) rotateX(' +
+        -dy * 16 +
+        'deg) translate(' +
+        dx * 19 +
+        'px,' +
+        dy * 18 +
+        'px)'
+    }
+    area.onpointerleave = () => (el.style.transform = '')
+  }
   const curve = 'cubic-bezier(.19,.7,.21,1)'
   const reveal = new IntersectionObserver(
     (entries) => {
@@ -235,7 +288,7 @@ if (!reduce) {
         if (entry.isIntersecting) {
           const el = entry.target
           reveal.unobserve(el)
-          if (el.matches('.heading h2')) {
+          if (el.matches('.heading h2,.manifest p')) {
             el.setAttribute('aria-label', el.textContent)
             const words = el.textContent.split(' ')
             el.replaceChildren()
@@ -249,7 +302,7 @@ if (!reduce) {
                   { clipPath: 'inset(0 0 100%)', translate: '0 35%' },
                   { clipPath: 'inset(-20% -12%)', translate: '0 0' },
                 ],
-                { duration: config.reveal, delay: i * 55, easing: curve, fill: 'backwards' },
+                { duration: config.reveal, delay: i * 32, easing: curve, fill: 'backwards' },
               )
             })
           } else
@@ -265,8 +318,8 @@ if (!reduce) {
     { threshold: 0.05 },
   )
   signal.addEventListener('abort', () => reveal.disconnect())
-  all('.heading h2,.cover,.gallery button,.chapter,.panel,.step,.inside h1,details').forEach((el) =>
-    reveal.observe(el),
+  all('.manifest p,.heading h2,.cover,.gallery button,.chapter,.panel,.step,.inside h1,details').forEach(
+    (el) => reveal.observe(el),
   )
   all('details').forEach(
     (el) =>
@@ -328,6 +381,17 @@ if (!reduce) {
       ),
     )
     motion(one('.backdrop'), [{ translate: '0 0' }, { translate: '0 12%' }], 'exit 0%', 'exit 100%')
+    motion(one('.near'), [{ translate: '-13% 16%' }, { translate: '0 0' }])
+    motion(one('.far'), [{ translate: '15% -22%' }, { translate: '0 0' }])
+    motion(
+      one('.summit'),
+      [
+        { scale: '1.2', translate: '0 8%' },
+        { scale: '1', translate: '0 0' },
+      ],
+      'cover 0%',
+      'cover 85%',
+    )
     motion(one('.mascot'), [{ translate: '0 35%' }, { translate: '0 -15%' }])
     motion(one('.soundcard'), [{ translate: '0 50%' }, { translate: '0 -15%' }])
     all('.skills span').forEach((el, i) =>
@@ -354,8 +418,8 @@ if (!reduce) {
     if (end) {
       const other = end.cloneNode()
       end.parentElement.append(other)
-      end.style.clipPath = 'polygon(0 0,68% 0,23% 100%,0 100%)'
-      other.style.clipPath = 'polygon(68% 0,100% 0,100% 100%,23% 100%)'
+      end.style.clipPath = 'polygon(0 0,64% 0,30% 100%,0 100%)'
+      other.style.clipPath = 'polygon(64% 0,100% 0,100% 100%,30% 100%)'
       motion(end, [
         { translate: '-24% 20%', rotate: '-32deg' },
         { translate: '0 0', rotate: '0deg' },
