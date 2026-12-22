@@ -10,13 +10,16 @@ import hmac
 import logging
 import re
 import secrets
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import event as db_event, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+
+from app.locking import locked_row
+from app.models import AuditEntry
 
 from app.clock import naive_utc
 from app.config import Settings, get_settings
@@ -227,7 +230,8 @@ def accrue_for_payment(
             session.flush()
     except IntegrityError:
         return "duplicate"
-    notify_partner_event(session, partner, "sale", amount=_q(share))
+    if partner.tg_chat_id and partner.notify_sales is not False:
+        session.info.setdefault("partner_sales", []).append((partner, row.share))
     return "ok"
 
 
@@ -247,8 +251,9 @@ def cancel_accrual(session: Session, order_id: str, now: datetime | None = None)
         return "missing"
     if row.status == "cancelled":
         return "duplicate"
+    partner = locked_row(session, Partner, Partner.id == row.partner_id)
     row.status = "cancelled"
-    partner = session.get(Partner, row.partner_id)
+    session.add(AuditEntry(actor=0, action="commission.cancel", target=row.id, detail=row.share))
     if partner is not None:
         _watch_refunds(session, partner)
     return "cancelled"
@@ -327,10 +332,7 @@ def apply_for_program(session: Session, user: User, channel: str, audience: int 
             existing.audience = max(0, int(audience or 0))
             existing.reviewed_at = None
             session.commit()
-            notify_owner(
-                f"Заявка в партнёрку снова: {title}.",
-                [[{"text": "Одобрить", "callback_data": f"pa:ok:{existing.id}"}, {"text": "Отклонить", "callback_data": f"pa:no:{existing.id}"}]],
-            )
+            notify_owner(f"Повторная заявка · {title}", review_buttons("pa", existing.id))
             return existing
         return existing
     row = Partner(
@@ -341,31 +343,25 @@ def apply_for_program(session: Session, user: User, channel: str, audience: int 
     )
     session.add(row)
     session.commit()
-    notify_owner(
-        f"Новая заявка в партнёрку: {title}, @{user.username or user.telegram_id}.",
-        [[{"text": "Одобрить", "callback_data": f"pa:ok:{row.id}"}, {"text": "Отклонить", "callback_data": f"pa:no:{row.id}"}]],
-    )
+    notify_owner(f"Партнёрская заявка · {title}", review_buttons("pa", row.id))
     return row
 
 
-def approve_partner(session: Session, partner_id: int, now: datetime | None = None) -> Partner:
-    partner = session.get(Partner, partner_id)
+def review_partner(session: Session, partner_id: int, *, approve: bool, actor: int,
+                   now: datetime | None = None) -> Partner:
+    partner = locked_row(session, Partner, Partner.id == partner_id)
     if partner is None:
         _fail(404, "Заявка не найдена")
-    partner.status = "active"
+    decision = "active" if approve else "rejected"
+    if partner.status == decision:
+        return partner
+    if partner.status != "pending":
+        _fail(409, "Заявка уже рассмотрена. Обнови список.")
+    partner.status = decision
     partner.reviewed_at = naive_utc(now)
-    if not session.scalar(select(PartnerLink.id).where(PartnerLink.partner_id == partner.id)):
+    if approve and not session.scalar(select(PartnerLink.id).where(PartnerLink.partner_id == partner.id)):
         session.add(PartnerLink(partner_id=partner.id, code=_fresh_code(session), title="Основная"))
-    session.commit()
-    return partner
-
-
-def reject_partner(session: Session, partner_id: int, now: datetime | None = None) -> Partner:
-    partner = session.get(Partner, partner_id)
-    if partner is None:
-        _fail(404, "Заявка не найдена")
-    partner.status = "rejected"
-    partner.reviewed_at = naive_utc(now)
+    session.add(AuditEntry(actor=actor, action="partner." + decision, target=partner.id))
     session.commit()
     return partner
 
@@ -434,7 +430,9 @@ def save_requisites(session: Session, user: User, method: str, requisites: str) 
 
 
 def request_payout(session: Session, user: User, amount: str = "", now: datetime | None = None) -> PartnerPayout:
-    partner = _active(session, user)
+    partner = locked_row(session, Partner, Partner.user_id == user.id)
+    if partner is None or partner.status != "active":
+        _fail(403, "Кабинет откроется после одобрения заявки")
     if partner.payouts_frozen:
         _fail(403, "Выплаты на паузе: мы проверяем переходы. Напишите в поддержку.")
     if not partner.payout_requisites or partner.payout_method not in {"rub", "sbp", "ton"}:
@@ -444,7 +442,10 @@ def request_payout(session: Session, user: User, amount: str = "", now: datetime
     available = money(box["available"])
     settings = get_settings()
     minimum = money(settings.partner_min_payout_rub)
-    wanted = available if not (amount or "").strip() else money(amount)
+    try:
+        wanted = available if not (amount or "").strip() else money(amount)
+    except ValueError:
+        _fail(400, "Проверь сумму выплаты")
     if wanted < minimum:
         _fail(400, f"Минимальная выплата — {_q(minimum)} ₽")
     if wanted > available:
@@ -458,34 +459,35 @@ def request_payout(session: Session, user: User, amount: str = "", now: datetime
         created_at=moment,
     )
     session.add(row)
+    session.flush()
+    session.add(AuditEntry(actor=user.telegram_id, action="payout.request", target=row.id, detail=row.amount))
     session.commit()
-    notify_owner(
-        f"Запрос выплаты: {partner.channel}, {_q(wanted)} ₽, {'TON' if partner.payout_method == 'ton' else 'карта или СБП'}.",
-        [[
-            {"text": "Одобрить", "callback_data": f"pp:ok:{row.id}"},
-            {"text": "Отклонить", "callback_data": f"pp:no:{row.id}"},
-        ], [
-            {"text": "Выплачено", "callback_data": f"pp:paid:{row.id}"},
-        ]],
-    )
+    notify_owner(f"Запрос выплаты · {partner.channel} · {_q(wanted)} ₽ · {partner.payout_method}",
+                 review_buttons("pp", row.id))
     return row
 
 
-def set_payout_status(session: Session, payout_id: int, status: str, now: datetime | None = None) -> PartnerPayout:
+def set_payout_status(session: Session, payout_id: int, status: str, now: datetime | None = None, *, actor: int) -> PartnerPayout:
     if status not in {"approved", "rejected", "paid"}:
         _fail(400, "Неизвестный статус")
-    row = session.get(PartnerPayout, payout_id)
+    row = locked_row(session, PartnerPayout, PartnerPayout.id == payout_id)
     if row is None:
         _fail(404, "Заявка не найдена")
     if row.status in {"paid", "rejected"}:
         _fail(400, "Эта заявка уже закрыта")
+    if row.status == status:
+        return row
+    partner = locked_row(session, Partner, Partner.id == row.partner_id)
+    if status != "rejected":
+        if not partner or partner.payouts_frozen or money(balances(session, row.partner_id, naive_utc(now))["debt"]) > 0:
+            _fail(409, "Проверь баланс и статус партнёра перед выплатой")
+    session.add(AuditEntry(actor=actor, action="payout." + status, target=row.id,
+                           detail=f"{row.status} {row.amount}"))
     row.status = status
     if status == "paid":
         row.paid_at = naive_utc(now)
     session.commit()
-    partner = session.get(Partner, row.partner_id)
-    if partner is not None:
-        notify_partner_event(session, partner, "payout", extra=status, amount=row.amount)
+    notify_partner_event(session, partner, "payout", extra=status, amount=row.amount)
     return row
 
 
@@ -498,7 +500,7 @@ def issue_login(session: Session, user: User, now: datetime | None = None) -> st
 
 
 def consume_login(session: Session, token: str, now: datetime | None = None) -> User:
-    row = session.scalar(select(PartnerLogin).where(PartnerLogin.token == (token or "").strip()))
+    row = locked_row(session, PartnerLogin, PartnerLogin.token == (token or "").strip())
     moment = naive_utc(now)
     if row is None or row.used_at is not None or row.expires_at < moment:
         _fail(401, "Ссылка для входа уже не действует. Запроси новую командой /partner")
@@ -531,8 +533,13 @@ def verify_login_widget(payload: dict, bot_token: str, *, now: float | None = No
         auth_date = int(payload.get("auth_date") or 0)
     except (TypeError, ValueError):
         return False
-    current = int(now if now is not None else datetime.utcnow().timestamp())
+    current = int(now if now is not None else datetime.now(timezone.utc).timestamp())
     return abs(current - auth_date) <= 86400
+
+
+def review_buttons(kind: str, item_id: int) -> list:
+    return [[{"text": "Одобрить", "callback_data": f"{kind}:ok:{item_id}"},
+             {"text": "Отклонить", "callback_data": f"{kind}:no:{item_id}"}]]
 
 
 def notify_owner(text: str, buttons: list | None = None) -> None:
@@ -541,23 +548,21 @@ def notify_owner(text: str, buttons: list | None = None) -> None:
     chat = int(settings.owner_telegram_id or settings.admin_telegram_id or 0)
     if not token or not chat:
         return
-    payload: dict = {"chat_id": chat, "text": text[:500]}
-    if buttons:
-        payload["reply_markup"] = {"inline_keyboard": buttons}
     try:
         httpx.post(
             f"https://api.telegram.org/bot{token}/sendMessage",
-            json=payload,
+            json={"chat_id": chat, "text": text[:500],
+                  **({"reply_markup": {"inline_keyboard": buttons}} if buttons else {})},
             timeout=8,
         )
-    except httpx.HTTPError:
-        log.exception("partner notify failed")
+    except httpx.HTTPError as error:
+        log.warning("partner notify failed (%s)", type(error).__name__)
 
 
 def cabinet_url(token: str) -> str:
     settings = get_settings()
     base = (settings.public_base_url or settings.webapp_url or "").strip().rstrip("/")
-    return f"{base}/partners/enter?token={token}"
+    return f"{base}/partners/enter#token={token}"
 
 
 def link_url(code: str) -> str:
@@ -756,8 +761,6 @@ def admin_snapshot(session: Session, now: datetime | None = None) -> dict:
             "channel": partner.channel,
             "username": (user.username if user else "") or "",
             "audience": partner.audience or 0,
-            "audience_tier": partner.audience_tier or "",
-            "tier": _audience_tier(partner),
             "status": partner.status,
             "frozen": bool(partner.payouts_frozen),
             "fraud_note": partner.fraud_note or "",
@@ -848,6 +851,20 @@ def _rank_view(session: Session, partner_id: int) -> dict:
     }
 
 
+@db_event.listens_for(Session, "after_commit")
+def _deliver_sales(session: Session) -> None:
+    if session.in_nested_transaction():
+        return
+    for partner, amount in session.info.pop("partner_sales", []):
+        notify_partner_event(session, partner, "sale", amount=amount)
+
+
+@db_event.listens_for(Session, "after_transaction_end")
+def _clear_sales(session: Session, transaction) -> None:
+    if transaction.parent is None:
+        session.info.pop("partner_sales", None)
+
+
 def notify_partner_event(session: Session, partner: Partner, kind: str, *, extra: str = "", amount: str = "") -> None:
     """Best-effort Telegram note. A failed send must never roll back money or a redeem."""
     if partner is None or not partner.tg_chat_id:
@@ -855,7 +872,7 @@ def notify_partner_event(session: Session, partner: Partner, kind: str, *, extra
     if kind in {"sale", "promo"} and partner.notify_sales is False:
         return
     if kind == "sale":
-        text = f"🎉 Новая покупка по вашей ссылке! +{amount} ₽ на баланс"
+        text = f"Покупка по вашей ссылке. Начислено {amount} ₽ на удержании."
     elif kind == "promo":
         text = f"Промокод {extra} активировали."
     elif kind == "payout":
@@ -874,10 +891,10 @@ def notify_partner_event(session: Session, partner: Partner, kind: str, *, extra
             timeout=8,
         )
     except httpx.HTTPError:
-        log.exception("partner telegram notify failed")
+        log.warning("Partner notification delivery failed")
 
 
-def issue_notify_link(session: Session, user: User, now: datetime | None = None) -> dict:
+def issue_notify_link(session: Session, user: User, now: datetime | None = None, *, verified_username: str = "") -> dict:
     partner = _active(session, user)
     moment = naive_utc(now)
     token = secrets.token_urlsafe(12)
@@ -885,10 +902,7 @@ def issue_notify_link(session: Session, user: User, now: datetime | None = None)
     partner.notify_expires = moment + timedelta(minutes=30)
     session.commit()
     settings = get_settings()
-    if (settings.partners_bot_token or "").strip():
-        username = (settings.partners_bot_username or "YappoParter_bot").lstrip("@")
-    else:
-        username = settings.bot_username.lstrip("@")
+    username = (verified_username or settings.bot_username).lstrip("@")
     return {
         "url": f"https://t.me/{username}?start=pn_{token}",
         "expires_at": partner.notify_expires.isoformat(),
@@ -961,19 +975,22 @@ def analytics(session: Session, user: User, days: int = 30, now: datetime | None
             PromoRedemption.created_at < end,
         )
     ).all()
+    attributed = {row.id: row.created_at for row in signups}
+    for redemption in redemptions:
+        if redemption.attributed:
+            attributed.setdefault(redemption.user_id, redemption.created_at)
     series = []
     cursor = start
     while cursor < end:
         key = cursor.date().isoformat()
         nxt = cursor + timedelta(days=1)
         day_clicks = sum(1 for row in clicks if cursor <= row.created_at < nxt)
-        day_starts = sum(1 for row in signups if cursor <= row.created_at < nxt)
-        day_starts += sum(1 for row in redemptions if cursor <= row.created_at < nxt)
+        day_starts = sum(1 for moment in attributed.values() if cursor <= moment < nxt)
         day_rev = sum((money(row.share) for row in accruals if cursor <= row.created_at < nxt), Decimal("0"))
         series.append({"day": key, "clicks": day_clicks, "starts": day_starts, "revenue": _q(day_rev)})
         cursor = nxt
     click_n = len(clicks) + len(redemptions)
-    start_n = len(signups) + len({row.user_id for row in redemptions})
+    start_n = len(attributed)
     pay_n = len(accruals)
     earned = sum((money(row.share) for row in accruals), Decimal("0"))
     epc = money(earned / click_n) if click_n else Decimal("0")

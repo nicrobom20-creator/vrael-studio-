@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,16 +15,17 @@ class Settings(BaseSettings):
     public_base_url: str = "http://localhost:8000"
     admin_telegram_id: int = 0
     admin_bot_token: str = ""
-    partners_bot_token: str = ""
-    partners_bot_username: str = "YappoParter_bot"
-    webhook_base_url: str = ""
-    app_base_url: str = ""
+    partners_bot_token: str = Field(
+        default="", repr=False,
+        validation_alias=AliasChoices("PARTNERS_BOT_TOKEN", "YAPPO_PARTNERS_BOT_TOKEN", "partners_bot_token"),
+    )
+    partners_bot_username: str = ""
     owner_telegram_id: int = 0
     yappo_channel: str = "@yappolang"
     app_secret: str = "dev-only-change-me"
     database_url: str = "sqlite:///./yappo.db"
     demo_mode: bool = True
-    public_demo: bool = True
+    public_demo: bool = False
     expose_docs: bool = False
 
     free_lessons_per_day: int = 3
@@ -68,7 +70,7 @@ class Settings(BaseSettings):
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""
-    smtp_password: str = ""
+    smtp_password: str = Field(default="", repr=False)
     smtp_from: str = ""
 
     reminder_poll_seconds: int = 30

@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.clock import naive_utc
+from app.locking import locked_row
 from app.models import (
     OwnedItem,
     Partner,
@@ -345,6 +346,7 @@ def reward_lines(granted: dict) -> list[str]:
 
 def redeem_promo(session: Session, user: User, raw: str, now: datetime | None = None) -> dict:
     moment = naive_utc(now)
+    locked_row(session, User, User.id == user.id)
     _note_attempt(session, user.id, moment)
     code = normalize_code(raw)
     if not code:

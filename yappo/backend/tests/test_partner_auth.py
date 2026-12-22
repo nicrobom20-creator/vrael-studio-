@@ -135,3 +135,16 @@ def test_register_login_cookies_and_csrf(client, monkeypatch):
     assert left.status_code == 200
     again = client.post("/api/partners/login", json={"login": "csrf@example.com", "password": PASSWORD}, headers=_csrf(client))
     assert again.status_code == 200
+
+
+def test_cookie_does_not_authorize_learner_or_administration(client, monkeypatch):
+    monkeypatch.setattr("app.partner_auth.send_email", lambda *args: False)
+    response = client.post("/api/partners/register", json={
+        "email":"cabinet@example.com", "channel":"Language club", "password": PASSWORD,
+    }, headers=_csrf(client))
+    assert response.is_success
+    assert client.get("/api/partners/me").json()["channel"] == "Language club"
+    for path in ("/api/me", "/api/admin/partners", "/api/admin/promo-codes", "/api/certificates"):
+        assert client.get(path).status_code == 401
+    assert client.post("/api/partners/links", json={"title":"test"}).status_code == 403
+    assert client.post("/api/partners/payouts", json={"amount":"1000"}).status_code == 403

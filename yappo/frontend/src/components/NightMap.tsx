@@ -1,6 +1,11 @@
-import { useState } from "react";
+import { useLessonVoice } from "../lib/lessonVoice";
+import { ArrowRight, CaretDown, Check, Fire, LockKey, Star } from "./icons";
+import { Character } from "./Character";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { haptic } from "../api";
+import { cityPhrases, italianRome } from "../lib/cityPhrases";
+import { speakAloud, stopSpeech } from "../lib/speech";
+import { haptic, showNotice } from "../api";
 import type { WorldCity, WorldSection, WorldStop } from "../lib/world";
 import type { User } from "../types";
 
@@ -10,15 +15,8 @@ const LAND: Record<string, string> = {
   es: "ИСПАНИЯ",
   de: "ГЕРМАНИЯ",
   zh: "КИТАЙ",
+  it: "ИТАЛИЯ",
 };
-
-function pluralDays(n: number): string {
-  const mod10 = n % 10;
-  const mod100 = n % 100;
-  if (mod10 === 1 && mod100 !== 11) return "день";
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "дня";
-  return "дней";
-}
 
 export function NightMap({
   user,
@@ -42,26 +40,41 @@ export function NightMap({
   onAmbient: () => void;
 }) {
   const navigate = useNavigate();
+  const talking = useLessonVoice();
   const [shieldOpen, setShieldOpen] = useState(Boolean(user.home?.shield?.open));
-  const [mapOpen, setMapOpen] = useState(false);
   const artKey = city?.def.key || "london";
   const [broken, setBroken] = useState("");
-  const art = broken === artKey ? "/art/london-720.webp" : `/art/${artKey}-720.webp`;
+  const art = broken === artKey ? "/art/london-720.webp"
+    : artKey === "london" ? "/journey/street.webp" : `/art/${artKey}-720.webp`;
+  const [choosing, setChoosing] = useState(false);
   const limit = user.usage?.lessons_limit;
   const used = user.usage?.lessons || 0;
   const left = limit == null ? null : Math.max(0, limit - used);
-  const studied = user.usage?.studied_minutes || 0;
-  const dailyGoal = Math.max(1, user.daily_goal || 10);
-  const goalPct = Math.min(100, Math.round((studied / dailyGoal) * 100));
-  const wordsCount = user.home?.words || 0;
-  const done = section?.doneStops.slice(-3) || [];
+  const done = section?.doneStops || [];
   const current = section?.current || null;
   const locked = section?.locked[0];
   const ratio = section && section.total > 0 ? Math.round((section.done / section.total) * 100) : 0;
-  const land = LAND[user.language] || (user.language_name || "МИР").toUpperCase();
+  const card = artKey === "rome" && user.language === "it" ? italianRome : cityPhrases[artKey];
+  const land = card?.[0].toUpperCase() || LAND[user.language] || user.language_name;
+  const [now, setNow] = useState(Date.now);
+  const cityTab = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    const tab = cityTab.current;
+    const strip = tab?.parentElement;
+    if (tab && strip) strip.scrollLeft = tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2;
+    return () => stopSpeech();
+  }, [artKey, choosing]);
+  let time = "";
+  try {
+    if (card && city) time = new Intl.DateTimeFormat("ru-RU", {timeZone:city.def.tz, hour:"2-digit", minute:"2-digit"}).format(now);
+  } catch { /* Older WebViews may not ship all time zones. */ }
 
   return (
-    <div className="nw nw-home" onPointerDown={onAmbient}>
+    <div className="nw journey-map" onPointerDown={onAmbient}>
       <img
         className="nw-bg"
         src={art}
@@ -69,192 +82,150 @@ export function NightMap({
         onError={() => setBroken(artKey)}
       />
       <div className="nw-shade" />
-
-      <header className="nw-home-top">
-        <span className="nw-home-pill" aria-label={`Серия ${user.streak} ${pluralDays(user.streak)}`}>
-          🔥 {user.streak} {pluralDays(user.streak)}
-        </span>
-        <span className="nw-home-pill" aria-label={`Монеты: ${user.coins || 0}`}>
-          🪙 {user.coins || 0}
-        </span>
-        <button
-          type="button"
-          className="nw-home-pill nw-home-icon"
-          onClick={() => { haptic("light"); navigate("/games"); }}
-          aria-label="Игры"
-        >
-          🎮
+      <header className="nw-top">
+        <div className="nw-brand"><Character studio mascot="parrot" pose="wave" className="h-10 w-10" /><b>Yappo</b></div>
+        <button type="button" className="nw-pill" onClick={() => navigate("/settings")} aria-label="Язык обучения">
+          <span>{user.language.toUpperCase()}</span><CaretDown size={12} />
         </button>
+        <span className="nw-pill" aria-label={`Звёзды · ${user.coins || 0}`}><Star size={18} color="#ffcb59" weight="fill" />{user.coins || 0}</span>
+        <span className="nw-pill" aria-label={`Серия · ${user.streak}`}><Fire size={19} color="#ff8660" weight="fill" />{user.streak}</span>
       </header>
-
-      <section className="nw-home-card" aria-label="Цель дня">
-        <div className="nw-goal-head">
-          <span>Цель дня</span>
-          <span>{studied} из {dailyGoal} мин</span>
+      <div className="nw-city">
+        <p>{land} · РАЗДЕЛ {section?.index || 1}</p>
+        <h1><button type="button" onClick={() => setChoosing(!choosing)} aria-expanded={choosing} aria-label="Выбрать город">
+          {city?.def.name || section?.cityName || "Город"} <CaretDown size={17} />
+        </button></h1>
+        <div className="nw-meter">
+          <span className="nw-track"><i style={{ width: `${ratio}%` }} /></span>
+          <span>{section ? `${section.done} из ${section.total} тем` : ""}</span>
         </div>
-        <div className="nw-goal-bar" aria-hidden>
-          <i style={{ width: `${studied > 0 ? Math.max(goalPct, 6) : 0}%` }} />
-        </div>
-      </section>
-
-      {city?.state === "locked" ? (
-        <article className="nw-home-card nw-hero-card">
-          <div className="nw-hero-kicker">СЕКРЕТНЫЙ ГОРОД</div>
-          <h2>{city.def.name}</h2>
-          <p className="nw-hero-sub">Откройте доступ ко всем городам</p>
-          <button type="button" className="nw-go" onClick={() => navigate("/premium")}>
-            Открыть с Premium
-          </button>
-        </article>
-      ) : current ? (
-        <article className="nw-home-card nw-hero-card">
-          <div className="nw-hero-kicker">СЛЕДУЮЩИЙ УРОК · РАЗДЕЛ {section?.index || 1}</div>
-          <h2>{current.title}</h2>
-          <p className="nw-hero-sub">
-            ≈ 5 минут · {left == null ? "Premium без лимита" : `осталось ${left} из ${limit} сегодня`}
-          </p>
-          <button
-            type="button"
-            className="nw-go"
-            onClick={() => {
-              haptic("light");
-              onStart(current);
-            }}
-          >
-            Продолжить
-          </button>
-        </article>
-      ) : section?.complete ? (
-        <article className="nw-home-card nw-hero-card">
-          <div className="nw-hero-kicker">ГОРОД ПРОЙДЕН</div>
-          <h2>{section.cityName}</h2>
-          <p className="nw-hero-sub">Все темы раздела завершены</p>
-          <button type="button" className="nw-go" onClick={() => navigate(`/postcard/${section.cityKey}`)}>
-            Открыть открытку
-          </button>
-        </article>
-      ) : null}
-
-      <div className="nw-home-grid">
-        <button
-          type="button"
-          className="nw-home-card nw-tile"
-          onClick={() => { haptic("light"); navigate("/words"); }}
-        >
-          <span className="nw-tile-title">📚 Слова</span>
-          <small>{wordsCount > 0 ? `Повторить ${wordsCount}` : "Твой словарь"}</small>
-        </button>
-        <button
-          type="button"
-          className="nw-home-card nw-tile"
-          onClick={() => { haptic("light"); navigate("/chest"); }}
-        >
-          <span className="nw-tile-title">🎁 Сундук</span>
-          <small>Открыть награду</small>
-        </button>
       </div>
-
-      <button
-        type="button"
-        className="nw-home-card nw-tile nw-map-toggle"
-        aria-expanded={mapOpen}
-        onClick={() => {
-          haptic("light");
-          setMapOpen((open) => !open);
-        }}
-      >
-        <span>
-          <span className="nw-tile-title">🗺️ Карта мира</span>
-          <small>
-            {city?.def.name || section?.cityName || "Весь путь обучения"}
-            {section ? ` · ${section.done}/${section.total} тем` : " · Весь путь обучения"}
-          </small>
-        </span>
-        <span className="nw-map-chevron" aria-hidden>{mapOpen ? "▴" : "▾"}</span>
-      </button>
-
-      {mapOpen && (
-        <div className="nw-map-drawer">
-          <div className="nw-city" style={{ marginTop: 6 }}>
-            <p>{land} · РАЗДЕЛ {section?.index || 1}</p>
-            <h1 style={{ fontSize: 28 }}>{city?.def.name || section?.cityName || "Город"}</h1>
-            <div className="nw-meter">
-              <i style={{ width: `${ratio}%` }} />
-              <span>{section ? `${section.done} / ${section.total} тем` : ""}</span>
-            </div>
-          </div>
-
-          {cities.length > 1 && (
-            <div className="nw-cities">
-              {cities.map((item) => (
-                <button
-                  key={item.def.key}
-                  type="button"
-                  className={item.def.key === city?.def.key ? "is-on" : ""}
-                  onClick={() => onCity(item)}
-                >
-                  {item.state === "locked" ? "Секрет" : item.def.name}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {section && city && city.chapters.length > 1 && (
-            <label className="nw-sections">
-              Раздел
-              <select aria-label="Раздел" value={section.id} onChange={(event) => onSection(event.target.value)}>
-                {city.chapters.map((item) => (
-                  <option key={item.id} value={item.id}>Раздел {item.index}</option>
-                ))}
-              </select>
-            </label>
-          )}
-
-          {done.length > 0 && (
-            <ol className="nw-path">
-              {done.map((stop, index) => (
-                <li key={stop.id} className={index % 2 ? "is-right" : ""}>
-                  <button type="button" onClick={() => onStart(stop)}>✓ {stop.title}</button>
-                </li>
-              ))}
-            </ol>
-          )}
-
-          {bubble && <p className="nw-home-bubble">{bubble}</p>}
-
-          {section && (
-            <button type="button" className="nw-boss" onClick={() => current && onStart(current)}>
-              <span>
-                <b>Босс: {section.rewardTitle}</b>
-                <small>{section.title}</small>
-              </span>
-              <em>+{section.rewardXp} ★</em>
-            </button>
-          )}
-
-          {locked && (
+      {choosing && cities.length > 1 && (
+        <div className="nw-cities">
+          {cities.map((item) => (
             <button
+              key={item.def.key}
+              ref={item.def.key === city?.def.key ? cityTab : undefined}
+              aria-pressed={item.def.key === city?.def.key}
               type="button"
-              className="nw-lock"
-              onClick={() => { haptic("error"); }}
+              className={item.def.key === city?.def.key ? "is-on" : ""}
+              onClick={() => {
+                onCity(item);
+                setChoosing(false);
+              }}
             >
-              {locked.title}
+              {item.state === "locked" ? "Секрет" : item.def.name}{item.total > 0 && item.done === item.total ? " ✓" : ""}
             </button>
-          )}
-
-          <div className="nw-links">
-            <button type="button" onClick={() => navigate("/pet")}>Дом Яппо</button>
-            <button type="button" onClick={() => navigate("/mistakes")}>Мои ошибки</button>
-            <button type="button" onClick={() => navigate("/gift")}>Подарок</button>
-          </div>
+          ))}
         </div>
       )}
-
+      {section && city && city.chapters.length > 1 && (
+        <label className="nw-sections">
+          Раздел
+          <select aria-label="Раздел" value={section.id} onChange={(event) => onSection(event.target.value)}>
+            {city.chapters.map((item) => (
+              <option key={item.id} value={item.id}>{item.index} · {item.title}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      <div className="journey-path">
+        <svg viewBox="0 0 360 340" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M194 310 Q187 269 139 238 C76 180 266 164 215 107 Q202 76 164 46" fill="none" stroke="#fff4cc" strokeLinecap="round" strokeWidth="5" strokeDasharray="1 13"/>
+        </svg>
+        {section?.locked.slice(0, 2).map((item, index) => (
+          <button type="button" key={item.id} className={`journey-node upcoming-${index}`} aria-label={`Закрыто · ${item.title}`}
+            onClick={() => showNotice(`«${item.title}» откроется после предыдущих заданий`)}>
+            {index === 0 && artKey === "london" ? <img src="/journey/bus.webp" alt="" /> : <LockKey weight="fill" size={18} />}
+          </button>
+        ))}
+        {current && city?.state !== "locked" && <button type="button" className="journey-node here"
+          aria-label={`Открыть · ${current.title}`} onClick={() => onStart(current)}>
+          <img alt="" src={current.id === "en-1-story" ? "/journey/cup.webp" : "/journey/passport.webp"} />
+        </button>}
+        {done.length > 0 && <button type="button" className="journey-node past"
+          aria-label={`Повторить · ${done[done.length - 1].title}`} onClick={() => onStart(done[done.length - 1])}><Check size={21} /></button>}
+        <Character studio outfits={user?.outfits} className="nw-parrot aspect-square" talking={talking} mascot={user.mascot || "parrot"} pose="wave" />
+      </div>
+      {city?.state === "locked" ? (
+        <article className="nw-now">
+          <p>СЕКРЕТНЫЙ ГОРОД</p>
+          <h2>{city.def.name}</h2>
+          <button type="button" className="nw-go" onClick={() => navigate("/premium")}>Открыть с Premium</button>
+        </article>
+      ) : current ? (
+        <article className="nw-now">
+          <div>
+            <p>{"story" === current.kind ? "СЦЕНА" : "УРОК"} {current.lessonNumber} · СЕЙЧАС</p>
+            <h2>{current.title}</h2>
+          </div>
+          <b><Star weight="fill" size={16}/> +{current.xp} XP</b>
+          <div className="journey-goal">{current.id === "en-1-story" ? "Потренируй диалог в лондонском кафе." : bubble}</div>
+          <button type="button" className="nw-go" onClick={() => onStart(current)}>{current.kind === "story" ? "Начать сцену" : "Начать урок"} <ArrowRight size={20}/></button>
+        </article>
+      ) : section?.complete ? (
+        <article className="nw-now">
+          <p>{city && city.done === city.total ? "ГОРОД ПРОЙДЕН" : "РАЗДЕЛ ПРОЙДЕН"}</p>
+          <h2>{section.cityName}</h2>
+          <button type="button" className="nw-go" onClick={() => navigate(`/postcard/${section.cityKey}`)}>Открытка</button>
+        </article>
+      ) : null}
+      {done.length > 0 && <details className="nw-local">
+        <summary>Пройденные темы · повторить</summary>
+        {done.map(stop => <button key={stop.id} onClick={() => onStart(stop)}>✓ {stop.title}</button>)}
+      </details>}
+      <p className="nw-free">
+        {left == null ? "Premium: уроки без лимита" : `Сегодня бесплатно: осталось ${left} из ${limit} уроков`}
+      </p>
+      {card && city?.state === "open" && <details className="nw-local" key={artKey}>
+        <summary>Фраза города · {card[1]} {time && `· ${time}`}</summary>
+        <img className="nw-panorama" alt={`Панорама · ${city.def.name}`} src={art} />
+        <button type="button" onClick={() => void speakAloud(card[2], user.language)}>▶ {card[2]}</button>
+        <p>{card[3]}</p>
+        <button type="button" onClick={() => navigate("/shop?pin=" + artKey)}>
+          {city.chapters.some(c => c.complete) ? "Значок открыт · примерить" : "Значок за раздел · посмотреть"}
+        </button>
+      </details>}
+      <button type="button" className="nw-boss" onClick={() => navigate("/daily")}>
+        <span><b>Практика дня</b><small>{user.home?.week?.daily_done
+          ? "Сегодня пройдено · можно повторить"
+          : "4 задания без расхода уроков"}</small></span><em>{user.home?.week?.daily_done ? "✓" : "2 мин"}</em>
+      </button>
+      {section && (
+        <button type="button" className="nw-boss" onClick={() => navigate("/quests")}>
+          <span>
+            <b>{section.rewardTitle}</b>
+            <small>{section.title}</small>
+          </span>
+          <em>+{section.rewardXp} XP</em>
+        </button>
+      )}
+      {locked && (
+        <button
+          type="button"
+          className="nw-lock"
+          onClick={() => {
+            haptic("light");
+            showNotice(current ? `Сначала пройди «${current.title}»` : "Сначала пройди предыдущие разделы.");
+          }}
+        >
+          {locked.title}
+        </button>
+      )}
+      <div className="nw-links">
+        <button type="button" onClick={() => navigate("/words")}>Слова</button>
+        <button type="button" onClick={() => navigate("/chest")}>Сундук</button>
+        <button type="button" onClick={() => navigate("/games")}>Игры</button>
+        <button type="button" onClick={() => navigate("/shop")}>Гардероб</button>
+        <button type="button" onClick={() => navigate("/pet")}>Дом Яппо</button>
+        <button type="button" onClick={() => navigate("/mistakes")}>Мои ошибки</button>
+        <button type="button" onClick={() => navigate("/gift")}>Подарок</button>
+      </div>
       {shieldOpen && user.home?.shield?.open && (
-        <div className="nw-sheet" role="dialog" aria-label="Серия скоро погаснет">
+        <div className="nw-sheet" role="dialog" aria-label="Занятие на сегодня">
           <p className="nw-sheet-fire">🔥</p>
-          <h2>Серия в {user.streak} {pluralDays(user.streak)} скоро погаснет</h2>
-          <p>Яппо ждёт. Один короткий урок — и огонь горит дальше.</p>
+          <h2>Есть пара минут для практики?</h2>
+          <p>Можно пройти короткий урок или вернуться в другой день.</p>
           <button type="button" className="nw-go" onClick={() => navigate("/rescue")}>
             Быстрый урок <small>2 минуты · бесплатно</small>
           </button>

@@ -10,6 +10,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.clock import naive_utc
+from app.leveling import steps_for
+from app.locking import locked_row
 from app.content import chapters_for, ordered_nodes
 from app.models import GameResult, GameRound, Progress, User
 from app.services import ServiceError, _mark_studied, _today
@@ -118,7 +120,8 @@ def review_pool(session: Session, user: User) -> tuple[list[dict], list[dict]]:
     phrases: list[dict] = []
     pairs: list[dict] = []
     for node in lessons:
-        extra_phrases, extra_pairs = _from_steps(node.get("steps") or [])
+        steps = steps_for(node["id"], user) if node["id"].startswith("en-life-") else node.get("steps") or []
+        extra_phrases, extra_pairs = _from_steps(steps)
         phrases.extend(extra_phrases)
         pairs.extend(extra_pairs)
     long = [item for item in phrases if len(item["tokens"]) >= 2] or phrases
@@ -320,7 +323,8 @@ def finish_round(
     spec = _BY_ID.get(game)
     if spec is None:
         raise ServiceError(404, "Нет такой игры")
-    row = session.get(GameRound, round_id)
+    user = locked_row(session, User, User.id == user.id)
+    row = locked_row(session, GameRound, GameRound.id == round_id)
     if row is None or row.user_id != user.id or row.game != game:
         raise ServiceError(404, "Раунд не найден")
     moment = now or datetime.now(timezone.utc)
@@ -395,11 +399,11 @@ def leaderboard(session: Session, user: User, now: datetime | None = None) -> di
     ).all())
     board = [
         {
-            "name": person.first_name or "Ученик",
+            "name": "Вы" if person.id == user.id else "Участник",
             "score": int(totals.get(person.id) or 0),
             "you": person.id == user.id,
         }
-        for person in people
+        for person in people if person.id == user.id or not (person.private_profile or person.kids_mode or person.age_band in {"under14", "teen"})
     ]
     board.sort(key=lambda item: item["score"], reverse=True)
     solo = len(ids) == 1

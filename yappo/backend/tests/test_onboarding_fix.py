@@ -51,7 +51,7 @@ def test_onboarding_ios_safe_area_and_night_button_feedback():
     assert ".night .flat-btn:disabled" in night_css
 
     # Onboarding branch must render toast so API errors are never silently hidden
-    onboarding_branch = app_tsx.split("if (!user || !user.onboarded)", 1)[1].split("return (", 2)[1]
+    onboarding_branch = app_tsx.split("if (guestSignIn || !user || !user.onboarded)", 1)[1].split("return (", 2)[1]
     assert "{toast &&" in onboarding_branch
 
     # Haptic helper must never throw and block button onClick handlers
@@ -96,7 +96,7 @@ def test_onboarding_and_settings_custom_daily_goal(client):
     assert patch_ok.json()["daily_goal"] == 42
 
     # Out-of-range values are rejected with 400 or 422
-    for bad in (0, 4, -10, 46, 60, 120):
+    for bad in (0, 4, -10, 46, 60, 120, 10.1, True, "15"):
         res_onb = client.post(
             "/api/onboarding",
             headers=headers,

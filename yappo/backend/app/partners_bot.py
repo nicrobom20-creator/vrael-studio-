@@ -1,155 +1,102 @@
-"""Partner Telegram bot: cabinet link, notify bind, sale notes."""
-
+"""Optional Telegram entry point for the existing partner portal."""
+import asyncio
 import logging
 
-from aiogram import Bot, Dispatcher, F, Router
-from aiogram.filters import Command, CommandObject, CommandStart
-from aiogram.types import BotCommand, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
+from aiogram import F, Bot, Dispatcher
+from aiogram.filters import Command
+from aiogram.types import BotCommand, Message
+from fastapi import HTTPException, Request
 
-from app.config import get_settings
-from app import db as database
+from app.security import telegram_webhook_ok, telegram_webhook_token
 
+PATH = "/webhooks/partners"
+LEGACY_PATH = "/partners-bot/webhook"
 logger = logging.getLogger("yappo.partners_bot")
-router = Router()
-_bot: Bot | None = None
-_dp: Dispatcher | None = None
-
-PARTNER_COMMANDS = [
-    BotCommand(command="start", description="Кабинет партнёра"),
-    BotCommand(command="help", description="Как пользоваться"),
-]
-
-GREETING = (
-    "Добро пожаловать в Yappo Partners!\n\n"
-    "• 50% со всех оплат и продлений навсегда\n"
-    "• свой именной промокод с подарками для подписчиков\n"
-    "• выплаты от 1 000 ₽ на карту, СБП или USDT TON + уведомления о каждой покупке прямо сюда"
-)
-HELP = (
-    "Как начать\n\n"
-    "1. Регистрация за 1 минуту — откройте кабинет, укажите почту или телефон и пароль.\n"
-    "2. Придумайте свой промокод и возьмите готовую ссылку, посты и баннеры в «Промо-материалах».\n"
-    "3. Поделитесь с аудиторией — человек закрепляется за вами навсегда.\n"
-    "4. 50% со всех оплат и продлений. Удержание 14 дней, вывод от 1 000 ₽ на карту, СБП или USDT TON."
-)
-PROMO_PRIZES = (
-    "Промокоды и призы\n\n"
-    "Код вы придумываете сами: 4–16 символов, латиница, цифры, _ или -. "
-    "Подписчик вводит его в приложении или командой /promo КОД у учебного бота.\n\n"
-    "Подарок зависит от охвата канала:\n"
-    "• до 10k — +100 монет\n"
-    "• 10k–50k — +200 монет и эксклюзивная вещь\n"
-    "• 50k–200k — +350 монет, редкий сет и 3 дня Premium\n"
-    "• 200k+ — +500 монет и секретный персонаж"
-)
-GUIDE_CB = "partners:guide"
-PROMO_CB = "partners:promo"
 
 
-def app_base() -> str:
-    settings = get_settings()
-    return (settings.app_base_url or settings.public_base_url or settings.webapp_url or "").strip().rstrip("/")
+def create_dispatcher() -> Dispatcher:
+    from app.bot import cmd_partner
+
+    dispatcher = Dispatcher()
+    @dispatcher.message(Command("start", magic=F.args.startswith("pn_")))
+    async def notifications(message: Message, command):
+        if message.chat.type != "private":
+            return
+        from app.bot import _session
+        from app.partners import bind_notify_chat
+        with _session() as session:
+            text = bind_notify_chat(session, command.args[3:], message.chat.id)
+        await message.answer(text)
+
+    dispatcher.message.register(cmd_partner, Command("start", "partner", "cabinet"))
+
+    @dispatcher.message()
+    async def help_message(message: Message):
+        if message.chat.type == "private":
+            await message.answer("Открыть кабинет или подать заявку — /partner. Поддержка — @vraelstudio.")
+
+    return dispatcher
 
 
-def webhook_base() -> str:
-    settings = get_settings()
-    return (settings.webhook_base_url or settings.public_base_url or "").strip().rstrip("/")
-
-
-def cabinet_url() -> str:
-    base = app_base()
-    if base.startswith("http"):
-        return f"{base}/partners"
-    return "https://yappo-8jvt.onrender.com/partners"
-
-
-def _cabinet_button() -> InlineKeyboardButton:
-    url = cabinet_url()
-    if url.startswith("https://"):
-        return InlineKeyboardButton(text="🚀 Открыть кабинет 50%", web_app=WebAppInfo(url=url))
-    href = url if url.startswith("http") else "https://yappo-8jvt.onrender.com/partners"
-    return InlineKeyboardButton(text="🚀 Открыть кабинет 50%", url=href)
-
-
-def cabinet_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [_cabinet_button()],
-        [InlineKeyboardButton(text="📖 Инструкция: как начать", callback_data=GUIDE_CB)],
-        [InlineKeyboardButton(text="🎁 Промокоды и призы", callback_data=PROMO_CB)],
-    ])
-
-
-def menu_button():
-    from aiogram.types import MenuButtonWebApp
-
-    url = cabinet_url()
-    if not url.startswith("https://"):
-        return None
-    return MenuButtonWebApp(text="Кабинет", web_app=WebAppInfo(url=url))
-
-
-def get_partners_bot() -> Bot:
-    global _bot
-    if _bot is None:
-        token = get_settings().partners_bot_token
-        if not token:
-            raise RuntimeError("PARTNERS_BOT_TOKEN не задан")
-        _bot = Bot(token=token)
-    return _bot
-
-
-def get_partners_dispatcher() -> Dispatcher:
-    global _dp
-    if _dp is None:
-        dispatcher = Dispatcher()
-        dispatcher.include_router(router)
-        _dp = dispatcher
-    return _dp
-
-
-def reset_partners_bot() -> None:
-    global _bot, _dp
-    _bot = None
-    _dp = None
-
-
-def start_text(payload: str, chat_id: int) -> str:
-    clean = (payload or "").strip()
-    if not clean.startswith("pn_"):
-        return GREETING
-    if database.SessionLocal is None:
-        return "Кабинет сейчас недоступен. Попробуйте позже."
-    from app.partners import bind_notify_chat
-
-    session = database.SessionLocal()
+async def configure(app, settings):
+    token = settings.partners_bot_token.strip()
+    base = settings.public_base_url.strip().rstrip("/")
+    secret = telegram_webhook_token(settings.app_secret, "partners")
+    if not token or settings.app_secret == "change-me" or settings.bot_mode != "webhook" or not base.startswith("https://") or not secret:
+        return
+    if token.split(":")[0] in {v.strip().split(":")[0] for v in (settings.bot_token, settings.admin_bot_token)}:
+        logger.error("partners bot needs its own Telegram identity")
+        return
     try:
-        return bind_notify_chat(session, clean[3:], chat_id)
-    finally:
-        session.close()
+        bot = Bot(token=token)
+        app.state.partners_bot = bot
+        app.state.partners_dispatcher = create_dispatcher()
+    except Exception as exc:
+        logger.error("partners bot setup failed (%s)", type(exc).__name__)
+        return
+    url = base + PATH
+    for wait in (0, 3, 10, 30):
+        await asyncio.sleep(wait)
+        try:
+            current = await bot.get_webhook_info()
+            if current.url == base + LEGACY_PATH:
+                url = current.url
+            if current.url and current.url != url:
+                logger.warning("partners bot already has a different webhook, leaving it unchanged")
+                return
+            identity = await bot.get_me()
+            await bot.set_webhook(url, secret_token=secret, allowed_updates=["message"], drop_pending_updates=False)
+            if (await bot.get_webhook_info()).url == url:
+                app.state.partners_username = identity.username
+                logger.info("partners webhook verified")
+                break
+        except Exception as exc:
+            logger.warning("partners webhook setup failed (%s)", type(exc).__name__)
+    if getattr(app.state, "partners_username", None):
+        try:
+            await bot.set_my_commands([
+                BotCommand(command="partner", description="Заявка и статус"),
+                BotCommand(command="cabinet", description="Кабинет партнёра"),
+            ])
+        except Exception as exc:
+            logger.warning("partners menu setup failed (%s)", type(exc).__name__)
 
 
-def callback_text(data: str) -> str:
-    if data == GUIDE_CB:
-        return HELP
-    if data == PROMO_CB:
-        return PROMO_PRIZES
-    return ""
+async def receive(request: Request):
+    from aiogram.types import Update
+    from app.config import get_settings
 
-
-@router.message(CommandStart())
-async def cmd_start(message: Message, command: CommandObject) -> None:
-    text = start_text(command.args or "", message.chat.id)
-    await message.answer(text, reply_markup=cabinet_keyboard())
-
-
-@router.message(Command("help"))
-async def cmd_help(message: Message) -> None:
-    await message.answer(HELP, reply_markup=cabinet_keyboard())
-
-
-@router.callback_query(F.data.in_({GUIDE_CB, PROMO_CB}))
-async def partner_info_click(query: CallbackQuery) -> None:
-    text = callback_text(query.data or "")
-    await query.answer()
-    if query.message is not None and text:
-        await query.message.answer(text, reply_markup=cabinet_keyboard())
+    settings = get_settings()
+    if not telegram_webhook_ok(request.headers.get("x-telegram-bot-api-secret-token"),
+                               telegram_webhook_token(settings.app_secret, "partners")):
+        raise HTTPException(403, "Invalid webhook")
+    state = request.app.state
+    if not settings.partners_bot_token or not getattr(state, "partners_username", None):
+        raise HTTPException(503, "Бот партнёров пока недоступен")
+    try:
+        update = Update.model_validate(await request.json(), context={"bot": state.partners_bot})
+    except ValueError:
+        raise HTTPException(400, "Bad Telegram update") from None
+    if update.message and update.message.chat.type == "private":
+        await state.partners_dispatcher.feed_update(state.partners_bot, update)
+    return {"ok": True}

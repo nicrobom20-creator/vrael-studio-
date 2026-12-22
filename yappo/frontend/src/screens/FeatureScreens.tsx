@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, followCheckout, haptic } from "../api";
+import { usePaymentReturn } from "../components/PaymentReturn";
+import { GuestCheckout, rubPrice } from "../components/StarsCheckout";
+import { CARD_SBP_HINT } from "../lib/stars";
+import { api, followCheckout, haptic, telegramCheckout } from "../api";
+import { cityPhrases, italianRome } from "../lib/cityPhrases";
+import { cityName } from "../lib/world";
 import { useApp } from "../state";
 import type { PetHome, User } from "../types";
 
@@ -20,27 +25,52 @@ export function PetScreen() {
   const [pet, setPet] = useState<PetHome | null>(user?.home?.pet || null);
   const [note, setNote] = useState("");
 
+  const [attempt, setAttempt] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [feeding, setFeeding] = useState(false);
+
   useEffect(() => {
-    api<PetHome & { pet?: PetHome; user?: User }>("/api/pet").then((data) => {
-      const next = data.pet || (data.code ? data : null);
-      if (next) setPet(next);
-      if (data.user) setUser(data.user);
-    }).catch(() => undefined);
-  }, [setUser]);
+    let active = true;
+    setLoading(true);
+    setNote("");
+    api<{ pet: PetHome; user: User }>("/api/pet").then((data) => {
+      if (!active) return;
+      setPet(data.pet);
+      setUser(data.user);
+    }).catch(() => {
+      if (active) {
+        setPet(null);
+        setNote("Не удалось открыть дом. Проверь подключение.");
+      }
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [setUser, attempt]);
 
   async function feed() {
+    if (feeding || loading) return;
+    setFeeding(true);
+    setNote("");
     try {
-      haptic("medium");
       const data = await api<{ pet: PetHome; user: User }>("/api/pet/feed", { method: "POST" });
       setPet(data.pet);
       setUser(data.user);
       haptic("success");
     } catch (error) {
       setNote(error instanceof Error ? error.message : "Не получилось покормить");
+    } finally {
+      setFeeding(false);
     }
   }
 
-  if (!pet) return <div className="pet-screen">Открываем дом…</div>;
+  if (!pet) return (
+    <div className="pet-screen">
+      <Back title="Дом Яппо" />
+      <p role="status">{loading ? "Открываем дом…" : note || "Дом пока недоступен."}</p>
+      {!loading && <button type="button" className="nw-go" onClick={() => setAttempt(value => value + 1)}>Ещё раз</button>}
+    </div>
+  );
   const stages = [
     ["egg", "Яйцо"],
     ["chick", "Птенец"],
@@ -71,7 +101,7 @@ export function PetScreen() {
         ))}
       </div>
       <div className="row-2" style={{ marginTop: 16 }}>
-        <button type="button" className="nw-go" onClick={() => void feed()}>🍪 Покормить · ×{pet.crackers}</button>
+        <button type="button" className="nw-go" disabled={feeding || loading} onClick={() => void feed()}>🍪 Покормить · ×{pet.crackers}</button>
         <button type="button" className="nw-ghost" onClick={() => navigate("/shop")}>Наряды</button>
       </div>
       {note && <p className="fine">{note}</p>}
@@ -125,7 +155,6 @@ export function RescueScreen() {
   }
 
   async function buy() {
-    haptic("medium");
     try {
       const saved = await api<{ user: User }>("/api/shield", { method: "POST" });
       setUser(saved.user);
@@ -212,8 +241,9 @@ export function MistakesScreen() {
 export function PostcardScreen() {
   const { city = "london" } = useParams();
   const { user } = useApp();
-  const art = `/art/${city}-720.webp`;
-  const name = city === "paris" ? "PARIS" : city === "rome" ? "ROME" : city === "berlin" ? "BERLIN" : "LONDON";
+  const name = cityName(city);
+  const local = city === "rome" && user?.language === "it" ? italianRome : cityPhrases[city];
+  const art = `/art/${name === "Город" ? "world" : city}-720.webp`;
   const link = `https://t.me/YappoLang_Bot?startapp=ref_${user?.referral_code || ""}`;
 
   async function save() {
@@ -231,14 +261,17 @@ export function PostcardScreen() {
       ctx.fillStyle = "#1a1440";
       ctx.fillRect(0, 0, 720, 1180);
     }
-    ctx.fillStyle = "rgba(8,10,34,.45)";
+    ctx.fillStyle = "rgba(8,10,34,.76)";
     ctx.fillRect(0, 0, 720, 220);
     ctx.fillRect(0, 900, 720, 280);
     ctx.fillStyle = "#fff";
     ctx.font = "800 64px Unbounded, sans-serif";
-    ctx.fillText(name, 36, 120);
+    ctx.fillText(name, 36, 120, 648);
     ctx.font = "700 28px Onest, sans-serif";
-    ctx.fillText(`${user?.name || "Я"} · серия ${user?.streak || 0}`, 36, 1080);
+    ctx.fillText(local?.[2] || "Привет из Yappo", 36, 981, 648);
+    if (local) ctx.fillText(local[3], 36, 1040, 648);
+    ctx.fillStyle = "#ffda70";
+    ctx.fillText("Yappo", 36, 1128, 648);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
     if (!blob) return;
     const url = URL.createObjectURL(blob);
@@ -253,14 +286,14 @@ export function PostcardScreen() {
     const webApp = window.Telegram?.WebApp;
     const media = new URL(art, window.location.origin).href;
     if (webApp?.shareToStory && window.location.protocol === "https:") {
-      webApp.shareToStory(media, { text: `Greetings from ${name}. Я учу английский в Yappo.` });
+      webApp.shareToStory(media, { text: `${name} · Я учу языки в Yappo.` });
       return;
     }
     void save();
   }
 
   function send() {
-    const url = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent("Открытка из Yappo. Пойдём учить английский?")}`;
+    const url = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent("Открытка из Yappo. Пойдём учить языки?")}`;
     const webApp = window.Telegram?.WebApp;
     if (webApp?.openTelegramLink) webApp.openTelegramLink(url);
     else window.open(url, "_blank", "noopener");
@@ -268,13 +301,13 @@ export function PostcardScreen() {
 
   return (
     <div className="post-screen">
-      <Back title={`Открытка из ${name === "LONDON" ? "Лондона" : "города"}`} />
+      <Back title="Открытка" />
       <div className="post-card">
         <img src={art} alt="" />
-        <div className="top"><b>{name}</b><div className="greet">GREETINGS FROM</div></div>
+        <div className="top"><b style={{ fontFamily: "Unbounded, sans-serif", fontSize: 28 }}>{name}</b><div>Привет из Yappo</div></div>
         <div className="bot">
-          <b>Я дошёл до конца города — на английском</b>
-          <div>{user?.name} · серия {user?.streak} · Yappo</div>
+          <b>{local?.[2] || "Путешествие с Yappo"}</b>
+          {local && <div>{local[3]}</div>}
         </div>
       </div>
       <button type="button" className="nw-go" onClick={story}>Поделиться в сторис</button>
@@ -289,8 +322,12 @@ export function PostcardScreen() {
 
 export function GiftScreen() {
   const { code = "" } = useParams();
-  const { notify, setUser, refresh } = useApp();
-  const [link, setLink] = useState("");
+  const { notify, setUser, config, user } = useApp();
+  const navigate = useNavigate();
+  const telegram = telegramCheckout();
+  const payment = usePaymentReturn(true);
+  const [starsLink, setLink] = useState("");
+  const link = payment.link || starsLink;
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -304,7 +341,6 @@ export function GiftScreen() {
   }, [code, notify, setUser]);
 
   async function payStars() {
-    haptic("medium");
     const openInvoice = window.Telegram?.WebApp?.openInvoice;
     if (!openInvoice) {
       notify("Оплата звёздами открывается в Telegram.");
@@ -312,23 +348,28 @@ export function GiftScreen() {
     }
     setBusy(true);
     try {
-      const { invoice_link } = await api<{ invoice_link: string }>("/api/payments/stars/invoice", {
+      const { invoice_link, order_id } = await api<{ invoice_link: string; order_id: string }>("/api/payments/stars/invoice", {
         method: "POST",
         body: JSON.stringify({ plan: "gift" }),
       });
       openInvoice(invoice_link, (status) => {
         void (async () => {
-          if (status === "paid") {
+          try {
+            if (status !== "paid" && status !== "pending") return;
             for (let i = 0; i < 6; i += 1) {
-              const mine = await api<{ link: string; code: string }>("/api/gifts");
+              const mine = await api<{ link: string }>("/api/gifts?order_id=" + encodeURIComponent(order_id));
               if (mine.link) {
                 setLink(mine.link);
-                break;
+                return;
               }
               await new Promise((resolve) => window.setTimeout(resolve, 1500));
             }
+            notify("Ждём подтверждения от Telegram. Не оплачивай повторно.");
+          } catch {
+            notify("Не удалось проверить платёж. Обратись в поддержку.");
+          } finally {
+            setBusy(false);
           }
-          setBusy(false);
         })();
       });
     } catch (error) {
@@ -338,14 +379,10 @@ export function GiftScreen() {
   }
 
   async function payCard() {
-    haptic("medium");
     setBusy(true);
     try {
-      const message = await followCheckout("gift", () => undefined);
+      const message = await followCheckout("gift", navigate);
       if (message) notify(message);
-      await refresh();
-      const mine = await api<{ link: string }>("/api/gifts");
-      if (mine.link) setLink(mine.link);
     } catch (error) {
       notify(error instanceof Error ? error.message : "Платёж не создан");
     } finally {
@@ -358,17 +395,21 @@ export function GiftScreen() {
       <Back title="Подари Premium" />
       <img src="/mascots/parrot-celebrate.webp" alt="" style={{ width: 140, display: "block", margin: "12px auto" }} />
       <h2>Месяц Premium другу</h2>
-      <p className="fine">Та же цена, что у месяца: 199 ₽ или Stars. Друг откроет ссылку и получит 30 дней. Тебе подписка от этого не продлевается.</p>
+      <p className="fine">Друг откроет ссылку и получит 30 дней. Тебе подписка от этого не продлевается.</p>
+      {payment.notice}
       {code ? <p>Активируем подарок…</p> : null}
       {link ? (
         <p className="glass-card" style={{ marginTop: 12 }}>{link}</p>
-      ) : (
+      ) : !telegram && user?.is_guest && !code ? <GuestCheckout /> : !payment.locked && !code && (
         <>
-          <button type="button" className="nw-gold" disabled={busy} onClick={() => void payStars()}>Оплатить звёздами</button>
-          <button type="button" className="nw-ghost" disabled={busy} onClick={() => void payCard()}>Карта или СБП · 199 ₽</button>
+          <button type="button" className="nw-gold" disabled={busy} onClick={() => void (telegram ? payStars() : payCard())}>
+            {busy ? "Открываем счёт…" : telegram ? "Оплатить · " + (config?.stars?.month || "—") + " Stars"
+              : "Оплатить по СБП · " + rubPrice(config?.prices.month) + " ₽"}
+          </button>
+          {!telegram && <p className="fine">{CARD_SBP_HINT}</p>}
+          <p className="fine">Ссылка появится здесь после подтверждения оплаты.</p>
         </>
       )}
-      <p className="fine">Ссылка появится здесь, когда оплата дойдёт. Её же можно переслать из бота.</p>
     </div>
   );
 }
@@ -380,7 +421,6 @@ export function SubscriptionScreen() {
   const [busy, setBusy] = useState(false);
 
   async function cancel() {
-    haptic("medium");
     setBusy(true);
     try {
       await api("/api/subscription/cancel", { method: "POST" });

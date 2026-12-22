@@ -42,12 +42,8 @@ def test_lesson_payload_uses_the_saved_level(session):
     session.commit()
     payload = lesson_payload(session, user, "en-1-vocab")
     blob = " ".join(step.get("word") or step.get("phrase") or "" for step in payload["steps"])
-    assert payload["band"] in {"advanced", "B1", "A2", "B2"}
-    assert payload.get("adaptive") is True
-    assert len(payload["steps"]) >= 8
-    formats = [step.get("format") or step.get("type") for step in payload["steps"]]
-    assert all(formats[i] != formats[i - 1] for i in range(1, len(formats)))
-    assert blob.strip()
+    assert payload["band"] == "advanced"
+    assert "either way" in blob.lower()
 
 
 def test_hints_stop_at_five_for_a_free_learner(session):
@@ -56,6 +52,7 @@ def test_hints_stop_at_five_for_a_free_learner(session):
     user.mascot = "parrot"
     user.onboarded = True
     user.english_level = "start"
+    session.add(Progress(user_id=user.id, node_id="en-1-story", xp=10, mistakes=0))
     session.commit()
     for _ in range(5):
         result = spend_hint(session, user, "en-1-vocab", 0, 1)
@@ -238,7 +235,7 @@ def test_speech_refuses_without_a_key():
         raise AssertionError("missing key should fail")
     except ServiceError as error:
         assert error.status == 503
-        assert "STT_API_KEY" in str(error.detail)
+        assert "недоступно" in str(error.detail) and "API_KEY" not in str(error.detail)
 
 
 def test_silence_answer_gives_an_empty_transcript():

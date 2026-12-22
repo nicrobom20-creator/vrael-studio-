@@ -1,6 +1,7 @@
 """Pick lesson lines from the learner's level and from how far they are in the city."""
 
 from app.content import chapter_by_id, get_node
+from app.english_situations import SITUATIONS, practice_steps
 from app.level_content import EXTRA
 from app.phrase_bank import NPC, window
 
@@ -85,18 +86,13 @@ def _choice_count(rank: int) -> int:
 
 
 def _say_options(correct: str, phrases: list[dict], count: int) -> list[str]:
-    rest = [item["say"] for item in phrases if item["say"] != correct]
-    fillers = ["…", "?", "—"]
-    while len(rest) < count - 1:
-        rest.append(fillers[len(rest) % len(fillers)])
-    return [correct, *rest[: count - 1]]
+    rest = dict.fromkeys(item["say"] for item in phrases if item["say"] != correct)
+    return [correct, *list(rest)[:count - 1]]
 
 
 def _ru_options(correct: str, phrases: list[dict], count: int) -> list[str]:
-    rest = [item["ru"] for item in phrases if item["ru"] != correct]
-    while len(rest) < count - 1:
-        rest.append("не то")
-    return [correct, *rest[: count - 1]]
+    rest = dict.fromkeys(item["ru"] for item in phrases if item["ru"] != correct)
+    return [correct, *list(rest)[:count - 1]]
 
 
 def _steps_from(node: dict, phrases: list[dict], rank: int) -> list[dict]:
@@ -224,19 +220,21 @@ def steps_for(node_id: str, user) -> list[dict]:
     chapter = _chapter(node)
     index = chapter["index"] if chapter else 1
     band = effective_band(user, index)
-    if "-life-" in node_id and node.get("steps"):
-        return [dict(step) for step in node["steps"]]
-    custom = EXTRA.get(node_id, {}).get(band)
-    if custom:
-        return [dict(step) for step in custom]
-    rank = difficulty_rank(node, user)
-    language = node.get("language") or "en"
-    return _steps_from(node, window(language, rank), rank)
+    if (node_id.startswith("it-") or "-life-" in node_id or "-workshop-" in node_id) and node.get("steps"):
+        steps = [dict(step) for step in node["steps"]]
+    elif custom := EXTRA.get(node_id, {}).get(band):
+        steps = [dict(step) for step in custom]
+    else:
+        rank = difficulty_rank(node, user)
+        steps = _steps_from(node, window(node.get("language") or "en", rank), rank)
+    if node_id in SITUATIONS:
+        return practice_steps(node_id, resolve_band(user), steps)
+    return steps
 
 
 def is_city_boss(node: dict) -> bool:
     chapter = chapter_by_id(node.get("chapter_id", ""))
-    if not chapter:
+    if not chapter or chapter.get("optional"):
         return False
     lessons = [item for item in chapter["nodes"] if item.get("kind") == "lesson"]
     return bool(lessons) and lessons[-1]["id"] == node.get("id")
@@ -312,6 +310,8 @@ def story_lines(node_id: str, user) -> list[dict] | None:
     chapter = _chapter(node)
     index = chapter["index"] if chapter else 1
     band = effective_band(user, index)
+    if node_id.startswith("it-") or "-workshop-" in node_id:
+        return node["lines"]
     custom = STORIES.get(node_id, {}).get(band)
     if custom:
         return custom

@@ -1,4 +1,4 @@
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { useMemo, useState } from "react";
 import { Companion } from "./Companion";
 import { Lightbulb } from "./icons";
@@ -52,7 +52,7 @@ export function SentenceGame({
   const [glow, setGlow] = useState<string | null>(null);
   const [hintNote, setHintNote] = useState("");
   const [sheet, setSheet] = useState<{ ok: boolean; line: string } | null>(null);
-  const phrase = ((step.answer as string[]) || []).join(" ");
+  const phrase = ((step.answer as string[]) || []).join(tts.toLowerCase().startsWith("zh") ? "" : " ");
   const motionOff = prefersReducedMotion();
 
   function take(tile: Tile) {
@@ -99,6 +99,8 @@ export function SentenceGame({
 
   function retry() {
     setSheet(null);
+    setGlow(null);
+    setHintNote("");
     setBuilt([]);
     setBank(deal(step));
   }
@@ -111,11 +113,11 @@ export function SentenceGame({
       </div>
       <div className="flex items-start gap-2">
         <div className="h-16 w-14 shrink-0">
-          <Companion mascot={mascot} pose={sheet?.ok ? "celebrate" : "point"} className="h-full w-full" />
+          <Companion studio mascot={mascot} pose={sheet?.ok ? "celebrate" : "point"} className="h-full w-full" />
         </div>
         <button type="button" className="choice-btn flex-1 px-3 py-2 text-left" onClick={() => speakAloud(phrase, tts)}>
           <div className="text-[11px] text-gold2">▶ {step.ru}</div>
-          {sheet?.ok && <div className="mt-1 text-sm leading-snug">{phrase}</div>}
+          {sheet || hearts === 0 ? <div className="mt-1 text-sm leading-snug">{phrase}</div> : null}
         </button>
       </div>
       <div className="mt-3 min-h-16 rounded-2xl border border-dashed border-gold/40 p-2">
@@ -134,16 +136,19 @@ export function SentenceGame({
         </div>
       </div>
       <div className="mt-3 flex min-h-12 flex-wrap gap-2">
-        {bank.map((tile) => (
-          <button
-            key={tile.id}
-            type="button"
-            onClick={() => take(tile)}
-            className={`tile-token ${glow === tile.id ? "tile-hint" : ""}`}
-          >
-            {tile.text}
-          </button>
-        ))}
+        <AnimatePresence>
+          {bank.map((tile) => (
+            <motion.button
+              key={tile.id}
+              layout={motionOff ? undefined : true}
+              type="button"
+              onClick={() => take(tile)}
+              className={`tile-token ${glow === tile.id ? "tile-hint" : ""}`}
+            >
+              {tile.text}
+            </motion.button>
+          ))}
+        </AnimatePresence>
       </div>
       {!sheet && (
         <div className="mt-4">

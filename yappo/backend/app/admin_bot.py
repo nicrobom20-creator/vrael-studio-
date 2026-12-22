@@ -2,7 +2,7 @@
 
 import logging
 
-from aiogram import Bot, Dispatcher, F, Router
+from aiogram import Bot, Dispatcher, Router
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import BotCommand, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 from aiogram.dispatcher.middlewares.base import BaseMiddleware
@@ -177,7 +177,7 @@ async def cmd_find(message: Message, command: CommandObject, session) -> None:
 
 
 @router.message(Command("premium"))
-async def cmd_premium(message: Message, command: CommandObject, session) -> None:
+async def cmd_premium(message: Message, command: CommandObject, session, access: Access) -> None:
     parts = (command.args or "").split()
     if len(parts) != 2 or not parts[1].isdigit():
         await message.answer("Формат: /premium <id> <дни>")
@@ -187,7 +187,7 @@ async def cmd_premium(message: Message, command: CommandObject, session) -> None
         await message.answer("Нужен один пользователь: id, почта или YP-номер.")
         return
     try:
-        grant_premium(session, found[0], int(parts[1]))
+        grant_premium(session, found[0], int(parts[1]), access)
         session.commit()
     except ServiceError as error:
         await message.answer(str(error.detail))
@@ -320,8 +320,11 @@ async def cmd_delete(message: Message, command: CommandObject, access: Access, s
 
 
 @router.callback_query()
-async def partner_buttons(query: CallbackQuery, session) -> None:
-    from app.partners import approve_partner, reject_partner, set_payout_status
+async def partner_buttons(query: CallbackQuery, session, access: Access) -> None:
+    if not access.is_owner or access.telegram_id != query.from_user.id:
+        await query.answer("Только для владельца", show_alert=True)
+        return
+    from app.partners import review_partner, set_payout_status
     from app.services import ServiceError
 
     parts = (query.data or "").split(":")
@@ -331,24 +334,26 @@ async def partner_buttons(query: CallbackQuery, session) -> None:
     kind, action, raw = parts
     try:
         item_id = int(raw)
+        if not 0 < item_id <= 2147483647:
+            raise ValueError
     except ValueError:
         await query.answer("Не разобрал кнопку")
         return
     try:
         if kind == "pa" and action == "ok":
-            approve_partner(session, item_id)
+            review_partner(session, item_id, approve=True, actor=access.telegram_id)
             note = "Заявку одобрили"
         elif kind == "pa" and action == "no":
-            reject_partner(session, item_id)
+            review_partner(session, item_id, approve=False, actor=access.telegram_id)
             note = "Заявку отклонили"
         elif kind == "pp" and action == "ok":
-            set_payout_status(session, item_id, "approved")
+            set_payout_status(session, item_id, "approved", actor=access.telegram_id)
             note = "Выплату одобрили"
         elif kind == "pp" and action == "no":
-            set_payout_status(session, item_id, "rejected")
+            set_payout_status(session, item_id, "rejected", actor=access.telegram_id)
             note = "Выплату отклонили"
         elif kind == "pp" and action == "paid":
-            set_payout_status(session, item_id, "paid")
+            set_payout_status(session, item_id, "paid", actor=access.telegram_id)
             note = "Отметили: выплачено"
         else:
             await query.answer()
@@ -357,8 +362,14 @@ async def partner_buttons(query: CallbackQuery, session) -> None:
         await query.answer(str(error.detail)[:180], show_alert=True)
         return
     await query.answer(note)
-    if query.message is not None:
-        await query.message.edit_reply_markup(reply_markup=None)
+    if isinstance(query.message, Message):
+        if kind == "pp" and action == "ok":
+            await query.message.edit_reply_markup(reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text="Выплачено", callback_data=f"pp:paid:{item_id}"),
+                InlineKeyboardButton(text="Отклонить", callback_data=f"pp:no:{item_id}"),
+            ]]))
+        else:
+            await query.message.edit_reply_markup(reply_markup=None)
 
 
 @router.message()

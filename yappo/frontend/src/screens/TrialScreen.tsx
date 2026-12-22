@@ -1,11 +1,14 @@
+import { useLessonVoice } from "../lib/lessonVoice";
+import { StudyCheck, type Completion } from "../components/StudyCheck";
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Fire, Lightbulb, Play, Star } from "../components/icons";
 import { useNavigate, useParams } from "react-router-dom";
 import { ApiError, api, haptic } from "../api";
+import { CityScene } from "../components/CityScene";
+import { Character } from "../components/Character";
 import { Companion } from "../components/Companion";
 import { GoalRing, TopStats } from "../components/Shell";
-import { BlitzStep, ClozeStep, DialogueStep, FixStep, ListenDeck } from "../components/AdaptivePlay";
 import { SentenceGame } from "../components/SentenceGame";
 import { SpeakGate } from "../components/SpeakGate";
 import { GoldButton, StarBurst } from "../components/World";
@@ -14,19 +17,19 @@ import type { StarsPlan } from "../lib/stars";
 import { lessonLimitBlocked } from "../lib/lessonGate";
 import { markUnlock, prefersReducedMotion } from "../lib/motion";
 import { gentleLine, praiseLine } from "../lib/praise";
-import { chime, phraseHit, preloadSpeech, speakAloud } from "../lib/speech";
+import { chime, phraseHit, preloadSpeech, speakAloud, stopSpeech } from "../lib/speech";
 import { completeBubble, daysWord } from "../lib/world";
 import { useApp } from "../state";
-import type { Lesson, LevelUpCard, MascotId, Step, User } from "../types";
+import type { Lesson, MascotId, Step } from "../types";
 
 export function TrialScreen() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
+  const talking = useLessonVoice();
   const { user, setUser, notify } = useApp();
   const [lesson, setLesson] = useState<Lesson | null>(null);
   const [blocked, setBlocked] = useState("");
   const [index, setIndex] = useState(0);
-  const [mistakes, setMistakes] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
   const [checked, setChecked] = useState(false);
   const [matched, setMatched] = useState<number[]>([]);
@@ -46,48 +49,44 @@ export function TrialScreen() {
   const [praise, setPraise] = useState("");
   const [clock, setClock] = useState(0);
   const [burst, setBurst] = useState(0);
-  const [done, setDone] = useState<{ xp: number; next?: { id: string; kind: string; title: string } | null } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [done, setDone] = useState<{ xp: number; extra: number; replay?: boolean; next?: { id: string; kind: string; title: string } | null } | null>(null);
   const [forceLoad, setForceLoad] = useState(0);
-  const [badge, setBadge] = useState("");
-  const [explain, setExplain] = useState("");
-  const [levelUp, setLevelUp] = useState<LevelUpCard | null>(null);
-  const [pickedWord, setPickedWord] = useState("");
   const loadedFor = useRef("");
+  const speedTimer = useRef(0);
+  const nextTimer = useRef(0);
+  const hintRequest = useRef<AbortController | null>(null);
   const forceSeen = useRef(0);
-  const startedAt = useRef(Date.now());
-  const finishing = useRef(false);
 
   useEffect(() => {
     let cancel = false;
-    if (lessonLimitBlocked(user)) {
-      setBlocked("limit");
-      return () => {
-        cancel = true;
-      };
-    }
-    setBlocked((current) => (current === "limit" ? "" : current));
+    const limited = lessonLimitBlocked(user);
+    setBlocked("");
     const bumped = forceLoad !== forceSeen.current;
     if (bumped) forceSeen.current = forceLoad;
     if (!bumped && loadedFor.current === id) {
+      if (limited && !lesson?.replay && !done) setBlocked("limit");
       return () => {
         cancel = true;
       };
     }
+    loadedFor.current = "";
     setLesson(null);
+    setChecking(false);
     setIndex(0);
-    setMistakes(0);
     setDone(null);
     api<Lesson>(`/api/lessons/${id}`)
       .then((data) => {
         if (cancel) return;
+        if (limited && !data.replay) {
+          setBlocked("limit");
+          return;
+        }
         loadedFor.current = id;
-        setLesson(shuffleChoices(data));
+        setLesson(data);
         setBlocked("");
         setCombo(0);
         setHearts(5);
-        setBadge(data.badge || (data.cefr ? `Уровень ${data.cefr}` : ""));
-        setLevelUp(null);
-        setExplain("");
       })
       .catch((error: ApiError) => {
         if (cancel) return;
@@ -103,6 +102,7 @@ export function TrialScreen() {
   const rightOrder = useMemo(() => (step?.type === "match" ? shuffle(step.pairs?.map((_, i) => i) || []) : []), [step]);
 
   useEffect(() => {
+    setPraise("");
     setPicked(null);
     setChecked(false);
     setMatched([]);
@@ -115,83 +115,68 @@ export function TrialScreen() {
     setHintStage(0);
     setHidden([]);
     setHintPair(null);
-    setPickedWord("");
-    setExplain("");
-    startedAt.current = Date.now();
     if (step?.type === "build") {
       setPool(shuffle([...(step.answer as string[]), ...(step.extra || [])]));
     }
-    if (step?.type === "vocab" || step?.type === "listen" || step?.type === "dictate" || step?.type === "fix") {
+    if (step?.type === "vocab" || step?.type === "listen" || step?.type === "dictate") {
       const spoken = step.tts || step.word || step.phrase || "";
       void speakAloud(spoken, lesson?.tts || "en-US");
       const upcoming = lesson?.steps[index + 1];
       if (upcoming) preloadSpeech(upcoming.tts || upcoming.word || upcoming.phrase || "", lesson?.tts || "en-US");
     }
     if (step?.type === "speed") {
-      const total = step.seconds || 8;
-      setClock(total);
-      const timer = window.setInterval(() => {
-        setClock((value) => {
-          if (value <= 1) {
-            window.clearInterval(timer);
-            setChecked(true);
-            setMistakes((count) => count + 1);
-            setCombo(0);
-            setPraise("Время вышло");
-            return 0;
-          }
-          return value - 1;
-        });
+      let remaining = step.seconds || 8;
+      setClock(remaining);
+      speedTimer.current = window.setInterval(() => {
+        setClock(--remaining);
+        if (remaining <= 0) {
+          window.clearInterval(speedTimer.current);
+          setChecked(true);
+          setCombo(0);
+          setPraise("Время вышло");
+        }
       }, 1000);
-      return () => window.clearInterval(timer);
     }
-  }, [index, lesson?.id]);
+    return () => {
+      window.clearInterval(speedTimer.current);
+      window.clearTimeout(nextTimer.current);
+      hintRequest.current?.abort();
+      hintRequest.current = null;
+      stopSpeech();
+    };
+  }, [step]);
 
   if (!user) return null;
   const learner = user;
-  // The flat style has a single vector companion; the old raster mascots no longer fit it.
-  const mascot: MascotId = "parrot";
+  const mascot: MascotId = user.mascot || "parrot";
 
-  async function finish() {
-    if (finishing.current) return;
-    finishing.current = true;
-    try {
-      const result = await api<{
-        xp_gained: number;
-        user: User;
-        next: { id: string; kind: string; title: string } | null;
-        unlocked_achievements: { title: string }[];
-      }>(`/api/lessons/${id}/complete`, {
-        method: "POST",
-        body: JSON.stringify({ mistakes, combo }),
-      });
-      setUser(result.user);
-      markUnlock(id, result.next?.id);
-      if (result.unlocked_achievements?.length) notify(result.unlocked_achievements[0].title);
-      setBurst((value) => value + 1);
-      chime(result.user.level > learner.level ? "level" : "win");
-      haptic("success");
-      setDone({ xp: result.xp_gained, next: result.next });
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 429) setBlocked("limit");
-      else notify(error instanceof Error ? error.message : "Не сохранилось");
-      finishing.current = false;
-    }
+  function finish(result: Completion) {
+    setChecking(false);
+    setUser(result.user);
+    markUnlock(id, result.next?.id);
+    if (result.unlocked_achievements?.length) notify(result.unlocked_achievements[0].title);
+    setBurst((value) => value + 1);
+    chime(result.user.level > learner.level ? "level" : "win");
+    haptic("success");
+    const extra = (result.quests || []).reduce((total, item) => total + item.xp, 0);
+    setDone({ xp: result.xp_gained + extra, extra, replay: result.replay, next: result.next });
+
   }
 
   function advance() {
     if (!lesson) return;
-    if (index + 1 >= lesson.steps.length) finish();
-    else setIndex((value) => value + 1);
+    if (index + 1 >= lesson.steps.length) {
+      stopSpeech();
+      hintRequest.current?.abort();
+      setChecking(true);
+    } else setIndex(value => value === index ? index + 1 : value);
   }
 
   function wrong(line = gentleLine(learner.name)) {
-    setMistakes((value) => value + 1);
     setCombo(0);
     setPraise(line);
     chime("bad");
     haptic("error");
-    void report(0, step?.skill || "");
     if (step && ["choice", "gap", "speed"].includes(step.type) && typeof step.answer === "number") {
       const back = step.options?.[step.answer];
       if (step.prompt && back) {
@@ -201,15 +186,11 @@ export function TrialScreen() {
   }
 
   function right(line?: string) {
-    setCombo((value) => {
-      const next = value + 1;
-      setPraise(line || praiseLine(next, learner.name));
-      return next;
-    });
+    setCombo(value => value + 1);
+    setPraise(line || praiseLine(combo + 1, learner.name));
     setBurst((value) => value + 1);
     chime("ok");
     haptic("success");
-    void report(1);
   }
 
   function pickOption(index: number) {
@@ -222,35 +203,9 @@ export function TrialScreen() {
     advance();
   }
 
-  async function report(result: number, errorType = "") {
-    if (!lesson?.adaptive || !step?.id) return;
-    try {
-      const payload = await api<{
-        adjust: string;
-        badge: string;
-        explanation: string;
-        level_up: LevelUpCard | null;
-      }>("/api/lesson/answer", {
-        method: "POST",
-        body: JSON.stringify({
-          lesson_id: lesson.id,
-          step_id: step.id,
-          result,
-          ms: Date.now() - startedAt.current,
-          error_type: errorType || step.skill || "",
-          hinted: hintStage > 0,
-        }),
-      });
-      if (payload.badge) setBadge(payload.badge);
-      if (payload.explanation) setExplain(payload.explanation);
-      if (payload.level_up) setLevelUp(payload.level_up);
-    } catch {
-      /* rating is best-effort; the lesson still continues */
-    }
-  }
-
   function checkChoice() {
-    if (!step || picked == null) return;
+    if (!step || picked == null || checked) return;
+    window.clearInterval(speedTimer.current);
     setChecked(true);
     if (picked === step.answer) right();
     else wrong();
@@ -261,15 +216,18 @@ export function TrialScreen() {
     if (leftPick === rightIndex) {
       setMatched((value) => [...value, leftPick]);
       right();
-      if (matched.length + 1 >= step.pairs.length) window.setTimeout(advance, 450);
+      if (matched.length + 1 >= step.pairs.length) nextTimer.current = window.setTimeout(advance, 450);
     } else wrong();
     setLeftPick(null);
   }
 
   function deferPhrase(front: string, back: string) {
-    void api("/api/words", { method: "POST", body: JSON.stringify({ front, back }) }).catch(() => undefined);
-    wrong("Фраза ушла в повтор. Это не засчитано как верный ответ.");
-    window.setTimeout(advance, 700);
+    if (front && back) {
+      void api("/api/words", { method: "POST", body: JSON.stringify({ front, back }) })
+        .then(() => notify("Фраза сохранена в словаре для повторения."))
+        .catch(() => notify("Фразу не удалось сохранить. Повтори урок с карты."));
+    }
+    advance();
   }
 
   function checkTyped() {
@@ -298,12 +256,15 @@ export function TrialScreen() {
    * Returns false when there is no hint left.
    */
   async function askHint(): Promise<boolean> {
-    if (!lesson || !step) return false;
+    if (!lesson || !step || hintRequest.current) return false;
+    const controller = new AbortController();
+    hintRequest.current = controller;
     try {
       const result = await api<{ text: string; remaining: number }>("/api/hints", {
-        method: "POST",
+        method: "POST", signal: controller.signal,
         body: JSON.stringify({ lesson_id: lesson.id, step_index: index, stage: Math.min(3, hintStage + 1) }),
       });
+      if (controller.signal.aborted) return false;
       const stage = Math.min(3, hintStage + 1);
       setHintStage(stage);
       setHintsLeft(result.remaining);
@@ -316,7 +277,7 @@ export function TrialScreen() {
         const gone = pool.slice(0, Math.max(0, Math.min(count, pool.length - 1)));
         if (!gone.length) return 0;
         setHidden((items) => [...items, ...gone]);
-        if (picked != null && gone.includes(picked)) setPicked(null);
+        setPicked(current => current != null && gone.includes(current) ? null : current);
         return gone.length;
       };
       if (step.type === "listen") {
@@ -326,8 +287,9 @@ export function TrialScreen() {
         } else if (stage === 2) {
           setHintText(`Звучит так: «${step.phrase || step.tts || step.word || ""}»`);
         } else {
-          dropWrong(2);
-          setHintText("Убрал два неверных варианта. Выбери из оставшихся.");
+          const removed = dropWrong(2);
+          setHintText(removed ? "Осталось вариантов · " + (options.length - hidden.length - removed)
+            : step.explain || "Послушай фразу ещё раз.");
         }
       } else if (step.type === "choice" || step.type === "gap" || step.type === "speed") {
         const gone = dropWrong(1);
@@ -359,12 +321,15 @@ export function TrialScreen() {
       }
       return true;
     } catch (error) {
+      if (controller.signal.aborted) return false;
       if (error instanceof ApiError && error.status === 429) {
         setHintText("Подсказки на сегодня закончились.");
         setHintsLeft(0);
         notify("В Premium — 10 подсказок в день.");
       } else notify(error instanceof Error ? error.message : "Подсказка не открылась");
       return false;
+    } finally {
+      if (hintRequest.current === controller) hintRequest.current = null;
     }
   }
 
@@ -382,64 +347,55 @@ export function TrialScreen() {
     );
   }
   if (blocked) {
-    return <MissingLesson text={blocked} onBack={() => navigate("/")} />;
+    return (
+      <div className="grid min-h-dvh place-content-center gap-4 px-6 text-center">
+        <h1 className="screen-title" role="alert">{blocked}</h1>
+        <button type="button" className="nw-go" onClick={() => navigate("/")}>На карту</button>
+      </div>
+    );
   }
   if (!lesson || !step) {
     return <div className="grid min-h-dvh place-items-center text-cream/70">Открываем урок…</div>;
   }
+
+  if (checking) return <StudyCheck id={id} kind="lessons" onDone={finish} onLimit={() => { setChecking(false); setBlocked("limit"); }} />;
 
   if (!done && step.type === "speak") {
     const total = Math.max(1, lesson.steps.length);
     return (
       <SpeakGate
         variant="stage"
+        city={lesson.city}
         phrase={step.phrase || ""}
         translation={step.translation || ""}
         lang={lesson.tts}
         title={lesson.title}
-        kicker={`${(user.city || "Город").toUpperCase()} · ТЕМА ${index + 1}`}
+        kicker={`${(lesson.city_name || user.city || "Город").toUpperCase()} · ТЕМА ${index + 1}`}
         xp={lesson.xp}
         stepIndex={index}
         stepCount={total}
         onClose={() => navigate("/")}
         onPass={() => {
           right();
-          window.setTimeout(advance, 450);
+          nextTimer.current = window.setTimeout(advance, 450);
         }}
         onDefer={() => deferPhrase(step.phrase || "phrase", step.translation || "")}
       />
     );
   }
 
-  const pose = done || (praise && combo > 0) ? "celebrate" : praise && combo === 0 ? "think" : step.type === "speak" ? "wave" : "idle";
+  const pose = done || (praise && combo > 0) ? "celebrate" : praise ? "think"
+    : picked !== null || leftPick !== null || typed.length ? "listen"
+    : hintText || talking ? "point" : index === 0 ? "wave" : "idle";
   const hintsRemain = hintsLeft ?? Math.max(0, (user.usage.hints_limit ?? 5) - (user.usage.hints ?? 0));
 
   return (
-    <div className="lesson-night relative min-h-dvh overflow-hidden">
-      <img className="lesson-night-bg" src={`/art/${cityArt(user.language)}-720.webp`} alt="" />
-      <div className="lesson-night-shade" />
+    <div className="relative min-h-dvh overflow-hidden">
+      <CityScene language={user.language} cityKey={lesson.city} lesson />
       <StarBurst token={burst} />
-      {levelUp && (
-        <div className="levelup-screen">
-          <img src="/mascots/parrot-celebrate.webp" alt="" className="levelup-bird" />
-          <h1>Яппо поднял твой уровень</h1>
-          <div className="levelup-shift"><span>{levelUp.from}</span> → <b>{levelUp.to}</b></div>
-          <div className="levelup-skills">
-            {levelUp.skills.map((skill) => (
-              <div key={skill.id} className="levelup-row">
-                <span>{skill.label}</span>
-                <i><b style={{ width: `${Math.min(100, skill.score / 10)}%` }} /></i>
-                <em>{skill.score} {skill.delta ? `+${skill.delta}` : ""}</em>
-              </div>
-            ))}
-          </div>
-          <p className="fine">Следующий урок подстроится под новый уровень · 6 форматов</p>
-          <button type="button" className="nw-go" onClick={() => setLevelUp(null)}>Продолжить</button>
-        </div>
-      )}
       <TopStats
         title={done ? "Урок пройден" : lesson.title}
-        subtitle={`${user.city || "Путь"} · Уровень ${user.level}`}
+        subtitle={`${lesson.city_name || user.city || "Путь"} · Уровень ${user.level}`}
         xp={user.xp}
         streak={user.streak}
         onBack={() => navigate("/")}
@@ -457,12 +413,14 @@ export function TrialScreen() {
             animate={{ x: 0, y: 0 }}
             transition={{ type: "spring", stiffness: 70, damping: 14 }}
           >
-            <Companion mascot={mascot} pose="celebrate" />
+            <Companion studio outfits={user.outfits} mascot={mascot} pose="celebrate" />
           </motion.div>
           <p className="complete-bubble">{completeBubble(learner.streak)}</p>
           <div className="flat-card complete-card">
             <div className="flat-kicker">Урок пройден</div>
             <div className="complete-xp">+{done.xp} <Star size={40} weight="fill" className="text-sun" aria-label="опыта" /></div>
+            {done.extra > 0 && <p className="text-sm text-gold2">Из них {done.extra} XP за задания дня</p>}
+            {done.replay && <p className="text-sm text-gold2">Урок уже зачтён. Повтор не расходует лимит.</p>}
             <div className="complete-tiles">
               <div className="complete-tile">
                 <strong><Fire size={20} weight="fill" className="text-coral" aria-hidden /> {learner.streak}</strong>
@@ -481,7 +439,7 @@ export function TrialScreen() {
                   <span>
                     {(learner.daily_goal || 0) > 0 && (learner.usage?.studied_minutes || 0) >= learner.daily_goal
                       ? `${learner.usage.studied_minutes} из ${learner.daily_goal} мин`
-                      : `${learner.usage?.studied_minutes || 0} из ${learner.daily_goal || 0} мин`}
+                      : `≈ ${learner.usage?.studied_minutes || 0} из ${learner.daily_goal || 0} мин`}
                   </span>
                 </div>
               </div>
@@ -504,24 +462,19 @@ export function TrialScreen() {
             key={done ? "done" : index}
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
+            exit={{ opacity: 0, y: -8 }}
             className="play-card mb-3 w-full"
           >
-            {badge && !done && <div className="adapt-badge">{badge}</div>}
             {lesson.boss && !done && (
               <div className="mb-2 text-center text-[11px] uppercase tracking-[0.16em] text-gold2">Финал города</div>
             )}
             {combo > 1 && !done && (
               <div className="combo-pop mb-2 text-center text-sm text-gold2">Серия {combo}</div>
             )}
-            {praise && !done && <div className={combo > 0 ? "result-ok" : "result-bad"}>{praise}</div>}
-            <div className="lesson-mascot mb-3 flex items-center gap-3">
-              <div className="lesson-mascot-art h-14 w-14 shrink-0 overflow-hidden">
-                <Companion mascot={mascot} pose={pose} className="h-full w-full" />
-              </div>
-              <div className="min-w-0 flex-1 text-xs leading-snug text-cream/70">
-                {praise || (done ? "Готово. Тропа открыта." : stepHelp(step.type))}
+            <div className="lesson-coach">
+              <Character studio outfits={user.outfits} mascot={mascot} pose={pose} talking={talking} className="lesson-actor" />
+              <div className={praise ? (combo > 0 ? "result-ok" : "result-bad") : "text-sm text-cream/80"} aria-live="polite">
+                {praise || stepHelp(step.type)}
               </div>
             </div>
             {done ? (
@@ -576,39 +529,6 @@ export function TrialScreen() {
                 />
                 {note && <p className="mt-2 text-sm text-cream/75">{note}</p>}
               </div>
-            ) : step.type === "fix" ? (
-              <FixStep
-                step={step}
-                pickedWord={pickedWord}
-                picked={picked}
-                checked={checked}
-                onWord={setPickedWord}
-                onPick={pickOption}
-              />
-            ) : step.type === "cloze" ? (
-              <ClozeStep step={step} picked={picked} checked={checked} onPick={pickOption} />
-            ) : step.type === "dialogue" ? (
-              <DialogueStep
-                step={step}
-                lang={lesson.tts}
-                checked={checked}
-                onPick={pickTalk}
-                onTyped={(ok) => {
-                  setChecked(true);
-                  if (ok) right();
-                  else wrong();
-                }}
-              />
-            ) : step.type === "blitz" ? (
-              <BlitzStep
-                step={step}
-                onDone={(ok, nextCombo) => {
-                  setChecked(true);
-                  if (ok) right(nextCombo >= 2 ? `Комбо ×${nextCombo >= 4 ? 3 : 2}` : undefined);
-                  else wrong();
-                  window.setTimeout(advance, 500);
-                }}
-              />
             ) : step.type === "talk" ? (
               <div>
                 <div className="font-display text-xl leading-tight">{step.prompt}</div>
@@ -637,37 +557,12 @@ export function TrialScreen() {
                 onPass={(line) => right(line)}
                 onMiss={(line) => {
                   wrong(line);
-                  setHearts((value) => {
-                    const next = value - 1;
-                    if (next <= 0) window.setTimeout(() => void finish(), 600);
-                    return Math.max(0, next);
-                  });
+                  setHearts(value => Math.max(0, value - 1));
                 }}
                 onNext={advance}
                 hintsLeft={hintsRemain}
                 onHint={askHint}
               />
-            ) : step.type === "listen" && lesson.adaptive ? (
-              <div>
-                <ListenDeck
-                  step={step}
-                  hideRu={Boolean(step.hide_ru || lesson.hide_ru)}
-                  onPlay={() => speakAloud(step.tts || step.phrase || "", lesson.tts)}
-                />
-                <div className="mt-3 grid gap-2">
-                  {step.options?.map((option, optionIndex) => (
-                    <button
-                      key={option}
-                      type="button"
-                      disabled={checked}
-                      onClick={() => pickOption(optionIndex)}
-                      className={`choice-btn px-3 py-3 text-left ${picked === optionIndex ? "choice-on" : ""} ${checked && optionIndex === step.answer ? "choice-good" : ""}`}
-                    >
-                      {option}
-                    </button>
-                  ))}
-                </div>
-              </div>
             ) : (
               <StepBody
                 step={step}
@@ -715,16 +610,16 @@ export function TrialScreen() {
             lang={lesson.tts}
             onPass={() => {
               right();
-              window.setTimeout(advance, 450);
+              nextTimer.current = window.setTimeout(advance, 450);
             }}
             onDefer={() => deferPhrase(step.phrase || "phrase", step.translation || "")}
           />
         ) : step.type === "build" ? null : (
           <div className="mb-3 w-full">
-            {(step.type === "choice" || step.type === "gap" || step.type === "speed" || step.type === "fix" || step.type === "cloze") && !checked && (
+            {(step.type === "choice" || step.type === "gap" || step.type === "speed") && !checked && (
               <GoldButton disabled={picked == null} onClick={checkChoice}>Проверить</GoldButton>
             )}
-            {(step.type === "choice" || step.type === "gap" || step.type === "speed" || step.type === "fix" || step.type === "cloze") && checked && <GoldButton onClick={goNext}>Дальше</GoldButton>}
+            {(step.type === "choice" || step.type === "gap" || step.type === "speed") && checked && <GoldButton onClick={goNext}>Дальше</GoldButton>}
             {step.type === "vocab" && <GoldButton onClick={advance}>Запомнил</GoldButton>}
             {step.type === "listen" && !checked && (
               <GoldButton disabled={picked == null} onClick={checkChoice}>Проверить</GoldButton>
@@ -735,10 +630,7 @@ export function TrialScreen() {
             )}
             {step.type === "dictate" && checked && <GoldButton onClick={goNext}>Дальше</GoldButton>}
             {step.type === "talk" && checked && <GoldButton onClick={goNext}>Дальше</GoldButton>}
-            {step.type === "dialogue" && checked && <GoldButton onClick={goNext}>Дальше</GoldButton>}
-            {explain && <p className="adapt-note">{explain}</p>}
-            {combo >= 3 && <p className="adapt-note">3 чистых ответа подряд — добавил идиому и лишние слова.</p>}
-            {!checked && step.type !== "vocab" && step.type !== "blitz" && hintsRemain > 0 && (
+            {!checked && step.type !== "vocab" && hintsRemain > 0 && (
               <button type="button" className="hint-btn" onClick={() => void askHint()}>
                 <Lightbulb size={16} weight="fill" />
                 Подсказка{hintStage > 0 ? " ещё" : ""} · осталось {hintsRemain}
@@ -755,7 +647,7 @@ export function TrialScreen() {
         <div className="lesson-progress mb-2 w-full">
           <div
             className="lesson-progress-fill"
-            style={{ width: `${((done ? lesson.steps.length : index) / lesson.steps.length) * 100}%` }}
+            style={{ width: `${((done ? lesson.steps.length : index + Number(checked)) / lesson.steps.length) * 100}%` }}
           />
         </div>
         <div className="mb-2 text-[11px] font-extrabold text-cream/70">
@@ -797,7 +689,7 @@ function StepBody(props: {
         <div className="break-words px-1 font-display text-3xl leading-tight">{step.word}</div>
         {step.reading && <div className="text-gold2">{step.reading}</div>}
         <div className="mt-1 text-cream/80">{step.translation}</div>
-        {step.example && <div className="mt-2 text-sm italic text-cream/70">{step.example}</div>}
+        {step.example && step.example !== step.word && <div className="mt-2 text-sm italic text-cream/70">{step.example}</div>}
       </div>
     );
   }
@@ -833,6 +725,8 @@ function StepBody(props: {
               >
                 <span className="choice-key">{String.fromCharCode(65 + optionIndex)}</span>
                 {option}
+                {good && <span className="float-right ml-2" aria-label="Верный ответ">✓</span>}
+                {bad && <span className="float-right ml-2" aria-label="Ошибочный ответ">✕</span>}
               </button>
             );
           })}
@@ -922,10 +816,6 @@ function stepHelp(type: Step["type"]) {
     case "build": return "Собери фразу из слов по порядку.";
     case "dictate": return "Послушай и напиши, что услышал.";
     case "talk": return "Выбери лучший ответ в разговоре.";
-    case "fix": return "Тапни неверное слово и выбери правильную форму.";
-    case "cloze": return "Прочитай реплику и вставь пропущенное слово.";
-    case "blitz": return "Собери пары на время. Комбо даёт множитель.";
-    case "dialogue": return "Ответь голосом, текстом или выбери реплику.";
     case "speak": return "Нажми на микрофон и скажи фразу вслух.";
     case "vocab": return "Послушай слово и запомни его.";
     default: return "Давай разберёмся вместе.";
@@ -937,26 +827,6 @@ function wordsWord(count: number) {
   if (mod10 === 1 && mod100 !== 11) return "слово";
   if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "слова";
   return "слов";
-}
-
-function cityArt(language: string) {
-  if (language === "fr") return "paris";
-  if (language === "es") return "madrid";
-  if (language === "de") return "berlin";
-  if (language === "zh") return "beijing";
-  return "london";
-}
-
-function MissingLesson({ text, onBack }: { text: string; onBack: () => void }) {
-  return (
-    <div className="lesson-night relative grid min-h-dvh place-items-center px-6 text-center">
-      <div className="flat-card w-full max-w-sm p-5">
-        <h1 className="font-display text-3xl leading-tight">{text === "Урок не найден" ? "Урок не найден" : "Урок недоступен"}</h1>
-        <p className="mt-2 text-sm text-cream/75">{text === "Урок не найден" ? "Этой остановки нет на карте. Вернись и выбери другой урок." : text}</p>
-        <button type="button" className="nw-go mt-4" onClick={onBack}>На карту</button>
-      </div>
-    </div>
-  );
 }
 
 function LimitNote({ text, onBack, onPaid }: { text: string; onBack: () => void; onPaid?: () => void }) {
@@ -974,10 +844,11 @@ function LimitNote({ text, onBack, onPaid }: { text: string; onBack: () => void;
   }, [user?.timezone]);
 
   return (
-    <div className="lesson-night relative grid min-h-dvh place-items-end px-4 pb-8">
+    <div className="relative grid min-h-dvh place-items-end px-4 pb-8">
+      <CityScene language={user?.language || "world"} />
       <div className="relative z-10 w-full max-w-sm">
         <div className="pointer-events-none absolute -top-28 left-1 h-36 w-32 -rotate-6">
-          <Companion mascot={(user?.mascot || "parrot") as MascotId} pose="idle" className="h-full w-full" />
+          <Companion studio mascot={(user?.mascot || "parrot") as MascotId} pose="idle" className="h-full w-full" />
         </div>
         <div className="flat-card p-5 text-center">
           <h1 className="font-display text-3xl leading-tight">На сегодня уроки кончились</h1>
@@ -994,9 +865,10 @@ function LimitNote({ text, onBack, onPaid }: { text: string; onBack: () => void;
                 <StarsPlanTiles plan={plan} onPlan={setPlan} starsPrices={starsPrices} starsPricesState={starsPricesState} />
               </div>
               <StarsPayActions
+                plan={plan}
                 busy={busy}
                 checking={checking}
-                onStars={() => { haptic("medium"); void payStars(); }}
+                onStars={() => void payStars()}
                 onCard={() => void pay()}
               />
             </>
@@ -1056,21 +928,6 @@ function Confetti() {
       ))}
     </div>
   );
-}
-
-function shuffleChoices(lesson: Lesson): Lesson {
-  return {
-    ...lesson,
-    steps: lesson.steps.map((step) => {
-      if (!["choice", "listen", "gap", "speed", "fix", "cloze"].includes(step.type) || !step.options || typeof step.answer !== "number") {
-        return step;
-      }
-      const options = [...step.options];
-      const correct = options[step.answer] ?? options[0];
-      const mixed = shuffle(options);
-      return { ...step, options: mixed, answer: mixed.indexOf(correct) };
-    }),
-  };
 }
 
 function shuffle<T>(items: T[]): T[] {

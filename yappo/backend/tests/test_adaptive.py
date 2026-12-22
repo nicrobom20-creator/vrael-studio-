@@ -140,6 +140,8 @@ def test_certificate_issue_and_public_verify(client):
     try:
         user = db.query(User).filter(User.email == "cert@example.com").one()
         user.cefr = "B1"
+        user.adaptive_answers = 20
+        user.last_lesson_key = "adaptive-next"
         db.commit()
     finally:
         db.close()
@@ -151,16 +153,47 @@ def test_certificate_issue_and_public_verify(client):
     public = client.get(f"/api/certificates/{body['code']}")
     assert public.status_code == 200, public.text
     assert public.json()["valid"] is True
+    assert "scores" not in public.json() and "id" not in public.json()
+    assert client.get(f"/api/certificates/{body['id']}").status_code == 404
     assert public.json()["level"] == "B1"
     missing = client.get("/api/certificates/YP-B1-NOPE00")
     assert missing.status_code == 404
 
 
-def test_english_lesson_payload_is_adaptive(session):
-    user = _user(session, 505, "start")
-    session.add(Progress(user_id=user.id, node_id="en-1-story", xp=10, mistakes=0))
-    session.commit()
-    payload = lesson_payload(session, user, "en-1-vocab")
-    assert payload["adaptive"] is True
-    assert payload["steps"]
-    assert payload["steps"][0].get("item_id")
+def test_practice_only_credits_submitted_answers_and_restores_partial_run(client):
+    from app import db
+    from app.models import LessonRun
+    import json
+
+    auth = client.post("/api/auth/demo", json={"device_id":"test-english-adaptive-device"}).json()
+    headers = {"Authorization": "Bearer " + auth["token"]}
+    assert client.post("/api/onboarding", json={
+        "language": "en", "mascot": "parrot", "daily_goal": 24, "timezone": "UTC", "age_band": "teen",
+        "consent_terms": True,
+    }, headers=headers).is_success
+    assert client.post("/api/certificates/issue", json={"level":"A1"}, headers=headers).status_code == 403
+    original = client.get("/api/me", headers=headers).json()
+    start = "/api/lesson/next"
+    submit = "/api/lesson/answer"
+    first = client.post(start, json={}, headers=headers).json()
+    assert first["steps"] and all("answer" not in step for step in first["steps"])
+    with db.SessionLocal() as session:
+        tasks = json.loads(session.query(LessonRun).one().payload)["practice"]
+    body = dict(lesson_id=first["id"], step_id=tasks[0]["id"], result=1)
+    assert client.post(submit, json=body, headers=headers).status_code == 422
+    body.update(step_id=tasks[-1]["id"], answer=tasks[-1]["answer"])
+    assert client.post(submit, json=body, headers=headers).status_code == 409
+    for i, task in enumerate(tasks):
+        body.update(step_id=task["id"], answer=task["answer"], result=0)
+        first_reply = client.post(submit, json=body, headers=headers)
+        assert first_reply.status_code == 200 and first_reply.json()["correct"]
+        assert client.post(submit, json=body, headers=headers).json() == first_reply.json()
+        if not i:
+            restored = client.post(start, json={}, headers=headers).json()
+            assert restored["steps"] == first["steps"][1:]
+    assert client.get("/api/level", headers=headers).json()["answers"] == len(tasks)
+    assert client.get("/api/me", headers=headers).json()["xp"] == original["xp"]
+    assert client.post(start, json={}, headers=headers).json()["id"] != first["id"]
+    assert client.post(submit, json=body, headers=headers).status_code == 409
+    assert client.patch("/api/settings", json={"language":"zh"}, headers=headers).is_success
+    assert client.post(start, json={}, headers=headers).status_code == 403

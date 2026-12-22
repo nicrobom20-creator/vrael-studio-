@@ -7,3 +7,12 @@
 frontend/node_modules
 frontend/dist
 backend/var
+
+**/node_modules
+**/dist
+.env.*
+!.env.example
+!**/.env.example
+*.sqlite
+*.sqlite3
+.DS_Store

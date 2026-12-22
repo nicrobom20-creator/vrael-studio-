@@ -88,6 +88,8 @@ def hibp_pwned(password: str) -> bool | None:
 
 
 def password_error(password: str) -> str:
+    if len((password or "").encode()) > 72:
+        return "Пароль слишком длинный для текущего способа входа"
     if len(password or "") < MIN_PASSWORD:
         return "Пароль должен быть не короче 12 символов"
     if password.lower() in _passwords() or password.strip().lower() in _passwords():
@@ -176,7 +178,7 @@ def smtp_configured() -> bool:
 def send_email(to: str, subject: str, body: str) -> bool:
     settings = get_settings()
     if not smtp_configured():
-        log.warning("SMTP is not configured; partner mail to %s was not sent", to)
+        log.warning("Partner mail disabled because SMTP is not configured")
         return False
     message = EmailMessage()
     message["Subject"] = subject
@@ -190,7 +192,7 @@ def send_email(to: str, subject: str, body: str) -> bool:
                 client.login(settings.smtp_user, settings.smtp_password or "")
             client.send_message(message)
     except (OSError, smtplib.SMTPException):
-        log.exception("partner mail failed")
+        log.warning("Partner mail could not be delivered")
         return False
     return True
 
@@ -260,22 +262,20 @@ def register_partner(session: Session, *, channel: str, password: str, email: st
         token = secrets.token_urlsafe(18)
         partner.contact_token = token
         partner.contact_purpose = "verify"
+        partner.code_expires = naive_utc() + timedelta(minutes=CODE_MINUTES)
         username = get_settings().bot_username.lstrip("@")
         result["need"] = "phone"
         result["link"] = f"https://t.me/{username}?start=pverify_{token}"
     session.commit()
-    from app.partners import notify_owner
+    from app.partners import notify_owner, review_buttons
 
-    notify_owner(
-        f"Новая заявка в партнёрку: {title}. Откройте панель или кнопки ниже.",
-        [[{"text": "Одобрить", "callback_data": f"pa:ok:{partner.id}"}, {"text": "Отклонить", "callback_data": f"pa:no:{partner.id}"}]],
-    )
+    notify_owner(f"Партнёрская заявка · {title}", review_buttons("pa", partner.id))
     result["partner_id"] = partner.id
     return result
 
 
 def confirm_email(session: Session, partner: Partner, code: str) -> None:
-    if not partner.email:
+    if partner.contact_purpose == "reset" or not partner.email:
         _fail(400, "У кабинета нет почты")
     _check_code(session, partner, code)
     partner.email_verified = True
@@ -285,13 +285,14 @@ def confirm_email(session: Session, partner: Partner, code: str) -> None:
 
 
 def _check_code(session: Session, partner: Partner, code: str) -> None:
-    if partner.code_tries >= 5 or not partner.code_hash or not partner.code_expires or partner.code_expires < naive_utc():
+    if (partner.code_tries or 0) >= 5 or not partner.code_hash or not partner.code_expires or partner.code_expires < naive_utc():
         _fail(400, "Код уже не действует. Запросите новый")
     partner.code_tries = int(partner.code_tries or 0) + 1
     if not secrets.compare_digest(partner.code_hash, _code_hash((code or "").strip())):
         session.commit()
         _fail(400, "Неверный код")
-    session.commit()
+    partner.code_hash = ""
+    partner.code_expires = None
 
 
 def login_partner(session: Session, login: str, password: str, now: datetime | None = None) -> Partner:
@@ -385,10 +386,14 @@ def reset_with_code(session: Session, login: str, code: str, password: str) -> N
             partner = session.scalar(select(Partner).where(Partner.phone == normalize_phone(login)))
         except Exception:
             partner = None
-    if partner is None:
+    if partner is None or partner.contact_purpose != "reset":
         _fail(400, "Код не подошёл")
     _check_code(session, partner, code)
     partner.password_hash = hash_password(password)
+    session.query(PartnerSession).filter_by(partner_id=partner.id).delete()
+    partner.contact_token = ""
+    partner.pending_chat = None
+    partner.contact_purpose = ""
     partner.code_hash = ""
     partner.failed_logins = 0
     partner.locked_until = None
@@ -398,6 +403,8 @@ def reset_with_code(session: Session, login: str, code: str, password: str) -> N
 def phone_link(session: Session, partner: Partner, purpose: str) -> str:
     token = secrets.token_urlsafe(18)
     partner.contact_token = token
+    partner.code_expires = naive_utc() + timedelta(minutes=CODE_MINUTES)
+    partner.code_hash = ""
     partner.contact_purpose = purpose
     session.commit()
     username = get_settings().bot_username.lstrip("@")
@@ -409,6 +416,8 @@ def begin_bot_contact(session: Session, token: str, chat_id: int, purpose: str) 
     partner = session.scalar(select(Partner).where(Partner.contact_token == token, Partner.contact_purpose == purpose))
     if partner is None:
         return None
+    if not token or not partner.code_expires or partner.code_expires <= naive_utc():
+        return None
     partner.pending_chat = int(chat_id)
     session.commit()
     return partner
@@ -416,7 +425,7 @@ def begin_bot_contact(session: Session, token: str, chat_id: int, purpose: str) 
 
 def confirm_contact(session: Session, chat_id: int, phone: str, telegram_id: int) -> str:
     partner = session.scalar(select(Partner).where(Partner.pending_chat == int(chat_id)))
-    if partner is None:
+    if partner is None or not partner.code_expires or partner.code_expires <= naive_utc():
         return ""
     try:
         number = normalize_phone(phone)

@@ -30,6 +30,8 @@ def _scores(session: Session, user: User) -> dict:
 def eligible_levels(session: Session, user: User) -> list[str]:
     ensure_ratings(session, user)
     current = (user.level_override or user.cefr or "A1").upper()
+    if not user.adaptive_answers or not user.last_lesson_key:
+        return []
     if current not in CEFR_LEVELS:
         current = "A1"
     rank = CEFR_LEVELS.index(current)
@@ -84,17 +86,14 @@ def issue_certificate(session: Session, user: User, level: str, name: str = "") 
     existing = session.scalar(
         select(CefrCertificate).where(CefrCertificate.user_id == user.id, CefrCertificate.level == level)
     )
-    display = " ".join((name or user.first_name or "Ученик").split())[:80]
+    display = " ".join((name or "Ученик").split())[:80]
     if existing:
-        if display:
-            existing.name = display
-        session.flush()
         return serialize_cert(existing)
     scores = _scores(session, user)
     # A certificate records the snapshot; require the overall band to have reached it
     # unless the learner already holds that CEFR on the profile.
     overall_ok = (user.cefr or "A1") in CEFR_LEVELS and CEFR_LEVELS.index(user.cefr or "A1") >= CEFR_LEVELS.index(level)
-    if not overall_ok and not user.level_override:
+    if level not in eligible_levels(session, user) or (not overall_ok and not user.level_override):
         _err(403, "Сначала подтверди уровень уроками")
     for _ in range(12):
         code = _code(level)
@@ -117,14 +116,12 @@ def issue_certificate(session: Session, user: User, level: str, name: str = "") 
 
 def verify_certificate(session: Session, code_or_id: str) -> dict:
     raw = (code_or_id or "").strip()
-    row = None
-    if raw.isdigit():
-        row = session.get(CefrCertificate, int(raw))
-    if row is None:
-        row = session.scalar(select(CefrCertificate).where(CefrCertificate.code == raw.upper()))
+    row = session.scalar(select(CefrCertificate).where(CefrCertificate.code == raw.upper()))
     if row is None:
         _err(404, "Грамота не найдена")
     payload = serialize_cert(row)
+    payload.pop("id", None)
+    payload.pop("scores", None)
     payload["issuer"] = "Yappo"
     payload["title"] = f"Yappo English Level {row.level}"
     return payload

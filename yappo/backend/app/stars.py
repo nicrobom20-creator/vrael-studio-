@@ -3,19 +3,22 @@
 import contextvars
 import hashlib
 import logging
+from decimal import Decimal, InvalidOperation
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import httpx
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.locking import locked_row
+
 from app.clock import naive_utc
 from app.config import Settings, get_settings
 from app.gamification import extend_premium
 from app.models import Payment, PaymentEvent, User
-from app.payments import new_order_id
+from app.payments import new_order_id, revoke_paid_access
 from app.referrals import grant_paid_referral
 from app.services import ServiceError, is_real_telegram
 
@@ -80,8 +83,8 @@ async def telegram_api(token: str, method: str, payload: dict) -> dict:
     return data
 
 
-async def create_stars_invoice(session: Session, user: User, plan: str) -> str:
-    """Create a pending Stars invoice and return the Telegram link. Does not grant Premium."""
+async def create_stars_invoice(session: Session, user: User, plan: str) -> tuple[str, str]:
+    """Create a pending Stars invoice and return the Telegram link and order ID. Does not grant Premium."""
     settings = get_settings()
     if plan not in {"month", "year", "gift"}:
         raise ServiceError(400, "Неизвестный тариф")
@@ -139,7 +142,15 @@ async def create_stars_invoice(session: Session, user: User, plan: str) -> str:
         raise ServiceError(502, "Telegram не вернул ссылку на счёт")
     payment.pay_url = link
     session.commit()
-    return link
+    return link, payment.order_id
+
+
+def _matches_stars(payment: Payment, amount: int) -> bool:
+    try:
+        return (payment.currency == "XTR" and type(amount) is int and amount > 0
+                and Decimal(payment.amount) == amount)
+    except (InvalidOperation, ValueError, TypeError):
+        return False
 
 
 def validate_stars_pre_checkout(
@@ -163,11 +174,7 @@ def validate_stars_pre_checkout(
     owner = session.get(User, payment.user_id)
     if owner is None or int(owner.telegram_id or 0) != int(telegram_id):
         return False, "Этот счёт выставлен другому аккаунту"
-    try:
-        expected = int(float(payment.amount))
-    except (TypeError, ValueError):
-        return False, "Сумма не сходится"
-    if int(total_amount) != expected:
+    if not _matches_stars(payment, total_amount):
         return False, "Сумма не сходится"
     return True, ""
 
@@ -204,25 +211,21 @@ def apply_stars_success(
     if not charge_id:
         return "rejected"
     now_n = naive_utc(now)
-    prior = session.scalar(select(Payment).where(Payment.charge_id == charge_id))
-    if prior is not None and prior.premium_applied:
-        return "duplicate"
     if str(currency or "").upper() != "XTR":
         logger.error("stars currency rejected charge=%s", charge_id)
         return "rejected"
-    original = session.scalar(select(Payment).where(Payment.order_id == str(payload or "")))
+    original = locked_row(session, Payment, Payment.order_id == str(payload or ""))
+    prior = session.scalar(select(Payment).where(Payment.charge_id == charge_id))
+    if prior and (prior.premium_applied or prior.status in {"refunded", "chargeback"}):
+        return "duplicate"
     if original is None or (original.method or "") != "stars":
         logger.error("stars payload rejected charge=%s", charge_id)
         return "rejected"
-    owner = session.get(User, original.user_id)
+    owner = locked_row(session, User, User.id == original.user_id)
     if owner is None or int(owner.telegram_id or 0) != int(telegram_id):
         logger.error("stars user rejected charge=%s", charge_id)
         return "rejected"
-    try:
-        expected = int(float(original.amount))
-    except (TypeError, ValueError):
-        return "rejected"
-    if int(total_amount) != expected:
+    if not _matches_stars(original, total_amount):
         logger.error("stars amount rejected charge=%s", charge_id)
         return "rejected"
 
@@ -271,10 +274,10 @@ def apply_stars_success(
 def apply_stars_refund(session: Session, *, charge_id: str, telegram_id: int, now: datetime | None = None) -> str:
     """Take back the days from one Stars charge. A second refund of the same charge does nothing."""
     charge_id = str(charge_id or "").strip()
-    payment = session.scalar(select(Payment).where(Payment.charge_id == charge_id))
+    payment = locked_row(session, Payment, Payment.charge_id == charge_id)
     if payment is None or (payment.method or "") != "stars":
         return "unknown"
-    owner = session.get(User, payment.user_id)
+    owner = locked_row(session, User, User.id == payment.user_id)
     if owner is None or int(owner.telegram_id or 0) != int(telegram_id):
         return "rejected"
     if payment.status == "refunded" or not payment.premium_applied:
@@ -282,7 +285,7 @@ def apply_stars_refund(session: Session, *, charge_id: str, telegram_id: int, no
     now_n = naive_utc(now)
     holder = owner
     if (payment.plan or "") == "gift":
-        holder = session.get(User, payment.gift_claimed_by) if payment.gift_claimed_by else None
+        holder = locked_row(session, User, User.id == payment.gift_claimed_by) if payment.gift_claimed_by else None
     dedupe = f"stars-refund:{charge_id}"
     try:
         with session.begin_nested():
@@ -290,9 +293,8 @@ def apply_stars_refund(session: Session, *, charge_id: str, telegram_id: int, no
             session.flush()
     except IntegrityError:
         return "duplicate"
-    if holder is not None and holder.premium_until and payment.premium_applied:
-        revised = holder.premium_until - timedelta(days=payment.days or 0)
-        holder.premium_until = revised if revised > now_n else now_n
+    if holder is not None:
+        revoke_paid_access(session, holder, payment, now_n)
     payment.status = "refunded"
     payment.premium_applied = False
     from app.partners import cancel_accrual

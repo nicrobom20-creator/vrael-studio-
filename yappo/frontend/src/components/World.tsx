@@ -1,7 +1,7 @@
 import { motion } from "framer-motion";
 import { Microphone, Sparkle, Star } from "./icons";
 import type { ReactNode } from "react";
-import { haptic } from "../api";
+import { CityScene } from "./CityScene";
 import { Companion } from "./Companion";
 import type { MascotId } from "../types";
 
@@ -67,17 +67,13 @@ export function StarBurst({ token }: { token: number }) {
   );
 }
 
-export function MicButton({ live, onClick }: { live: boolean; onClick: () => void }) {
+export function MicButton({ live, level, disabled, onClick }: { live: boolean; level?: number; disabled?: boolean; onClick: () => void }) {
   return (
-    <button
-      className={`mic ${live ? "live" : ""}`}
-      onClick={() => {
-        haptic("medium");
-        onClick();
-      }}
-      aria-label="Сказать вслух"
-    >
-      <Microphone size={34} weight="bold" />
+    <button className={`mic ${live ? "live" : ""}`} onClick={onClick} disabled={disabled} aria-pressed={live} aria-label={live ? "Остановить запись" : "Сказать вслух"}>
+      {live ? <>
+        {level != null && <span aria-hidden className="mic-level" style={{ transform: `scale(${1 + .38 * level})` }} />}
+        <span aria-hidden className="mic-stop" />
+      </> : <Microphone size={34} weight="bold" />}
     </button>
   );
 }
@@ -94,7 +90,8 @@ export function Atmosphere({
   focus?: string;
 }) {
   return (
-    <div className={`night-room relative min-h-dvh ${padNav ? "nav-safe" : ""}`} data-language={language}>
+    <div className={`relative min-h-dvh ${padNav ? "nav-safe" : ""}`}>
+      <CityScene language={language} />
       <div className="relative z-10">{children}</div>
     </div>
   );
@@ -125,15 +122,7 @@ export function GoldButton({
   type?: "button" | "submit";
 }) {
   return (
-    <button
-      type={type}
-      className="flat-btn h-12 w-full"
-      onClick={() => {
-        haptic("light");
-        onClick?.();
-      }}
-      disabled={disabled}
-    >
+    <button type={type} className="flat-btn h-12 w-full" onClick={onClick} disabled={disabled}>
       {children}
     </button>
   );

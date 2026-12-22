@@ -1,5 +1,5 @@
 export type MascotId = "bunny" | "bear" | "parrot" | "fox" | "cat" | "lumi";
-export type Pose = "idle" | "wave" | "point" | "run" | "jump" | "celebrate" | "think";
+export type Pose = "listen" | "idle" | "wave" | "point" | "run" | "jump" | "celebrate" | "think";
 
 export interface PublicMascot {
   id: MascotId;
@@ -23,6 +23,7 @@ export interface PublicLanguage {
 export interface PublicConfig {
   bot_username: string;
   prices: { month: string; year: string };
+  stars?: { month: number; year: number };
   limits: { lessons: number; chat: number };
   demo: boolean;
   mascots: PublicMascot[];
@@ -63,8 +64,8 @@ export interface User {
   language_name: string;
   city: string;
   mascot: MascotId | "";
-  mascot_name: string;
   mascots_unlocked?: string[];
+  mascot_name: string;
   xp: number;
   level: number;
   level_xp: number;
@@ -79,6 +80,7 @@ export interface User {
   is_guest?: boolean;
   timezone: string;
   reminder_time: string;
+  reminders: boolean;
   daily_goal: number;
   onboarded: boolean;
   referral_code: string;
@@ -89,13 +91,14 @@ export interface User {
   study_goal: string;
   languages: string[];
   placement_level: string;
-  cefr?: string;
-  level_override?: string;
   trial_used: boolean;
   coins: number;
   outfit: string;
+  outfits?: string[];
   pet: { code: string; title: string };
   kids_mode: boolean;
+  private_profile: boolean;
+  consent_voice: boolean;
   look: { name: string; tint: string };
   boosts: { freeze: number; double: number };
   access: StaffAccess | null;
@@ -115,7 +118,7 @@ export interface HomeState {
     premium: boolean;
     held_today: boolean;
   };
-  week?: { days: { label: string; done: boolean; today: boolean }[]; done: number; total: number };
+  week?: { daily_done?: boolean; days: { label: string; done: boolean; today: boolean }[]; done: number; total: number };
   words?: number;
   autorenew?: boolean;
   age_band?: string;
@@ -190,24 +193,7 @@ export interface Beat {
 }
 
 export interface Step {
-  type: "vocab" | "choice" | "match" | "build" | "listen" | "speak" | "gap" | "speed" | "dictate" | "talk" | "fix" | "cloze" | "blitz" | "dialogue";
-  id?: string;
-  item_id?: string;
-  format?: string;
-  skill?: string;
-  cefr?: string;
-  difficulty?: number;
-  hide_ru?: boolean;
-  harder?: boolean;
-  sentence?: string;
-  tokens?: string[];
-  wrong_word?: string;
-  fix?: string;
-  correct?: string;
-  story?: string;
-  gap?: string;
-  situation?: string;
-  accept?: string[];
+  type: "vocab" | "choice" | "match" | "build" | "listen" | "speak" | "gap" | "speed" | "dictate" | "talk";
   seconds?: number;
   word?: string;
   reading?: string;
@@ -229,6 +215,9 @@ export interface Step {
 }
 
 export interface Lesson {
+  city?: string;
+  city_name?: string;
+  replay: boolean;
   id: string;
   title: string;
   skill: string;
@@ -238,37 +227,6 @@ export interface Lesson {
   band?: string;
   boss?: boolean;
   steps: Step[];
-  cefr?: string;
-  badge?: string;
-  hide_ru?: boolean;
-  adaptive?: boolean;
-}
-
-export interface SkillScore {
-  id: string;
-  label: string;
-  score: number;
-  delta?: number;
-}
-
-export interface LevelUpCard {
-  from: string;
-  to: string;
-  title: string;
-  skills: SkillScore[];
-}
-
-export interface CefrCertificate {
-  id: number;
-  code: string;
-  name: string;
-  level: string;
-  scores: Record<string, number>;
-  issued_at: string;
-  verify_path: string;
-  valid: boolean;
-  issuer?: string;
-  title?: string;
 }
 
 export interface StoryLine {
@@ -278,7 +236,20 @@ export interface StoryLine {
   name: string;
 }
 
+export interface CafePractice {
+  phrase: string;
+  translation: string;
+  prompt: string;
+  options: { id: string; text: string }[];
+  answer: string;
+  hint: string;
+  meaning: string;
+}
+
 export interface Story {
+  practice?: CafePractice | null;
+  city?: string;
+  city_name?: string;
   id: string;
   title: string;
   xp: number;
@@ -348,4 +319,17 @@ export interface QuestStory {
   target: number;
   done: boolean;
   unlocked: boolean;
+}
+
+export interface CefrCertificate {
+  id: number;
+  code: string;
+  name: string;
+  level: string;
+  scores: Record<string, number>;
+  issued_at: string;
+  verify_path: string;
+  valid: boolean;
+  issuer?: string;
+  title?: string;
 }

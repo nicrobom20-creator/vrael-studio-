@@ -3,17 +3,21 @@
 import asyncio
 import json
 import logging
+import os
+import re
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse
-from pydantic import BaseModel, Field
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel, Field, StrictInt, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import english_placement, partners_bot
 from app.admin_service import (
     Access,
     add_admin,
@@ -29,7 +33,10 @@ from app.admin_service import (
     stats as admin_stats,
     user_card,
 )
+from app import checkpoints
 from app.config import get_settings
+from app.content import scene_script as call_scene
+from app.voice_http import use_voice_pool, voice_pool
 from app import db as database
 from app.db import get_session, init_db
 from app.models import Payment, User
@@ -54,8 +61,6 @@ from app.games import finish_dialogue, finish_memory, scene_script
 from app.review_games import finish_round, leaderboard as review_leaderboard, list_games, start_round
 from app.services import (
     ServiceError,
-    complete_lesson,
-    complete_story,
     demo_telegram_id,
     get_or_create_user,
     leaderboard,
@@ -78,7 +83,8 @@ from app.services import (
     spend_hint,
     _apply_profile,
 )
-from app.speech import transcribe
+from app.speech import audio_mime, transcribe
+from app.locking import locked_row
 
 logger = logging.getLogger("yappo")
 
@@ -95,15 +101,15 @@ class DemoAuthIn(BaseModel):
 class ProfileIn(BaseModel):
     language: str | None = None
     mascot: str | None = None
-    daily_goal: int | None = None
+    daily_goal: StrictInt | None = None
     reminder_time: str | None = None
     timezone: str | None = None
     english_level: str | None = None
     study_goal: str | None = None
     languages: list[str] | None = None
     placement_level: str | None = None
-    level_override: str | None = None
     kids_mode: bool | None = None
+    private_profile: bool | None = None
     look_name: str | None = None
     look_tint: str | None = None
     age_band: str | None = None
@@ -159,27 +165,23 @@ class DuelJoin(BaseModel):
 
 
 class CompleteIn(BaseModel):
-    mistakes: int = 0
-    combo: int = 0
+    token: str = Field(min_length=32, max_length=32)
+    answers: list[int] = Field(min_length=1, max_length=4)
 
 
 class LessonNextIn(BaseModel):
-    lesson_id: str = ""
-    topic: str = ""
+    lesson_id: str = Field("", max_length=64)
 
 
 class LessonAnswerIn(BaseModel):
-    lesson_id: str = ""
-    step_id: str
-    result: float = 0
-    ms: int = 0
-    error_type: str = ""
-    hinted: bool = False
+    lesson_id: str = Field(min_length=1, max_length=64)
+    step_id: str = Field(min_length=1, max_length=64)
+    answer: str | list[str] = Field(max_length=400)
 
 
 class CertIssueIn(BaseModel):
-    level: str
-    name: str = ""
+    level: str = Field(max_length=8)
+    name: str = Field("", max_length=80)
 
 
 class HintIn(BaseModel):
@@ -188,21 +190,30 @@ class HintIn(BaseModel):
     stage: int = 1
 
 
-class ChatIn(BaseModel):
-    scene: str
-    text: str = ""
-    history: list[dict] = Field(default_factory=list)
-    hint_only: bool = False
-
-
 class CallIn(BaseModel):
-    scene: str
-    text: str = ""
-    history: list[dict] = Field(default_factory=list)
+    scene: str = Field(max_length=64)
+    text: str = Field(default="", max_length=400)
+    history: list[dict] = Field(default_factory=list, max_length=8)
+
+
+class RecordedLine(BaseModel, extra="forbid"):
+    role: Literal["assistant", "user"]
+    text: str = Field(max_length=240)
+
+
+class RecordedTurn(BaseModel, extra="forbid"):
+    scene: str = Field(min_length=1, max_length=64)
+    history: list[RecordedLine] = Field(default_factory=list, max_length=6)
+
+
+class ChatIn(CallIn):
+    focus: Literal["dialogue", "grammar", "words", "writing"] = "dialogue"
+    hint_only: bool = False
 
 
 class CheckoutIn(BaseModel):
     plan: str
+    return_to: Literal["bot", "web"] = "bot"
 
 
 class StarsIn(BaseModel):
@@ -233,7 +244,10 @@ def current_user(
 ) -> User:
     header = request.headers.get("authorization", "")
     token = header[7:].strip() if header.lower().startswith("bearer ") else ""
-    user_id = read_session(token, get_settings().app_secret)
+    secret = get_settings().app_secret
+    user_id = read_session(token, secret)
+    if user_id is None and request.url.path.startswith("/api/partners/"):
+        user_id = read_session(token, secret + ":partner-portal")
     if user_id is None:
         raise HTTPException(status_code=401, detail="Нужно войти")
     user = session.get(User, user_id)
@@ -281,6 +295,18 @@ def current_partner(request: Request, session: Session = Depends(get_session)):
     return partner
 
 
+def portal_user(request: Request, session: Session = Depends(get_session)) -> User:
+    # Never authorize an education or administration endpoint with a partner session.
+    auth = request.headers.get("authorization")
+    if auth or not request.cookies.get("yappo_partner"):
+        return current_user(request=request, session=session)
+    partner = current_partner(request, session)
+    user = session.get(User, partner.user_id)
+    if user is None:
+        raise HTTPException(401, "Нужно войти")
+    return user
+
+
 def staff_user(
     user: User = Depends(current_user),
     session: Session = Depends(get_session),
@@ -291,55 +317,46 @@ def staff_user(
     return access
 
 
-async def _configure_bot() -> None:
-    """Menu button opens the Mini App. Webhook mode registers /webhooks/telegram."""
+async def _configure_bot(app: FastAPI) -> None:
+    """Set up delivery separately from optional menu and description updates."""
     settings = get_settings()
-    if not settings.bot_token:
-        return
+    from app.bot import BOT_DESCRIPTION, PUBLIC_COMMANDS, get_bot, menu_button
+
     try:
-        from app.bot import get_bot
-
         bot = get_bot()
-        from app.bot import menu_button
-
-        url = settings.webapp_url.strip().rstrip("/")
-        button = menu_button(url)
+    except Exception as exc:
+        logger.error("bot setup failed (%s)", type(exc).__name__)
+        return
+    public = settings.public_base_url.strip().rstrip("/")
+    if settings.bot_mode == "webhook" and public.startswith("https://"):
+        url = f"{public}/webhooks/telegram"
+        token = telegram_webhook_token(settings.app_secret, "bot")
+        if not token:
+            logger.error("telegram webhook left unset: APP_SECRET is missing")
+            return
+        for delay in (0, 3, 10, 30):
+            try:
+                await asyncio.sleep(delay)
+                await bot.set_webhook(url, secret_token=token)
+                info = await bot.get_webhook_info()
+                if info.url == url:
+                    app.state.webhook_verified = True
+                    logger.info("telegram webhook verified")
+                    break
+            except Exception as exc:
+                logger.warning("webhook setup failed (%s)", type(exc).__name__)
+    try:
+        button = menu_button(settings.webapp_url.strip().rstrip("/"))
         if button is not None:
             await bot.set_chat_menu_button(menu_button=button)
-        from app.bot import PUBLIC_COMMANDS, bot_description, bot_short_description
-
-        try:
-            await bot.set_my_commands(PUBLIC_COMMANDS)
-        except Exception:
-            logger.exception("bot commands")
-        try:
-            wanted = bot_description()
-            current = await bot.get_my_description()
-            if (getattr(current, "description", None) or "") != wanted:
-                await bot.set_my_description(description=wanted)
-        except Exception:
-            logger.exception("bot description")
-        try:
-            wanted_short = bot_short_description()
-            current_short = await bot.get_my_short_description()
-            if (getattr(current_short, "short_description", None) or "") != wanted_short:
-                await bot.set_my_short_description(short_description=wanted_short)
-        except Exception:
-            logger.exception("bot short description")
-        public = settings.public_base_url.strip().rstrip("/")
-        if settings.bot_mode == "webhook" and public.startswith("https://"):
-            token = telegram_webhook_token(settings.app_secret, "bot")
-            if not token:
-                logger.error("telegram webhook left unset: APP_SECRET is missing")
-            else:
-                await bot.set_webhook(f"{public}/webhooks/telegram", secret_token=token)
-                logger.info("telegram webhook set")
-    except Exception:
-        logger.exception("bot setup")
+        await bot.set_my_commands(PUBLIC_COMMANDS)
+        await bot.set_my_description(description=BOT_DESCRIPTION)
+        await bot.set_my_short_description(short_description="Язык в Telegram. Поддержка: @vraelstudio")
+    except Exception as exc:
+        logger.warning("bot menu setup failed (%s)", type(exc).__name__)
 
 
 _admin_poll: asyncio.Task | None = None
-_partners_poll: asyncio.Task | None = None
 
 
 async def _configure_admin_bot() -> None:
@@ -380,42 +397,6 @@ async def _configure_admin_bot() -> None:
         logger.exception("admin bot setup")
 
 
-async def _configure_partners_bot() -> None:
-    """Partner bot. Webhook when WEBHOOK_BASE_URL/PUBLIC_BASE_URL is https, otherwise polling."""
-    global _partners_poll
-    settings = get_settings()
-    if not settings.partners_bot_token or __import__("os").environ.get("YAPPO_TESTING"):
-        return
-    try:
-        from app.partners_bot import PARTNER_COMMANDS, get_partners_bot, get_partners_dispatcher, menu_button, webhook_base
-
-        bot = get_partners_bot()
-        await bot.set_my_commands(PARTNER_COMMANDS)
-        button = menu_button()
-        if button is not None:
-            await bot.set_chat_menu_button(menu_button=button)
-        public = webhook_base()
-        if settings.bot_mode == "webhook" and public.startswith("https://"):
-            token = telegram_webhook_token(settings.app_secret, "partners")
-            if not token:
-                logger.error("partners webhook left unset: APP_SECRET is missing")
-                return
-            await bot.set_webhook(f"{public}/partners-bot/webhook", secret_token=token)
-            logger.info("partners webhook set")
-            return
-        await bot.delete_webhook(drop_pending_updates=False)
-
-        async def _poll() -> None:
-            try:
-                await get_partners_dispatcher().start_polling(bot, handle_signals=False)
-            except Exception:
-                logger.exception("partners polling")
-
-        _partners_poll = asyncio.create_task(_poll())
-    except Exception:
-        logger.exception("partners bot setup")
-
-
 async def _reminder_loop(stop: asyncio.Event) -> None:
     """Send due reminders. The loop starts immediately, so a cold start still catches today's note."""
     from app.bot import dispatch_reminders, get_bot
@@ -444,7 +425,6 @@ async def _payment_loop(stop: asyncio.Event) -> None:
     import os
     from datetime import datetime
 
-    from app import db as database
     from app.payments import pending_to_reconcile, reconcile_payment
 
     logger.info("payment reconcile loop started pid=%s", os.getpid())
@@ -452,7 +432,7 @@ async def _payment_loop(stop: asyncio.Event) -> None:
         if database.SessionLocal is not None:
             session = database.SessionLocal()
             try:
-                due = pending_to_reconcile(session, datetime.utcnow())
+                due = pending_to_reconcile(session, datetime.now(timezone.utc).replace(tzinfo=None))
                 logger.info("payment reconcile tick pending=%s", len(due))
                 for payment in due:
                     try:
@@ -473,7 +453,6 @@ async def _premium_reminder_loop(stop: asyncio.Event) -> None:
     """Hourly check for the 3, 2, 1 day notes and the expiry-day note."""
     from datetime import datetime
 
-    from app import db as database
     from app.bot import send_premium_reminder
     from app.premium_reminders import claim_reminder, due_reminders, release_reminder
 
@@ -482,7 +461,7 @@ async def _premium_reminder_loop(stop: asyncio.Event) -> None:
         if database.SessionLocal is not None:
             session = database.SessionLocal()
             try:
-                now = datetime.utcnow()
+                now = datetime.now(timezone.utc).replace(tzinfo=None)
                 planned = due_reminders(session, now)
                 logger.info("premium reminder tick due=%s", len(planned))
                 for user, kind, text in planned:
@@ -506,27 +485,37 @@ async def _premium_reminder_loop(stop: asyncio.Event) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global _admin_poll
+    settings = get_settings()
+    if not settings.demo_mode and settings.app_secret.strip() in {"", "dev-only-change-me", "change-me"}:
+        raise RuntimeError("Set APP_SECRET before disabling demo mode")
     init_db()
     stop = asyncio.Event()
-    task = None
-    settings = get_settings()
+    tasks = []
     testing = __import__("os").environ.get("YAPPO_TESTING")
+    app.state.webhook_verified = False
+    app.state.partners_username = None
+    app.state.partners_bot = None
+    if settings.partners_bot_token and not testing:
+        tasks.append(asyncio.create_task(partners_bot.configure(app, settings)))
     if settings.bot_token and not testing:
-        task = asyncio.create_task(_reminder_loop(stop))
-        asyncio.create_task(_configure_bot())
+        tasks.extend([asyncio.create_task(_reminder_loop(stop)), asyncio.create_task(_configure_bot(app))])
     if not testing:
-        asyncio.create_task(_configure_admin_bot())
-        asyncio.create_task(_configure_partners_bot())
-        asyncio.create_task(_payment_loop(stop))
-        asyncio.create_task(_premium_reminder_loop(stop))
-    yield
-    stop.set()
-    if task:
-        task.cancel()
-    if _admin_poll:
-        _admin_poll.cancel()
-    if _partners_poll:
-        _partners_poll.cancel()
+        tasks.extend([asyncio.create_task(_configure_admin_bot()), asyncio.create_task(_payment_loop(stop)),
+                      asyncio.create_task(_premium_reminder_loop(stop))])
+    try:
+        async with voice_pool() as client:
+            yield {"voice_http": client}
+    finally:
+        stop.set()
+        if _admin_poll:
+            tasks.append(_admin_poll)
+            _admin_poll = None
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        if app.state.partners_bot is not None:
+            await app.state.partners_bot.session.close()
 
 
 def _allowed_origins(settings) -> list[str]:
@@ -561,9 +550,40 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    @app.middleware("http")
+    async def request_metrics(request: Request, call_next):
+        from time import perf_counter
+        started = perf_counter()
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            if request.url.path.startswith("/api/") and "cache-control" not in response.headers:
+                response.headers["Cache-Control"] = "no-store"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            return response
+        finally:
+            elapsed = round((perf_counter() - started) * 1000)
+            if status >= 500 or elapsed >= 1000:
+                logger.warning(json.dumps({"event": "request", "status": status, "ms": elapsed,
+                                           "route": getattr(request.scope.get("route"), "path", "unknown")}))
+
     @app.get("/health")
     def health():
         return {"ok": True, "service": "yappo"}
+
+    @app.get("/ready")
+    def readiness(session: Session = Depends(get_session)):
+        from sqlalchemy.exc import SQLAlchemyError
+        try:
+            session.execute(select(User.id, User.private_profile, User.acquisition_source).limit(1))
+        except SQLAlchemyError:
+            raise HTTPException(503, "Хранилище временно недоступно") from None
+        if settings.static_dir and not (Path(settings.static_dir) / "index.html").is_file():
+            raise HTTPException(503, "Клиент ещё не собран")
+        revision = os.getenv("RENDER_GIT_COMMIT", "")
+        return {"ok": True, "release": revision[:12] if re.fullmatch(r"[a-f0-9]{40}", revision) else "",
+                "webhook_verified": getattr(app.state, "webhook_verified", False)}
 
     @app.get("/api/tts")
     async def tts_audio(request: Request, text: str = "", lang: str = "en"):
@@ -589,7 +609,7 @@ def create_app() -> FastAPI:
         try:
             path = await ensure_audio(clean, lang)
         except Exception as error:
-            logger.info("tts unavailable: %s", error)
+            logger.info("tts unavailable: %s", type(error).__name__)
             raise HTTPException(status_code=503, detail="Озвучка недоступна") from error
         return FileResponse(
             path,
@@ -716,6 +736,17 @@ def create_app() -> FastAPI:
             _raise(error)
         return serialize_user(session, user)
 
+    @app.get("/api/placement/english")
+    def english_questions():
+        return {"questions": english_placement.questions()}
+
+    @app.post("/api/placement/english")
+    def english_recommendation(body: PlacementIn):
+        try:
+            return english_placement.recommend(body.answers)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+
     @app.get("/api/placement")
     def placement_get():
         return {"questions": placement_questions()}
@@ -724,9 +755,6 @@ def create_app() -> FastAPI:
     def placement_post(body: PlacementIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
         result = grade_placement(body.answers)
         user.placement_level = result["level"]
-        from app.adaptive import ensure_ratings
-
-        ensure_ratings(session, user)
         session.commit()
         return result
 
@@ -741,17 +769,17 @@ def create_app() -> FastAPI:
 
     @app.get("/api/certificate")
     def certificate(user: User = Depends(current_user), session: Session = Depends(get_session)):
-        payload = certificate_payload(session, user)
-        from app.cefr_certs import list_certificates
-
-        payload["cefr"] = list_certificates(session, user)
-        session.commit()
-        return payload
+        return certificate_payload(session, user)
 
     @app.get("/api/level")
     def level_get(user: User = Depends(current_user), session: Session = Depends(get_session)):
         from app.adaptive import next_lesson_meta, rating_payload
 
+        from app.adaptive_practice import _english
+        try:
+            _english(session, user)
+        except ServiceError as error:
+            _raise(error)
         payload = rating_payload(session, user)
         payload["next"] = next_lesson_meta(session, user)
         session.commit()
@@ -759,44 +787,19 @@ def create_app() -> FastAPI:
 
     @app.post("/api/lesson/next")
     def lesson_next(body: LessonNextIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
-        from app.adaptive import assemble_lesson, rating_payload
-        from app.practice import shuffle_steps
-
-        key = (body.lesson_id or "adaptive-next").strip()[:64] or "adaptive-next"
-        assembled = assemble_lesson(session, user, key, topic=body.topic or None)
-        session.commit()
-        return {
-            "id": key,
-            "title": "Адаптивный урок",
-            "skill": "adaptive",
-            "xp": 12,
-            "tts": "en-US",
-            "language": user.language or "en",
-            "band": assembled["cefr"],
-            "cefr": assembled["cefr"],
-            "badge": assembled["badge"],
-            "hide_ru": assembled["hide_ru"],
-            "adaptive": True,
-            "steps": shuffle_steps(assembled["steps"]),
-            "rating": rating_payload(session, user),
-        }
+        from app.adaptive_practice import next_practice
+        try:
+            return next_practice(session, user)
+        except ServiceError as error:
+            _raise(error)
 
     @app.post("/api/lesson/answer")
     def lesson_answer(body: LessonAnswerIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
-        from app.adaptive import record_answer
-
-        result = record_answer(
-            session,
-            user,
-            lesson_key=(body.lesson_id or "adaptive-next")[:64],
-            step_id=body.step_id,
-            result=body.result,
-            ms=body.ms,
-            error_type=body.error_type,
-            hinted=body.hinted,
-        )
-        session.commit()
-        return result
+        from app.adaptive_practice import grade
+        try:
+            return grade(session, user, body.lesson_id, body.step_id, body.answer)
+        except ServiceError as error:
+            _raise(error)
 
     @app.get("/api/certificates")
     def certificates_list(user: User = Depends(current_user), session: Session = Depends(get_session)):
@@ -811,6 +814,8 @@ def create_app() -> FastAPI:
         from app.cefr_certs import issue_certificate
 
         try:
+            from app.adaptive_practice import _english
+            _english(session, user)
             payload = issue_certificate(session, user, body.level, body.name)
             session.commit()
         except ServiceError as error:
@@ -842,13 +847,13 @@ def create_app() -> FastAPI:
 
     @app.get("/api/duels/questions")
     def duel_rounds(user: User = Depends(current_user)):
-        return {"questions": duel_questions()}
+        return {"questions": duel_questions(user.language)}
 
     @app.post("/api/duels")
     def duel_open(user: User = Depends(current_user), session: Session = Depends(get_session)):
         row = create_duel(session, user)
         session.commit()
-        return {"code": row.code, "questions": duel_questions()}
+        return {"code": row.code, "questions": duel_questions(user.language)}
 
     @app.post("/api/duels/join")
     def duel_join(body: DuelJoin, user: User = Depends(current_user), session: Session = Depends(get_session)):
@@ -857,7 +862,7 @@ def create_app() -> FastAPI:
             session.commit()
         except ServiceError as error:
             _raise(error)
-        return {"code": row.code, "questions": duel_questions()}
+        return {"code": row.code, "questions": duel_questions(user.language)}
 
     @app.post("/api/duels/{code}/answers")
     def duel_answers(code: str, body: DuelAnswers, user: User = Depends(current_user), session: Session = Depends(get_session)):
@@ -914,6 +919,7 @@ def create_app() -> FastAPI:
     @app.post("/api/shop/buy")
     def shop_buy(body: ShopIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
         try:
+            user = locked_row(session, User, User.id == user.id)
             payload = buy_item(session, user, body.item_id)
             session.commit()
         except ServiceError as error:
@@ -924,6 +930,7 @@ def create_app() -> FastAPI:
     @app.post("/api/shop/boost")
     def shop_boost(body: ShopIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
         try:
+            user = locked_row(session, User, User.id == user.id)
             payload = buy_boost(session, user, body.item_id)
             session.commit()
         except ServiceError as error:
@@ -934,6 +941,7 @@ def create_app() -> FastAPI:
     @app.post("/api/shop/equip")
     def shop_equip(body: ShopIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
         try:
+            user = locked_row(session, User, User.id == user.id)
             payload = equip_item(session, user, body.item_id)
             session.commit()
         except ServiceError as error:
@@ -944,6 +952,7 @@ def create_app() -> FastAPI:
     @app.post("/api/shop/unequip")
     def shop_unequip(body: SlotIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
         try:
+            user = locked_row(session, User, User.id == user.id)
             payload = unequip_slot(session, user, body.slot)
             session.commit()
         except ServiceError as error:
@@ -954,6 +963,7 @@ def create_app() -> FastAPI:
     @app.post("/api/shop/sets/{set_id}/claim")
     def shop_claim_set(set_id: str, user: User = Depends(current_user), session: Session = Depends(get_session)):
         try:
+            user = locked_row(session, User, User.id == user.id)
             payload = claim_set(session, user, set_id)
             session.commit()
         except ServiceError as error:
@@ -1003,20 +1013,67 @@ def create_app() -> FastAPI:
         except ServiceError as error:
             _raise(error)
 
-    @app.post("/api/speech")
+    @app.post("/api/speech", dependencies=[Depends(use_voice_pool)])
     async def speech(
+        request: Request,
         audio: UploadFile = File(...),
         lang: str = Form(""),
+        mode: Literal["lesson", "call"] = Form("lesson"),
+        turn: str | None = Form(None, max_length=12000),
         user: User = Depends(current_user),
+        session: Session = Depends(get_session),
     ):
-        raw = await audio.read()
+        from app.ratelimit import limiter
+        if not user.onboarded or not user.consent_voice_at:
+            raise HTTPException(403, "Для записи нужно согласие на обработку голоса")
+        if not limiter.allow(f"speech:{user.id}", 20, 60):
+            raise HTTPException(429, "Слишком много записей. Подожди минуту.")
+        context = None
+        language = user.language
+        if turn is not None:
+            if mode != "call":
+                raise HTTPException(400, "Для урока нельзя отправлять контекст звонка")
+            try:
+                context = RecordedTurn.model_validate_json(turn)
+            except ValidationError:
+                raise HTTPException(400, "Не удалось прочитать контекст звонка") from None
+            if not language or call_scene(language, context.scene) is None:
+                raise HTTPException(404, "Нет такой сцены")
+        # Release the read transaction while the external recognizer runs.
+        session.rollback()
+        raw = await audio.read(4_000_001)
         if len(raw) < 200 or len(raw) > 4_000_000:
             raise HTTPException(status_code=400, detail="Запись слишком короткая или длинная")
         try:
-            text = await transcribe(raw, audio.filename or "phrase.webm", audio.content_type or "", lang)
+            mime = audio_mime(audio.content_type or "", audio.filename or "")
+            filename = "phrase." + mime.split("/")[-1]
+            text = await asyncio.wait_for(transcribe(raw, filename, mime, lang[:16]), timeout=9 if mode == "call" else 12)
+        except asyncio.TimeoutError:
+            raise HTTPException(504, "Распознавание заняло слишком много времени. Ответь текстом.")
         except ServiceError as error:
             _raise(error)
+        if context is not None and text.strip():
+            if await request.is_disconnected():
+                return Response(status_code=204)
+            try:
+                result = await voice_turn(
+                    session, user, scene=context.scene, text=text,
+                    history=[line.model_dump() for line in context.history],
+                    recorded_language=language,
+                )
+            except ServiceError as error:
+                # Let the learner keep the transcript without retrying the recording.
+                return JSONResponse({"text": text, "detail": error.detail}, status_code=error.status,
+                                    headers={"Cache-Control": "no-store"})
+            return {"text": text, "turn": result}
         return {"text": text}
+
+    @app.post("/api/study/{node_id}/check")
+    def begin_check(node_id: str, user: User = Depends(current_user), session: Session = Depends(get_session)):
+        try:
+            return checkpoints.begin(session, user, node_id)
+        except ServiceError as error:
+            _raise(error)
 
     @app.get("/api/lessons/{lesson_id}")
     def lesson(lesson_id: str, user: User = Depends(current_user), session: Session = Depends(get_session)):
@@ -1033,7 +1090,7 @@ def create_app() -> FastAPI:
         session: Session = Depends(get_session),
     ):
         try:
-            return complete_lesson(session, user, lesson_id, body.mistakes, body.combo)
+            return checkpoints.submit(session, user, lesson_id, "lesson", body.token, body.answers)
         except ServiceError as error:
             _raise(error)
 
@@ -1045,9 +1102,9 @@ def create_app() -> FastAPI:
             _raise(error)
 
     @app.post("/api/stories/{story_id}/complete")
-    def story_complete(story_id: str, user: User = Depends(current_user), session: Session = Depends(get_session)):
+    def story_complete(story_id: str, body: CompleteIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
         try:
-            return complete_story(session, user, story_id)
+            return checkpoints.submit(session, user, story_id, "story", body.token, body.answers)
         except ServiceError as error:
             _raise(error)
 
@@ -1064,7 +1121,7 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=400, detail="Сначала выбери язык")
         return {"scenes": scenes_for(user.language)}
 
-    @app.post("/api/call")
+    @app.post("/api/call", dependencies=[Depends(use_voice_pool)])
     async def call(body: CallIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
         try:
             return await voice_turn(session, user, scene=body.scene, text=body.text, history=body.history)
@@ -1081,6 +1138,7 @@ def create_app() -> FastAPI:
                 text=body.text,
                 history=body.history,
                 hint_only=body.hint_only,
+                focus=body.focus,
             )
         except ServiceError as error:
             _raise(error)
@@ -1165,9 +1223,10 @@ def create_app() -> FastAPI:
         from app.engagement import pet_view
         from app.reminders import local_today
 
-        pet = pet_view(user, local_today(user.timezone, datetime.now(timezone.utc)))
+        payload = pet_view(user, local_today(user.timezone, datetime.now(timezone.utc)))
         session.commit()
-        return {"pet": pet, "user": serialize_user(session, user)}
+        # Keep the flat fields for older Mini App clients.
+        return {**payload, "pet": payload, "user": serialize_user(session, user)}
 
     @app.post("/api/pet/feed")
     def pet_feed(user: User = Depends(current_user), session: Session = Depends(get_session)):
@@ -1228,12 +1287,10 @@ def create_app() -> FastAPI:
 
     @app.post("/api/mistakes")
     def mistakes_post(body: MistakeIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
-        from app.engagement import grade_mistake, note_mistake
+        from app.engagement import note_mistake
 
         if body.phrase and body.ok is False:
             note_mistake(session, user, body.phrase, body.translation)
-        elif body.phrase:
-            grade_mistake(session, user, body.phrase, True)
         return {"ok": True}
 
     @app.post("/api/mistakes/grade")
@@ -1259,12 +1316,11 @@ def create_app() -> FastAPI:
             _raise(error)
 
     @app.get("/api/gifts")
-    def gifts_mine(user: User = Depends(current_user), session: Session = Depends(get_session)):
-        row = session.scalar(
-            select(Payment)
-            .where(Payment.user_id == user.id, Payment.plan == "gift")
-            .order_by(Payment.id.desc())
-        )
+    def gifts_mine(order_id: str = "", user: User = Depends(current_user), session: Session = Depends(get_session)):
+        query = select(Payment).where(Payment.user_id == user.id, Payment.plan == "gift")
+        if order_id:
+            query = query.where(Payment.order_id == order_id)
+        row = session.scalar(query.order_by(Payment.id.desc()))
         settings = get_settings()
         username = (settings.bot_username or "YappoLang_Bot").lstrip("@")
         code = row.gift_code if row and row.status == "paid" else ""
@@ -1287,7 +1343,7 @@ def create_app() -> FastAPI:
     @app.post("/api/billing/checkout")
     async def checkout(body: CheckoutIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
         try:
-            return await start_checkout(session, user, body.plan)
+            return await start_checkout(session, user, body.plan, web_return=body.return_to == "web")
         except ServiceError as error:
             _raise(error)
 
@@ -1302,10 +1358,10 @@ def create_app() -> FastAPI:
         from app.stars import create_stars_invoice
 
         try:
-            link = await create_stars_invoice(session, user, body.plan)
+            link, order_id = await create_stars_invoice(session, user, body.plan)
         except ServiceError as error:
             _raise(error)
-        return {"invoice_link": link}
+        return {"invoice_link": link, "order_id": order_id}
 
     @app.get("/api/daily")
     def daily_get(user: User = Depends(current_user)):
@@ -1349,7 +1405,7 @@ def create_app() -> FastAPI:
             session.commit()
             if status == "ok" and str(event.get("event_type") or "") == "payment.paid" and not was_applied and existing is not None:
                 owner = session.get(User, existing.user_id)
-                if owner is not None:
+                if owner is not None and existing.plan != "gift":
                     from app.bot import notify_premium_activated
 
                     await notify_premium_activated(owner)
@@ -1358,6 +1414,9 @@ def create_app() -> FastAPI:
         if status == "unknown_order":
             raise HTTPException(status_code=404, detail=status)
         raise HTTPException(status_code=400, detail=status)
+
+    app.add_api_route(partners_bot.PATH, partners_bot.receive, methods=["POST"])
+    app.add_api_route(partners_bot.LEGACY_PATH, partners_bot.receive, methods=["POST"], include_in_schema=False)
 
     @app.post("/webhooks/telegram")
     async def telegram_webhook(request: Request):
@@ -1474,7 +1533,7 @@ def create_app() -> FastAPI:
         if user is None:
             raise HTTPException(status_code=404, detail="Пользователь не найден")
         try:
-            grant_premium(session, user, body.days)
+            grant_premium(session, user, body.days, access)
             session.commit()
         except ServiceError as error:
             _raise(error)
@@ -1551,29 +1610,6 @@ def create_app() -> FastAPI:
         await get_admin_dispatcher().feed_update(bot, update)
         return {"ok": True}
 
-    @app.post("/partners-bot/webhook")
-    async def partners_webhook(request: Request):
-        live = get_settings()
-        if not live.partners_bot_token:
-            raise HTTPException(status_code=503, detail="PARTNERS_BOT_TOKEN не задан")
-        if not telegram_webhook_ok(
-            request.headers.get("x-telegram-bot-api-secret-token"),
-            telegram_webhook_token(live.app_secret, "partners"),
-        ):
-            raise HTTPException(status_code=403, detail="Invalid webhook")
-        try:
-            payload = await request.json()
-        except json.JSONDecodeError as exc:
-            raise HTTPException(status_code=400, detail="Bad JSON") from exc
-        from aiogram.types import Update
-
-        from app.partners_bot import get_partners_bot, get_partners_dispatcher
-
-        bot = get_partners_bot()
-        update = Update.model_validate(payload, context={"bot": bot})
-        await get_partners_dispatcher().feed_update(bot, update)
-        return {"ok": True}
-
     class PartnerApplyIn(BaseModel):
         channel: str
         audience: int = 0
@@ -1608,20 +1644,22 @@ def create_app() -> FastAPI:
             path="/",
         )
         payload = public_offer()
+        if app.state.partners_username:
+            payload["partners_bot_username"] = app.state.partners_username
         payload["csrf"] = token
         payload["smtp"] = bool((get_settings().smtp_host or "").strip())
         return payload
 
     class PartnerRegisterIn(BaseModel):
         channel: str
-        password: str
+        password: str = Field(max_length=128)
         email: str = ""
         phone: str = ""
         audience: int = 0
 
     class PartnerLoginIn(BaseModel):
         login: str
-        password: str
+        password: str = Field(max_length=128)
 
     class PartnerCodeIn(BaseModel):
         code: str = ""
@@ -1743,17 +1781,45 @@ def create_app() -> FastAPI:
             _raise(error)
         return {"ok": True}
 
+    @app.post("/api/partners/auth/widget")
+    async def partners_widget(request: Request, session: Session = Depends(get_session)):
+        from app.partners import verify_login_widget
+
+        payload = await request.json()
+        if not isinstance(payload, dict) or not verify_login_widget(payload, settings.bot_token):
+            raise HTTPException(status_code=401, detail="Не удалось проверить Telegram")
+        try:
+            user, _joined = get_or_create_user(
+                session,
+                int(payload["id"]),
+                str(payload.get("username") or ""),
+                str(payload.get("first_name") or ""),
+                "",
+            )
+            session.commit()
+        except ServiceError as error:
+            _raise(error)
+        return {"token": sign_session(user.id, settings.app_secret + ":partner-portal")}
+
+    @app.post("/api/partners/auth/link")
+    def partners_link_login(body: PartnerTokenIn, session: Session = Depends(get_session)):
+        from app.partners import consume_login
+
+        try:
+            user = consume_login(session, body.token)
+        except ServiceError as error:
+            _raise(error)
+        return {"token": sign_session(user.id, settings.app_secret + ":partner-portal")}
+
     @app.get("/api/partners/me")
     def partners_me(
         period: str = "half",
-        partner=Depends(current_partner),
+        user: User = Depends(portal_user),
         session: Session = Depends(get_session),
     ):
         from app.partners import dashboard, partner_view
 
-        user = session.get(User, partner.user_id)
-
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
         if period == "month":
             start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         elif now.day <= 15:
@@ -1777,10 +1843,8 @@ def create_app() -> FastAPI:
             _raise(error)
 
     @app.post("/api/partners/apply")
-    def partners_apply(body: PartnerApplyIn, partner=Depends(current_partner), session: Session = Depends(get_session)):
+    def partners_apply(body: PartnerApplyIn, user: User = Depends(portal_user), session: Session = Depends(get_session)):
         from app.partners import apply_for_program, partner_view
-
-        user = session.get(User, partner.user_id)
 
         try:
             apply_for_program(session, user, body.channel, body.audience)
@@ -1789,10 +1853,8 @@ def create_app() -> FastAPI:
         return partner_view(session, user)
 
     @app.post("/api/partners/links")
-    def partners_add_link(body: PartnerLinkIn, partner=Depends(current_partner), session: Session = Depends(get_session)):
+    def partners_add_link(body: PartnerLinkIn, user: User = Depends(portal_user), session: Session = Depends(get_session)):
         from app.partners import add_link, partner_view
-
-        user = session.get(User, partner.user_id)
 
         try:
             add_link(session, user, body.title)
@@ -1801,10 +1863,8 @@ def create_app() -> FastAPI:
         return partner_view(session, user)
 
     @app.post("/api/partners/requisites")
-    def partners_requisites(body: PartnerPayIn, partner=Depends(current_partner), session: Session = Depends(get_session)):
+    def partners_requisites(body: PartnerPayIn, user: User = Depends(portal_user), session: Session = Depends(get_session)):
         from app.partners import partner_view, save_requisites
-
-        user = session.get(User, partner.user_id)
 
         try:
             save_requisites(session, user, body.method, body.requisites)
@@ -1813,18 +1873,14 @@ def create_app() -> FastAPI:
         return partner_view(session, user)
 
     @app.get("/api/partners/payouts")
-    def partners_payouts(partner=Depends(current_partner), session: Session = Depends(get_session)):
+    def partners_payouts(user: User = Depends(portal_user), session: Session = Depends(get_session)):
         from app.partners import partner_view, payout_history
-
-        user = session.get(User, partner.user_id)
 
         return {"items": payout_history(session, user), "profile": partner_view(session, user)}
 
     @app.post("/api/partners/payouts")
-    def partners_payout_request(body: PartnerPayoutIn, partner=Depends(current_partner), session: Session = Depends(get_session)):
+    def partners_payout_request(body: PartnerPayoutIn, user: User = Depends(portal_user), session: Session = Depends(get_session)):
         from app.partners import partner_view, payout_history, request_payout
-
-        user = session.get(User, partner.user_id)
 
         try:
             request_payout(session, user, body.amount)
@@ -1832,28 +1888,40 @@ def create_app() -> FastAPI:
             _raise(error)
         return {"items": payout_history(session, user), "profile": partner_view(session, user)}
 
+    def owner_only(access: Access = Depends(staff_user)) -> Access:
+        if not access.is_owner:
+            raise HTTPException(403, "Только для владельца")
+        return access
+
+    @app.get("/api/admin/audit")
+    def audit_log(_owner: Access = Depends(owner_only), session: Session = Depends(get_session)):
+        from app.models import AuditEntry
+        rows = session.scalars(select(AuditEntry).order_by(AuditEntry.id.desc()).limit(100))
+        return {"items": [{"id": row.id, "actor": row.actor, "target": row.target,
+                           "action": row.action, "detail": row.detail, "at": row.created_at} for row in rows]}
+
     @app.get("/api/admin/partners")
-    def admin_partners(_staff: Access = Depends(staff_user), session: Session = Depends(get_session)):
+    def admin_partners(_staff: Access = Depends(owner_only), session: Session = Depends(get_session)):
         from app.partners import admin_snapshot
 
         return admin_snapshot(session)
 
     @app.post("/api/admin/partners/{partner_id}/approve")
-    def admin_partner_approve(partner_id: int, _staff: Access = Depends(staff_user), session: Session = Depends(get_session)):
-        from app.partners import admin_snapshot, approve_partner
+    def admin_partner_approve(partner_id: int, _staff: Access = Depends(owner_only), session: Session = Depends(get_session)):
+        from app.partners import admin_snapshot, review_partner
 
         try:
-            approve_partner(session, partner_id)
+            review_partner(session, partner_id, approve=True, actor=_staff.telegram_id)
         except ServiceError as error:
             _raise(error)
         return admin_snapshot(session)
 
     @app.post("/api/admin/partners/{partner_id}/reject")
-    def admin_partner_reject(partner_id: int, _staff: Access = Depends(staff_user), session: Session = Depends(get_session)):
-        from app.partners import admin_snapshot, reject_partner
+    def admin_partner_reject(partner_id: int, _staff: Access = Depends(owner_only), session: Session = Depends(get_session)):
+        from app.partners import admin_snapshot, review_partner
 
         try:
-            reject_partner(session, partner_id)
+            review_partner(session, partner_id, approve=False, actor=_staff.telegram_id)
         except ServiceError as error:
             _raise(error)
         return admin_snapshot(session)
@@ -1862,7 +1930,7 @@ def create_app() -> FastAPI:
     def admin_payout_action(
         payout_id: int,
         action: str,
-        _staff: Access = Depends(staff_user),
+        _staff: Access = Depends(owner_only),
         session: Session = Depends(get_session),
     ):
         from app.partners import admin_snapshot, set_payout_status
@@ -1871,7 +1939,7 @@ def create_app() -> FastAPI:
         if status is None:
             raise HTTPException(status_code=404, detail="Нет такого действия")
         try:
-            set_payout_status(session, payout_id, status)
+            set_payout_status(session, payout_id, status, actor=_staff.telegram_id)
         except ServiceError as error:
             _raise(error)
         return admin_snapshot(session)
@@ -1958,7 +2026,7 @@ def create_app() -> FastAPI:
 
         user = session.get(User, partner.user_id)
         try:
-            return issue_notify_link(session, user)
+            return issue_notify_link(session, user, verified_username=app.state.partners_username or "")
         except ServiceError as error:
             _raise(error)
 
@@ -1988,7 +2056,7 @@ def create_app() -> FastAPI:
         return result
 
     @app.get("/api/admin/promo-codes")
-    def admin_promo_codes(_staff: Access = Depends(staff_user), session: Session = Depends(get_session)):
+    def admin_promo_codes(_staff: Access = Depends(owner_only), session: Session = Depends(get_session)):
         from app.promo import admin_list_codes
 
         return {"items": admin_list_codes(session)}
@@ -1997,12 +2065,15 @@ def create_app() -> FastAPI:
     def admin_promo_patch(
         code_id: int,
         body: AdminPromoIn,
-        _staff: Access = Depends(staff_user),
+        _staff: Access = Depends(owner_only),
         session: Session = Depends(get_session),
     ):
         from app.promo import admin_list_codes, admin_patch_code
 
         try:
+            from app.models import AuditEntry
+            session.add(AuditEntry(actor=_staff.telegram_id, action="promo.edit", target=code_id,
+                                   detail=",".join(sorted(body.model_fields_set))[:96]))
             admin_patch_code(session, code_id, body.model_dump(exclude_unset=True))
         except ServiceError as error:
             _raise(error)
@@ -2012,13 +2083,16 @@ def create_app() -> FastAPI:
     def admin_partner_tier(
         partner_id: int,
         body: AdminTierIn,
-        _staff: Access = Depends(staff_user),
+        _staff: Access = Depends(owner_only),
         session: Session = Depends(get_session),
     ):
         from app.partners import admin_snapshot
         from app.promo import admin_set_tier
 
         try:
+            from app.models import AuditEntry
+            session.add(AuditEntry(actor=_staff.telegram_id, action="partner.tier", target=partner_id,
+                                   detail=(body.tier or body.audience_tier)[:96]))
             admin_set_tier(session, partner_id, body.tier or body.audience_tier)
         except ServiceError as error:
             _raise(error)
@@ -2034,14 +2108,19 @@ def create_app() -> FastAPI:
         def spa(full_path: str):
             candidate = (root / full_path).resolve()
             if candidate.is_file() and (candidate == root or root in candidate.parents):
-                return FileResponse(candidate)
-            if full_path.startswith("api/") or full_path.startswith("webhooks/") or full_path.startswith("admin-bot/") or full_path.startswith("partners-bot/"):
+                cache = "no-cache"
+                if candidate.parent == root / "assets":
+                    cache = "public, max-age=31536000, immutable"
+                elif candidate.suffix == ".webp":
+                    cache = "public, max-age=3600"
+                return FileResponse(candidate, headers={"Cache-Control": cache})
+            if full_path.startswith("api/") or full_path.startswith("webhooks/") or full_path.startswith("admin-bot/"):
                 raise HTTPException(status_code=404, detail="Not found")
             if Path(full_path).suffix.lower() in asset_suffixes:
                 raise HTTPException(status_code=404, detail="Not found")
             index = root / "index.html"
             if index.is_file():
-                return FileResponse(index)
+                return FileResponse(index, headers={"Cache-Control": "no-cache"})
             raise HTTPException(status_code=404, detail="Not found")
 
     return app
@@ -2049,15 +2128,14 @@ def create_app() -> FastAPI:
 
 def configure_logging() -> None:
     """Uvicorn does not show INFO from app loggers unless they have their own handler."""
-    for name, level in (("yappo", logging.INFO), ("aiogram", logging.WARNING)):
-        log = logging.getLogger(name)
-        log.setLevel(level)
-        if not any(getattr(handler, "_yappo", False) for handler in log.handlers):
-            handler = logging.StreamHandler()
-            handler.setLevel(level)
-            handler.setFormatter(logging.Formatter("%(levelname)s %(name)s %(message)s"))
-            handler._yappo = True  # type: ignore[attr-defined]
-            log.addHandler(handler)
+    log = logging.getLogger("yappo")
+    log.setLevel(logging.INFO)
+    if not any(getattr(handler, "_yappo", False) for handler in log.handlers):
+        handler = logging.StreamHandler()
+        handler.setLevel(logging.INFO)
+        handler.setFormatter(logging.Formatter("%(levelname)s %(name)s %(message)s"))
+        handler._yappo = True  # type: ignore[attr-defined]
+        log.addHandler(handler)
 
 
 configure_logging()

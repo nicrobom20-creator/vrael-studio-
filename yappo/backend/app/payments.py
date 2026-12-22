@@ -1,11 +1,14 @@
 import logging
 import uuid
+from urllib.parse import urlencode
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
+
+from app.locking import locked_row
 
 from app.clock import naive_utc
 from app.config import Settings
@@ -18,7 +21,10 @@ logger = logging.getLogger("yappo.payments")
 
 def money(value: str | int | float | Decimal) -> Decimal:
     try:
-        return Decimal(str(value)).quantize(Decimal("0.01"))
+        amount = Decimal(str(value))
+        if not amount.is_finite():
+            raise ValueError("bad amount")
+        return amount.quantize(Decimal("0.01"))
     except (InvalidOperation, ValueError):
         raise ValueError("bad amount") from None
 
@@ -62,7 +68,14 @@ def create_local_payment(session: Session, user: User, plan: str, settings: Sett
     return payment
 
 
-async def create_rollypay_payment(payment: Payment, user: User, settings: Settings) -> dict:
+async def create_rollypay_payment(payment: Payment, user: User, settings: Settings, *, web_return: bool = False) -> dict:
+    def redirect(success: bool) -> str:
+        if not web_return:
+            return telegram_return_url(settings, "paid" if success else "fail")
+        path = "/gift" if payment.plan == "gift" else "/premium"
+        query = urlencode({"paid": int(success), "order_id": payment.order_id})
+        return f"{settings.webapp_url.rstrip('/')}{path}?{query}"
+
     if payment.plan == "year":
         description = "Yappo Premium · год"
     elif payment.plan == "gift":
@@ -76,8 +89,8 @@ async def create_rollypay_payment(payment: Payment, user: User, settings: Settin
         "description": description,
         "customer_id": str(user.telegram_id or user.id),
         "callback_url": settings.public_base_url.rstrip("/") + "/webhooks/rollypay",
-        "success_redirect_url": telegram_return_url(settings, "paid"),
-        "fail_redirect_url": telegram_return_url(settings, "fail"),
+        "success_redirect_url": redirect(True),
+        "fail_redirect_url": redirect(False),
         "metadata": {"user_id": user.id, "plan": payment.plan},
     }
     if settings.rollypay_test:
@@ -201,6 +214,41 @@ def _event_type(event: dict) -> str:
     return str(event.get("event_type") or event.get("event") or "")
 
 
+def revoke_paid_access(session: Session, holder: User, payment: Payment, now: datetime) -> None:
+    """Revoke one order under the holder lock, preserving other paid coverage.
+
+    Stars renewals set an absolute expiry. A month inside a prepaid year
+    may have added zero days. Replay the remaining confirmed grants to set
+    a lower bound. Refunding a purchase can never extend the current expiry.
+    """
+    current = holder.premium_until
+    if not payment.premium_applied or current is None or current <= now:
+        return
+    remaining = session.execute(
+        select(Payment.paid_at, Payment.subscription_until, Payment.days)
+        .where(
+            Payment.id != payment.id,
+            Payment.status == "paid",
+            Payment.premium_applied.is_(True),
+            Payment.paid_at.is_not(None),
+            or_(
+                (Payment.user_id == holder.id) & (Payment.plan != "gift"),
+                (Payment.gift_claimed_by == holder.id) & (Payment.plan == "gift"),
+            ),
+        )
+        .order_by(Payment.paid_at, Payment.id)
+    )
+    covered_until = None
+    for paid_at, expires, days in remaining:
+        if expires is not None:
+            covered_until = expires if covered_until is None else max(covered_until, expires)
+        else:
+            # For older gifts the purchase time is the earliest possible claim.
+            covered_until = extend_premium(covered_until, days, paid_at)
+    revised = current - timedelta(days=payment.days or 0)
+    holder.premium_until = min(current, max(now, revised, covered_until or now))
+
+
 def apply_payment_event(session: Session, event: dict, *, now: datetime | None = None) -> str:
     """Apply a verified RollyPay webhook. Premium changes only on payment.paid.
 
@@ -210,7 +258,7 @@ def apply_payment_event(session: Session, event: dict, *, now: datetime | None =
     now = naive_utc(now)
     event_type = _event_type(event)
     order_id = str(event.get("order_id") or "")
-    payment = session.scalar(select(Payment).where(Payment.order_id == order_id))
+    payment = locked_row(session, Payment, Payment.order_id == order_id)
     if payment is None:
         return "unknown_order"
 
@@ -226,11 +274,15 @@ def apply_payment_event(session: Session, event: dict, *, now: datetime | None =
     if currency != payment.currency.upper():
         return "currency_mismatch"
 
-    incoming_test = bool(event.get("test"))
+    incoming_test = event.get("test")
+    if not isinstance(incoming_test, bool):
+        return "test_mismatch"
     if incoming_test != bool(payment.is_test):
         return "test_mismatch"
 
     provider_id = str(event.get("payment_id") or "")
+    if payment.method != "rollypay" or (payment.payment_id and provider_id and provider_id != payment.payment_id):
+        return "ignored"
     dedupe = f"{provider_id or order_id}:{event_type}"
     existing = session.scalar(select(PaymentEvent).where(PaymentEvent.dedupe_key == dedupe))
     if existing is not None:
@@ -244,8 +296,10 @@ def apply_payment_event(session: Session, event: dict, *, now: datetime | None =
         payment.payment_id = provider_id
 
     if event_type == "payment.paid":
+        if payment.status in {"refunded", "chargeback"}:
+            return "ignored"
         if payment.status != "paid":
-            user = session.get(User, payment.user_id)
+            user = locked_row(session, User, User.id == payment.user_id)
             if user is None:
                 return "unknown_order"
             if (payment.plan or "") == "gift":
@@ -268,14 +322,15 @@ def apply_payment_event(session: Session, event: dict, *, now: datetime | None =
         payment.status = "canceled" if event_type.endswith("canceled") else "expired"
         return "ok"
 
-    if event_type in {"payment.refunded", "payment.chargeback"} and payment.status == "paid":
+    if event_type in {"payment.refunded", "payment.chargeback"}:
+        if payment.status in {"refunded", "chargeback"}:
+            return "ignored"
         holder_id = payment.gift_claimed_by if (payment.plan or "") == "gift" and payment.gift_claimed_by else payment.user_id
         if (payment.plan or "") == "gift" and not payment.gift_claimed_by:
             holder_id = None
-        user = session.get(User, holder_id) if holder_id else None
-        if user and user.premium_until and payment.premium_applied:
-            revised = user.premium_until - timedelta(days=payment.days)
-            user.premium_until = revised if revised > now else now
+        user = locked_row(session, User, User.id == holder_id) if holder_id else None
+        if user is not None:
+            revoke_paid_access(session, user, payment, now)
         payment.status = "refunded" if event_type.endswith("refunded") else "chargeback"
         payment.premium_applied = False
         from app.partners import cancel_accrual
@@ -322,7 +377,7 @@ async def reconcile_payment(session: Session, payment: Payment, settings: Settin
     else:
         session.rollback()
     granted = result == "ok" and event["event_type"] == "payment.paid" and before != "paid"
-    if granted:
+    if granted and payment.plan != "gift":
         owner = session.get(User, payment.user_id)
         if owner is not None:
             try:

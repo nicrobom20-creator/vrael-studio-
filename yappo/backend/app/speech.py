@@ -11,6 +11,8 @@ import logging
 
 import httpx
 
+from app.voice_http import provider_client
+
 from app.config import get_settings
 from app.services import ServiceError
 
@@ -56,6 +58,7 @@ _SPEECH_LANG = {
     "es": "Spanish",
     "de": "German",
     "zh": "Mandarin Chinese",
+    "it": "Italian",
     "cmn": "Mandarin Chinese",
     "ru": "Russian",
 }
@@ -69,7 +72,7 @@ def speech_language(lang: str) -> str:
     prefix = raw.split("-", 1)[0]
     if prefix == "cmn":
         prefix = "zh"
-    if prefix in {"en", "fr", "es", "de", "zh", "ru"}:
+    if prefix in {"en", "fr", "es", "de", "zh", "it", "ru"}:
         return prefix
     return ""
 
@@ -162,7 +165,7 @@ async def _whisper(data: bytes, filename: str, content_type: str, key: str, lang
     if code:
         form["language"] = code
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with provider_client(timeout=30) as client:
             response = await client.post(
                 url,
                 headers={"Authorization": f"Bearer {key}"},
@@ -193,7 +196,7 @@ def _models() -> list[str]:
 async def _gemini_once(model: str, body: dict, key: str) -> tuple[int, dict | None]:
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     try:
-        async with httpx.AsyncClient(timeout=_ATTEMPT_TIMEOUT) as client:
+        async with provider_client(timeout=_ATTEMPT_TIMEOUT) as client:
             response = await client.post(
                 url,
                 json=body,
@@ -249,5 +252,5 @@ async def transcribe(data: bytes, filename: str, content_type: str, lang: str = 
         return await _whisper(data, filename, content_type, openai_key, lang)
     raise ServiceError(
         503,
-        "Распознавание речи выключено: задай STT_API_KEY или GEMINI_API_KEY.",
+        "Распознавание речи сейчас недоступно. Можно ответить текстом.",
     )

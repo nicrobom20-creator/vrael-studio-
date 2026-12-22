@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 
 from app.clock import naive_utc
 from app.config import get_settings
-from app.models import Mistake, Payment, UsageDay, User, WordCard
+from app.locking import locked_row
+from app.models import Mistake, Payment, UsageDay, User, WordCard, XpEvent
 from app.reminders import local_today
 
 SHIELD_COST = 30
@@ -90,7 +91,7 @@ def _stage(days: int) -> tuple[int, str, str, str, int]:
     if index + 1 < len(STAGES):
         nxt = STAGES[index + 1]
         left = max(0, nxt[0] - days)
-        nxt_name = nxt[3]
+        nxt_name = current[3]
     else:
         left = 0
         nxt_name = ""
@@ -278,21 +279,21 @@ def grade_mistake(session: Session, user: User, phrase: str, ok: bool) -> None:
     session.commit()
 
 
-def week_dots(session: Session, user: User, today) -> list[dict]:
+def week_dots(session: Session, user: User, today) -> dict:
     start = today - timedelta(days=6)
-    rows = session.scalars(
-        select(UsageDay).where(UsageDay.user_id == user.id, UsageDay.day >= start, UsageDay.day <= today)
-    ).all()
-    by_day = {row.day: int(row.lessons or 0) for row in rows}
-    dots = []
-    done = 0
-    for offset in range(6, -1, -1):
-        day = today - timedelta(days=offset)
-        studied = by_day.get(day, 0) > 0 or user.last_study_date == day
-        if studied:
-            done += 1
-        dots.append({"label": _WEEK[day.weekday()], "done": studied, "today": day == today})
-    return {"days": dots, "done": done, "total": 7}
+    # XP events use the learner's local day, including practice without a paid lesson.
+    dates = [start + timedelta(days=offset) for offset in range(7)]
+    reasons = {f"daily:{day.isoformat()}": day for day in dates}
+    practiced = {reasons[reason] for reason in session.scalars(
+        select(XpEvent.reason).where(XpEvent.user_id == user.id, XpEvent.reason.in_(list(reasons)))
+    )}
+    studied = set(session.scalars(select(UsageDay.day).where(
+        UsageDay.user_id == user.id, UsageDay.day.between(start, today), UsageDay.lessons > 0
+    ))) | practiced
+    if user.last_study_date in dates:
+        studied.add(user.last_study_date)
+    dots = [{"label": _WEEK[day.weekday()], "done": day in studied, "today": day == today} for day in dates]
+    return {"days": dots, "done": len(studied), "total": 7, "daily_done": today in practiced}
 
 
 def words_learned(session: Session, user: User) -> int:
@@ -302,8 +303,13 @@ def words_learned(session: Session, user: User) -> int:
 def home_extra(session: Session, user: User, now: datetime | None = None) -> dict:
     moment = now or datetime.now(ZoneInfo("UTC"))
     today = local_today(user.timezone, moment)
+    # pet_view advances the clock. A read of /me or a response after commit
+    # must not dirty the ORM user and trigger an UPDATE during later queries.
+    snapshot = User(pet_since=user.pet_since, pet_tick=user.pet_tick, pet_full=user.pet_full,
+                    pet_joy=user.pet_joy, pet_energy=user.pet_energy, crackers=user.crackers,
+                    last_study_date=user.last_study_date)
     return {
-        "pet": pet_view(user, today),
+        "pet": pet_view(snapshot, today),
         "shield": shield_snapshot(session, user, moment),
         "week": week_dots(session, user, today),
         "words": words_learned(session, user),
@@ -405,13 +411,18 @@ def claim_gift(session: Session, user: User, code: str, now: datetime | None = N
     token = (code or "").strip().lower()
     if not token:
         raise ServiceError(400, "Нет кода подарка")
-    payment = session.scalar(select(Payment).where(Payment.gift_code == token))
+    # Match the refund lock order. Two simultaneous claims must not both
+    # observe an unused gift, or race a refund for the same payment.
+    payment = locked_row(session, Payment, Payment.gift_code == token)
     if payment is None or payment.status != "paid" or (payment.plan or "") != "gift":
         raise ServiceError(404, "Подарок не найден или ещё не оплачен")
     if payment.gift_claimed_by:
         raise ServiceError(409, "Этот подарок уже забрали")
     if payment.user_id == user.id:
         raise ServiceError(400, "Это твой подарок — отправь ссылку другу")
+    user = locked_row(session, User, User.id == user.id)
+    if user is None:
+        raise ServiceError(401, "Нужно войти")
     moment = naive_utc(now)
     user.premium_until = extend_premium(user.premium_until, payment.days or 30, moment)
     payment.gift_claimed_by = user.id

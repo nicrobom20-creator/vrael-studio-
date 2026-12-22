@@ -48,7 +48,7 @@ def test_correct_mistake_is_graded_not_recorded(client):
     assert any(item["phrase"] == "A tea, please." for item in tray)
 
     remembered = client.post(
-        "/api/mistakes",
+        "/api/mistakes/grade",
         headers=headers,
         json={"phrase": "A tea, please.", "translation": "Чай, пожалуйста.", "ok": True},
     )

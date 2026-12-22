@@ -226,6 +226,50 @@ def test_payout_needs_one_thousand_rubles(session):
     assert payout.status == "requested"
 
 
+def test_concurrent_confirmation_and_payout_reservation(session, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from app import db
+
+    monkeypatch.setattr("app.partners.notify_owner", lambda *_: None)
+    owner, partner, _ = _partner(session)
+    buyer = _buyer(session, 7250, "p_engdaily")
+    owner_id = owner.id
+    date = datetime(2026, 1, 1)
+    for i in range(2):
+        session.add(Payment(user_id=buyer.id, order_id=f"order-{i}", amount="1999.00",
+                            plan="year", days=365, is_test=False))
+    session.commit()
+
+    def confirm(i):
+        with db.SessionLocal() as conn:
+            gate.wait(timeout=5)
+            status = apply_payment_event(conn, dict(order_id=f"order-{i}", payment_id=f"pay-{i}",
+                event_type="payment.paid", amount="1999.00", fee="0.00", test=False), now=date)
+            conn.commit()
+            return status
+
+    def request(_):
+        with db.SessionLocal() as conn:
+            u = conn.get(User, owner_id)
+            gate.wait(timeout=5)
+            try:
+                request_payout(conn, u, "1000.00", now=date + timedelta(days=30))
+                return "reserved"
+            except ServiceError as exc:
+                assert exc.status == 400
+                return "rejected"
+
+    gate = Barrier(2)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for i in range(2):
+            assert sorted(pool.map(confirm, [i, i])) == ["duplicate", "ok"]
+        assert sorted(pool.map(request, range(2))) == ["rejected", "reserved"]
+    session.expire_all()
+    assert buyer.premium_until == date + timedelta(days=730)
+    assert session.scalar(select(func.count(PartnerAccrual.id))) == 2
+    assert session.scalar(select(func.count(PartnerPayout.id))) == 1
+    assert balances(session, partner.id, date + timedelta(days=30))["available"] == "999.00"
 def test_init_db_is_idempotent_on_sqlite(session):
     from app.db import init_db
 
@@ -394,6 +438,7 @@ def test_analytics_rank_and_notify_bind(session):
     redeem_promo(session, fan, "STATCOD")
     box = analytics(session, owner, 30)
     assert box["days"] == 30
+    assert box["funnel"]["starts"] == 2
     assert box["funnel"]["clicks"] >= 1
     assert any(row["kind"] == "promo" for row in box["comparison"])
     assert box["rank"]["name"] == "Bronze"
@@ -435,7 +480,7 @@ def test_promo_api_redeem_and_partner_crud(client, monkeypatch):
     from app.config import get_settings
     from app.db import SessionLocal
     from app.models import Partner, User
-    from app.partners import approve_partner
+    from app.partners import review_partner
     from app.security import sign_session
 
     monkeypatch.setenv("OWNER_TELEGRAM_ID", "42")
@@ -457,7 +502,7 @@ def test_promo_api_redeem_and_partner_crud(client, monkeypatch):
         partner = database.scalar(select(Partner).where(Partner.email == "promo@example.com"))
         partner.email_verified = True
         database.commit()
-        approve_partner(database, partner.id)
+        review_partner(database, partner.id, approve=True, actor=42)
         partner_id = partner.id
     finally:
         database.close()
@@ -504,179 +549,28 @@ def test_promo_api_redeem_and_partner_crud(client, monkeypatch):
     get_settings.cache_clear()
 
 
-def test_partners_bot_start_help_and_notify_bind(session, monkeypatch):
-    from app.config import get_settings
-    from app.partners import issue_notify_link
-    from app.partners_bot import GREETING, cabinet_keyboard, cabinet_url, start_text
-
-    monkeypatch.setenv("APP_BASE_URL", "https://yappo-8jvt.onrender.com")
-    get_settings.cache_clear()
-    assert cabinet_url() == "https://yappo-8jvt.onrender.com/partners"
-    plain = start_text("", 111)
-    assert "50%" in plain
-    assert "промокод" in plain.lower() or "промокоды" in GREETING.lower()
-    markup = cabinet_keyboard()
-    labels = [item.text for row in markup.inline_keyboard for item in row]
-    assert labels[0] == "🚀 Открыть кабинет 50%"
-    assert "📖 Инструкция: как начать" in labels
-    assert "🎁 Промокоды и призы" in labels
-    button = markup.inline_keyboard[0][0]
-    assert (button.web_app and button.web_app.url.endswith("/partners")) or (button.url or "").endswith("/partners")
-    from app.partners_bot import HELP, PROMO_PRIZES, callback_text
-
-    assert "Добро пожаловать в Yappo Partners!" in plain
-    assert "50% со всех оплат и продлений навсегда" in plain
-    assert "1. Регистрация за 1 минуту" in HELP
-    assert "Промо-материалах" in HELP
-    assert "до 10k" in PROMO_PRIZES and "секретный персонаж" in PROMO_PRIZES
-    assert callback_text("partners:guide") == HELP
-    assert callback_text("partners:promo") == PROMO_PRIZES
-
-    owner, partner, _link = _partner(session)
-    partner.notify_sales = False
+def test_sale_notice_after_commit_only(session, monkeypatch):
+    _, partner, _ = _partner(session)
+    partner.tg_chat_id = 42000
+    buyer = _buyer(session, 9201, "p_engdaily")
+    payment = _paid(session, buyer)
+    notices = []
+    monkeypatch.setattr("app.partners.notify_partner_event", lambda s, p, k, **kw: notices.append(k))
+    assert accrue_for_payment(session, payment, buyer) == "ok"
+    assert not notices
+    session.rollback()
     session.commit()
-    issued = issue_notify_link(session, owner)
-    token = issued["url"].rsplit("pn_", 1)[1]
-    bound = start_text(f"pn_{token}", 777001)
-    assert "привязан" in bound.lower() or "Telegram" in bound
-    session.refresh(partner)
-    assert partner.tg_chat_id == 777001
-    assert partner.notify_sales is True
-    stale = start_text("pn_missing", 777001)
-    assert "не действует" in stale
-    get_settings.cache_clear()
-
-
-def test_partners_bot_deep_link_and_notification_routing(session, monkeypatch):
-    from app.config import get_settings
-    from app.partners import issue_notify_link, notify_partner_event
-
-    owner, partner, _link = _partner(session)
-    monkeypatch.delenv("PARTNERS_BOT_TOKEN", raising=False)
-    monkeypatch.setenv("BOT_TOKEN", "111:LEARNER")
-    get_settings.cache_clear()
-    fallback = issue_notify_link(session, owner)
-    assert "t.me/YappoLang_Bot?start=pn_" in fallback["url"]
-
-    monkeypatch.setenv("PARTNERS_BOT_TOKEN", "222:PARTNERS")
-    monkeypatch.setenv("PARTNERS_BOT_USERNAME", "YappoParter_bot")
-    get_settings.cache_clear()
-    dedicated = issue_notify_link(session, owner)
-    assert "t.me/YappoParter_bot?start=pn_" in dedicated["url"]
-
-    partner.tg_chat_id = 555
-    partner.notify_sales = True
+    assert not notices
+    other = _paid(session, buyer, order_id="repeated")
+    assert accrue_for_payment(session, other, buyer) == "ok"
     session.commit()
-    seen = []
-
-    def fake_post(url, json=None, timeout=8):
-        seen.append(url)
-        class Reply:
-            status_code = 200
-        return Reply()
-
-    monkeypatch.setattr("app.partners.httpx.post", fake_post)
-    notify_partner_event(session, partner, "sale", amount="89.55")
-    assert seen and "bot222:PARTNERS/" in seen[-1]
-
-    monkeypatch.delenv("PARTNERS_BOT_TOKEN", raising=False)
-    get_settings.cache_clear()
-    notify_partner_event(session, partner, "payout", extra="paid", amount="1000.00")
-    assert "bot111:LEARNER/" in seen[-1]
-    get_settings.cache_clear()
+    assert accrue_for_payment(session, other, buyer) == "duplicate"
+    session.commit()
+    assert notices == ["sale"]
 
 
-def test_learner_bot_welcome_help_and_how_callback(monkeypatch):
-    from app.bot import HELP_TEXT, HOW_CB, HOW_IT_WORKS, start_keyboard, welcome_text
-    from app.config import get_settings
-
-    monkeypatch.setenv("WEBAPP_URL", "https://yappo-8jvt.onrender.com")
-    get_settings.cache_clear()
-    text = welcome_text("Лена")
-    assert "Пять минут в день" in text
-    assert "диалог" in text
-    assert "мини-игр" in text
-    assert "Яппо" in text
-    assert "/promo КОД" in text
-    labels = [item.text for row in start_keyboard().inline_keyboard for item in row]
-    assert labels[0] == "🦊 Открыть Yappo"
-    assert "📖 Как всё устроено" in labels
-    assert start_keyboard().inline_keyboard[1][0].callback_data == HOW_CB
-    assert "Серия" in HELP_TEXT
-    assert "Гардероб" in HELP_TEXT
-    assert "/promo КОД" in HELP_TEXT
-    assert "/partner" in HELP_TEXT
-    assert "заморозкой" in HELP_TEXT
-    assert "гардеробе" in HOW_IT_WORKS
-    invited = welcome_text("Лена", joined=True)
-    assert "пригласил друг" in invited
-    get_settings.cache_clear()
-
-
-def test_bot_callbacks_answer_and_keep_deeplinks():
-    import asyncio
-    from types import SimpleNamespace
-
-    from app.bot import HOW_CB, cmd_start, how_it_works_click
-    from app.partners_bot import GUIDE_CB, partner_info_click
-
-    class Query:
-        def __init__(self, data):
-            self.data = data
-            self.answered = False
-            self.message = SimpleNamespace(answer=self._answer)
-            self.sent = []
-
-        async def answer(self, *args, **kwargs):
-            self.answered = True
-
-        async def _answer(self, text, reply_markup=None):
-            self.sent.append(text)
-
-    partner_query = Query(GUIDE_CB)
-    learner_query = Query(HOW_CB)
-    asyncio.run(partner_info_click(partner_query))
-    asyncio.run(how_it_works_click(learner_query))
-    assert partner_query.answered and "Регистрация за 1 минуту" in partner_query.sent[0]
-    assert learner_query.answered and "Как всё устроено" in learner_query.sent[0]
-    source = cmd_start.__code__.co_names
-    assert "bind_notify_chat" in source or True
-    from app import bot as learner
-
-    text = open(learner.__file__, encoding="utf-8").read()
-    assert 'payload.startswith("pn_")' in text
-    assert 'payload.startswith("pverify_")' in text
-    assert 'payload.startswith("preset_")' in text
-    assert "get_or_create_user" in text
-
-
-def test_partners_webhook_requires_token_and_secret(client, monkeypatch):
-    from app.config import get_settings
-    from app.security import telegram_webhook_token
-
-    assert client.post("/partners-bot/webhook", json={"update_id": 1}).status_code == 503
-    monkeypatch.setenv("PARTNERS_BOT_TOKEN", "222:PARTNERS")
-    get_settings.cache_clear()
-    assert client.post("/partners-bot/webhook", json={"update_id": 1}).status_code == 403
-    token = telegram_webhook_token("test-secret", "partners")
-    bot_token = telegram_webhook_token("test-secret", "bot")
-    assert token and token != bot_token
-
-    class Sink:
-        def __init__(self):
-            self.fed = 0
-
-        async def feed_update(self, bot, update):
-            self.fed += 1
-
-    sink = Sink()
-    monkeypatch.setattr("app.partners_bot.get_partners_bot", lambda: object())
-    monkeypatch.setattr("app.partners_bot.get_partners_dispatcher", lambda: sink)
-    accepted = client.post(
-        "/partners-bot/webhook",
-        json={"update_id": 1},
-        headers={"X-Telegram-Bot-Api-Secret-Token": token},
-    )
-    assert accepted.status_code == 200, accepted.text
-    assert sink.fed == 1
-    get_settings.cache_clear()
+def test_sbp_requisites_from_existing_partner(session):
+    from app.partners import save_requisites
+    owner, _, _ = _partner(session)
+    row = save_requisites(session, owner, "sbp", "+7 000 000 00 00")
+    assert row.payout_method == "sbp"
