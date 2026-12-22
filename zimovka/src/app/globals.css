@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import "tailwindcss" source("..");
 
 :root {
   --serif: "Lora Variable", Georgia, "Times New Roman", serif;
@@ -38,7 +38,7 @@ body.capture { overflow: hidden; }
 .cap .rule { display: block; height: 1px; width: 52px; background: var(--rule); margin: 11px 0 10px; transform: scaleX(0); transform-origin: left; transition: transform .8s cubic-bezier(.2,.7,.2,1) .18s; }
 .cap.on .rule { transform: scaleX(1); }
 .display { font-family: var(--serif); font-weight: 500; letter-spacing: 0.04em; line-height: 1.06; margin: 7px 0 0; font-size: clamp(22px, 2.25vw, 34px); }
-.display.small { font-size: clamp(19px, 1.85vw, 27px); max-width: 24ch; letter-spacing: 0.03em; }
+.display.small { font-size: clamp(16px, 1.45vw, 21px); max-width: 24ch; letter-spacing: 0.03em; }
 .sub { font-family: var(--serif); font-style: italic; font-size: clamp(13.5px, 1.1vw, 16.5px); line-height: 1.38; margin: 0; color: #f3efe7; }
 
 /* нижний левый угол — основной компактный титр */
@@ -97,12 +97,9 @@ body.capture { overflow: hidden; }
 .btn { font: 500 10px/1 var(--sans); letter-spacing: .18em; text-transform: uppercase; padding: 8px 11px; background: rgba(10, 14, 18, 0.34); color: #fff; border: 1px solid rgba(255,255,255,.44); cursor: pointer; min-height: 32px; text-shadow: var(--shadow); backdrop-filter: blur(4px); }
 .btn:hover { border-color: #fff; background: rgba(10, 14, 18, 0.56); }
 .overlay button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
-.credits { position: absolute; right: clamp(16px, 2.5vw, 36px); top: 56px; width: min(420px, 92vw); padding: 16px 18px; background: rgba(10, 13, 16, 0.9); border-top: 1px solid var(--rule); }
-.credits .kick { margin-top: 10px; }
-.credits .tiny { font-style: normal; font-family: var(--sans); }
 
 .loader { position: fixed; inset: 0; z-index: 10; background: #0f1418; color: #fff; display: grid; place-content: center; text-align: center; gap: 16px; transition: opacity 1s; }
-.loader.done { opacity: 0; pointer-events: none; }
+.loader.out { opacity: 0; pointer-events: none; }
 .lbar { width: 220px; height: 1px; background: rgba(255,255,255,.2); }
 .lbar > div { height: 100%; background: #fff; transform-origin: left; }
 
@@ -129,7 +126,7 @@ body.capture { overflow: hidden; }
 .q { font-family: var(--serif); font-weight: 500; font-size: clamp(19px, 1.9vw, 28px); line-height: 1.2; letter-spacing: .01em; margin: 8px 0 0; }
 .cap-q .rule { margin: 12px 0; transform-origin: left; width: 56px; }
 .ans { font-family: var(--serif); font-style: italic; font-size: clamp(14px, 1.2vw, 18.5px); line-height: 1.42; margin: 0; max-width: 44ch; animation: ansIn .7s cubic-bezier(.2,.7,.2,1); }
-.ans.fin { font-style: normal; font-size: clamp(19px, 1.85vw, 27px); letter-spacing: .03em; }
+.ans.fin { font-style: normal; font-size: clamp(16px, 1.45vw, 21px); letter-spacing: .03em; }
 .ans .team { display: block; margin-top: 10px; font: 500 10.5px/1.5 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--soft); }
 @keyframes ansIn { from { opacity: 0; transform: translateY(8px); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
 .btn.reveal { margin: 0; font-size: 10.5px; padding: 9px 15px; border-color: rgba(255,255,255,.68); }
@@ -223,4 +220,10 @@ body.capture { overflow: hidden; }
   .cap .rule { transform: scaleX(1) !important; } .lbl i { width: 28px !important; }
   .therm i { transition: none !important; }
   .hint { animation: none; }
+}
+.atlasLink { pointer-events: auto; display: inline-flex; align-items: center; justify-content: center; }
+.atlasLink:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+@media (max-width: 380px) {
+  .tools .btn { padding-inline: 5px; letter-spacing: .04em; }
+  .navbar { gap: 3px; }
 }

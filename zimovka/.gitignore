@@ -12,3 +12,6 @@ usb-server/bin
 public/tex
 public/models
 public/tex2k
+
+public/draco
+*.blend1

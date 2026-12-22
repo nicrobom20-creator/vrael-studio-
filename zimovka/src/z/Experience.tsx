@@ -24,6 +24,7 @@ function Loader() {
       <p className="kick">Зимовка животных</p>
       <div className="lbar"><div style={{ transform: "scaleX(" + progress / 100 + ")" }} /></div>
       <p className="tiny">Загрузка леса · {Math.round(progress)}%</p>
+      <a className="btn atlasLink" href="/atlas/">Открыть атлас без 3D →</a>
     </div>
   );
 }
@@ -42,7 +43,7 @@ export default function Experience() {
     const auto = q.get("auto") !== "0" && !capture;
     // тир нужен уже при первом рендере сцены (текстуры/модели выбираются по нему)
     S.tier = tier as "high" | "low"; S.mobile = mobile; S.lvl = 0;
-    return { tier, mobile, reduced, capture, auto, p0: p0 ? parseFloat(p0) : null };
+    return { tier, mobile, reduced, capture, auto, p0: p0 && Number.isFinite(Number(p0)) ? Number(p0) : null };
   });
   // потолок DPR: телефон ≤ 1.25 (штатно) → 1.0 → 0.85; десктоп high 1.75 → 1.1 → 0.9
   const [lvl, setLvl] = useState(0);
@@ -99,7 +100,7 @@ export default function Experience() {
     if (cfg.capture) return;
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "BUTTON" && (e.key === " " || e.key === "Enter")) return;
+      if ((tag === "BUTTON" || tag === "A") && (e.key === " " || e.key === "Enter")) return;
       if (["ArrowDown", "PageDown", " ", "ArrowRight", "Enter"].includes(e.key)) { e.preventDefault(); next(); }
       else if (["ArrowUp", "PageUp", "ArrowLeft", "Backspace"].includes(e.key)) { e.preventDefault(); prev(); }
       else if (e.key === "Home") { e.preventDefault(); go(0); }

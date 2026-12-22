@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { S } from "./store";
 import { SLIDES, PARTS, N_SLIDES } from "./slides";
-import { nav, subscribe, snap, next, prev, go, reveal, toggleNotes } from "./nav";
+import { nav, subscribe, snap, next, prev, reveal, toggleNotes } from "./nav";
+import { topicForSlide } from "./slides";
 import { setAudio } from "./audio";
 
 /** Слова с микроанимацией появления (stagger через --i) */
@@ -60,9 +61,9 @@ function Question({ i }: { i: number }) {
       <h2 className="q"><W t={s.question.q} base={3} /></h2>
       <i className="rule" />
       {open ? (
-        <p className={"ans" + (last ? " fin" : "")}>{s.question.a}{last && <span className="team">Мешихин Даниил · Загаруля Константин · Глебов Артём · Артамонов Арсений · Бубнов Матвей</span>}</p>
+        <p className={"ans" + (last ? " fin" : "")}>{s.question.a}{last && <span className="team">Спасибо за внимание!<br />Мешихин Даниил · Загаруля Константин · Глебов Артём · Артамонов Арсений · Бубнов Матвей</span>}</p>
       ) : (
-        <button className="btn reveal" onClick={() => reveal(i)}>{last ? "Завершить" : "Показать ответ"} <span aria-hidden>→</span></button>
+        <button className="btn reveal" onClick={() => reveal(i)}>Показать ответ <span aria-hidden>→</span></button>
       )}
     </div>
   );
@@ -81,7 +82,7 @@ export default function Overlay() {
   const tempR = useRef<HTMLSpanElement>(null), pulseR = useRef<HTMLSpanElement>(null), breathR = useRef<HTMLSpanElement>(null);
   const ecg = useRef<HTMLCanvasElement>(null);
   const [sound, setSound] = useState(false);
-  const [credits, setCredits] = useState(false);
+
   const [part, setPart] = useState(0);
 
   useEffect(() => {
@@ -172,7 +173,7 @@ export default function Overlay() {
             <li key={a} style={I(i * 2 + 1)}><b>{a}</b><span>{b}</span></li>
           ))}
         </ul>
-        <p className="foot">НЕ РЕЙТИНГ — РАЗНЫЕ РЕШЕНИЯ</p>
+        <p className="foot">ОДИН ВИД МОЖЕТ СОЧЕТАТЬ НЕСКОЛЬКО СТРАТЕГИЙ</p>
       </Cap>
 
       <Cap id="q1" cls="cap-q"><Question i={3} /></Cap>
@@ -211,7 +212,7 @@ export default function Overlay() {
         </div>
         <div className="vsrc">
           <div className="legend" aria-hidden><span>холоднее</span><i /><span>теплее</span></div>
-          <p className="tiny">Ёж обыкновенный. Источники: Wildlife Online «European Hedgehog Hibernation»; British Hedgehog Preservation Society</p>
+          <p className="tiny">Обыкновенный ёж · учебная модель пульса, дыхания и температуры по Wildlife Online</p>
         </div>
       </Cap>
 
@@ -236,7 +237,7 @@ export default function Overlay() {
         <p className="kick"><W t="Бурый медведь" /></p>
         <h2 className="display"><W t="ЗИМНИЙ ПОКОЙ" base={2} /></h2>
         <i className="rule" />
-        <p className="sub"><W t="Не такая спячка, как у ежа" base={4} /></p>
+        <p className="sub"><W t="Спячка с умеренным охлаждением тела" base={4} /></p>
       </Cap>
 
       <Cap id="den" cls="cap-side">
@@ -256,7 +257,7 @@ export default function Overlay() {
             </div>
           ))}
         </div>
-        <p className="tiny">Ёж — Wildlife Online; медведь — Evans et al., 2016 (бурые медведи, Швеция).</p>
+        <p className="tiny">Шкалы условны. Ёж — Wildlife Online. Бурый медведь — Evans et al., 2016.</p>
       </Cap>
 
       <Cap id="q3" cls="cap-q"><Question i={13} /></Cap>
@@ -272,7 +273,7 @@ export default function Overlay() {
         <p className="kick"><W t="Весной" /></p>
         <h2 className="display small"><W t="НАХОДИТСЯ НЕ ВСЁ" base={1} /></h2>
         <i className="rule" />
-        <p className="sub"><W t="Часть семян прорастает — новые растения" base={4} /></p>
+        <p className="sub"><W t="Часть спрятанных семян может прорасти" base={4} /></p>
       </Cap>
 
       <Cap id="migration" cls="cap-side cap-left">
@@ -286,7 +287,7 @@ export default function Overlay() {
       <Cap id="q4" cls="cap-q"><Question i={17} /></Cap>
 
       <Cap id="active" cls="cap-lower">
-        <p className="kick"><W t="Лиса · заяц-беляк · синица" /></p>
+        <p className="kick"><W t="Лиса · заяц-беляк · большая синица" /></p>
         <h2 className="display small"><W t="АКТИВНАЯ ЗИМОВКА" base={4} /></h2>
         <i className="rule" />
         <Chain items={["МЕХ И ПЕРЬЯ", "ЖИР", "УКРЫТИЯ", "ПОВЕДЕНИЕ"]} />
@@ -329,17 +330,8 @@ export default function Overlay() {
       <div className="tools">
         <button className="btn" onClick={toggleNotes} aria-pressed={nav.notes} title="Заметки докладчика (N)">Заметки</button>
         <button className="btn" onClick={toggleSound} aria-pressed={sound} title="Звук (M)">{sound ? "Звук: вкл" : "Звук: выкл"}</button>
-        <button className="btn ghost" onClick={() => setCredits(!credits)} aria-expanded={credits}>Источники</button>
+        <a className="btn atlasLink" href={"/atlas/#" + topicForSlide(nav.cur)} target="_blank" rel="noopener" title="Научный атлас и источники (в новой вкладке)">Атлас →</a>
       </div>
-      {credits && (
-        <aside className="credits label" role="dialog" aria-label="Источники">
-          <p className="kick">Факты</p>
-          <p className="tiny">Ёж: Wildlife Online «European Hedgehog Hibernation»; British Hedgehog Preservation Society. Медведь: Evans A. L. et al. «Drivers of hibernation in the brown bear», Frontiers in Zoology, 2016. Суслики: Barnes B. M., Science, 1989; Carey, Andrews &amp; Martin, Physiological Reviews, 2003.</p>
-          <p className="kick">3D и текстуры</p>
-          <p className="tiny">Poly Haven (CC0): HDRI snowy_forest_path_01; текстуры snow_02, pine_bark, forest_leaves_02, excavated_soil_wall; модели fir_sapling, tree_stump_01, pine_roots, dead_tree_trunk, rock_moss_set_02. Ёж, суслик, медведь, медвежата, лиса, заяц, белка, синица, берлога — собственные модели (Blender/код). Аист — модель из примеров three.js (ro.me). Глобус — снимки NASA (через примеры three.js).</p>
-          <button className="btn" onClick={() => setCredits(false)}>Закрыть</button>
-        </aside>
-      )}
     </div>
   );
 }

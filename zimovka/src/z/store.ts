@@ -32,6 +32,6 @@ export const win = (p: number, a: number, b: number, f = 0.02) => smooth(seg(p, 
  *  активен: 33–37 °C (≈35), пульс 190–280, дыхание ≈50; в спячке: ≈7–10 °C, «в пределах нескольких градусов от среды» (при +4 °C в гнезде),
  *  пульс в среднем ≈14, дыхание ≤13 с паузами (апноэ). Сердце не останавливается. Анимация доходит до ≈7 °C / 14 / 13. */
 export function vitalsAt(p: number) {
-  const k = smooth(seg(p, 0.62, 0.82));
+  const k = smooth(seg(p, 0.59, 0.72));
   return { k, temp: lerp(35, 7, k), pulse: lerp(190, 14, k), breath: lerp(50, 13, k) };
 }

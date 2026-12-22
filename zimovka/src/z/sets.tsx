@@ -238,17 +238,18 @@ function DenRoots() {
 export function SquirrelSet({ tex }: { tex: Tex }) {
   const sq = useAnimal("/models/squirrel.glb", { len: 0.024, density: 185, comb: [0, -0.22, 0], shells: [11, 6], tip: 1.35, bright: 1.25 });
   const caches = useMemo(() => [[0.18, 0.1], [-0.25, 0.22], [0.32, -0.2], [-0.12, -0.28], [0.05, 0.35], [-0.38, -0.05]].map(([x, z]) => v3(SQ.x + x, 0, SQ.z + z)), []);
+  const acorn = useGLTF("/specimens/acorn.glb", false);
   const { nuts, holes, litter } = useMemo(() => {
     const R = rng(7);
-    const ng = new THREE.SphereGeometry(0.011, 14, 10); ng.scale(1, 1.15, 1);
-    const nm = new THREE.MeshStandardMaterial({ color: "#7a4e26", roughness: 0.45 });
+    const ng = (acorn.scene.children[0] as THREE.Mesh).geometry;
+    const nm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58 });
     const nuts = new THREE.InstancedMesh(ng, nm, 14);
     const M = new THREE.Matrix4(), q = new THREE.Quaternion();
     for (let i = 0; i < 14; i++) {
       const c = caches[i % caches.length];
       const p = i < 6 ? v3(c.x + (R() - 0.5) * 0.03, 0.006, c.z + (R() - 0.5) * 0.03) : v3(SQ.x + 0.06 + (R() - 0.5) * 0.1, 0.008, SQ.z + 0.08 + (R() - 0.5) * 0.1);
       q.setFromEuler(new THREE.Euler(R() * 3, R() * 3, R() * 3)); M.compose(p, q, v3(1, 1, 1)); nuts.setMatrixAt(i, M);
-      nuts.setColorAt(i, new THREE.Color().setHSL(0.07, 0.5, 0.18 + R() * 0.1));
+      nuts.setColorAt(i, new THREE.Color().setScalar(0.8 + R() * 0.25));
     }
     nuts.castShadow = true; nuts.receiveShadow = true;
     // ямки в снегу
@@ -272,7 +273,7 @@ export function SquirrelSet({ tex }: { tex: Tex }) {
     };
     const litter = { m: lm, u: lu };
     return { nuts, holes, litter };
-  }, [caches, tex]);
+  }, [acorn, caches, tex]);
   const sprouts = useMemo(() => {
     // проростки: стебель + две семядоли + пара настоящих листьев
     const grp = new THREE.Group();
@@ -330,7 +331,13 @@ export function SquirrelSet({ tex }: { tex: Tex }) {
 export function ActiveSet({ tex }: { tex: Tex }) {
   const fox = useAnimal("/models/fox.glb", { len: 0.046, density: 115, comb: [-0.3, -0.25, 0], shells: [12, 7], tip: 1.3, bright: 1.15 });
   const hare = useAnimal("/models/hare.glb", { len: 0.032, density: 135, comb: [-0.35, -0.2, 0], shells: [11, 6], tip: 1.12, bright: 1.05 });
-  const titA = useAnimal("/models/tit.glb", { len: 0.007, density: 520, comb: [-0.5, -0.2, 0], shells: [8, 5], tip: 1.2, bright: 1.35 });
+  const tit = useGLTF("/specimens/great-tit.glb", false);
+  const titA = useMemo(() => {
+    const geometry = (tit.scene.children[0] as THREE.Mesh).geometry;
+    const bird = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }));
+    bird.receiveShadow = true;
+    return bird;
+  }, [tit]);
   const titB = useMemo(() => titA.clone(true), [titA]);
   const titC = useMemo(() => titA.clone(true), [titA]);
   const { tracks, branch } = useMemo(() => {
