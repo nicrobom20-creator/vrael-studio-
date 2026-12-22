@@ -7,8 +7,8 @@ export const lead = [
   'We design and develop websites, apps and digital services. From the first idea through launch and ongoing development.',
 ]
 export const about = [
-  'Мы объединяем дизайн, технологии и продуктовый подход, чтобы создавать цифровые решения для бизнеса и стартапов. Погружаемся в задачу, продумываем пользовательский опыт и сопровождаем продукт от первых набросков до запуска.',
-  'We bring design, technology and product thinking together for businesses and startups. We study the challenge, shape the experience and guide the product from early sketches to launch.',
+  'В VRAEL дизайнер и разработчик начинают с одного вопроса. Что человек должен суметь сделать за минуту в вашем продукте? В Yappo это первый разговор на другом языке. Для вашего проекта найдём свой сценарий и соберём его в работающий прототип.',
+  'What should someone be able to do in the first minute of using your product? That’s where our designers and developers start. For Yappo it was a first conversation in a new language. For your project we’ll find that moment and build a working prototype around it.',
 ]
 export const nav = [
   ['projects', 'Проекты', 'Projects'],

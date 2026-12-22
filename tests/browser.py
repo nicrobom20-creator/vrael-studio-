@@ -6,8 +6,8 @@ base = "http://127.0.0.1:4173/vrael-studio-/"
 sizes = [(320,568),(375,812),(390,844),(430,932),(768,1024),(1440,900),(1920,1080),(2560,1440)]
 errors = []
 def observe(page):
-    page.on("pageerror", lambda e: errors.append(str(e)))
-    page.on("console", lambda m: errors.append(m.text) if m.type=="error" else None)
+    page.on("pageerror", lambda e: errors.append((page.url,str(e))))
+    page.on("console", lambda m: errors.append((page.url,m.text)) if m.type=="error" else None)
     page.set_default_timeout(10000)
 def snap(page, name):
     if os.getenv("SHOTS"):
@@ -42,6 +42,46 @@ with sync_playwright() as pw:
             assert not p.locator('#menu').is_visible()
         p.close()
         print('layout',w,h,flush=True)
+    for w,h in [(390,844),(1440,900)]:
+        p=browser.new_page(viewport={"width":w,"height":h},reduced_motion="no-preference",has_touch=w<500)
+        observe(p)
+        p.goto(base)
+        p.wait_for_selector('#intro',state='hidden')
+        p.wait_for_timeout(980)
+        assert p.locator('.scan').bounding_box()['y'] < h-40
+        rows=p.locator('.mast h1 > svg > g')
+        assert rows.nth(1).bounding_box()['y']>rows.nth(0).bounding_box()['y']+rows.nth(0).bounding_box()['height']
+        snap(p,'motion-'+str(w))
+        if w<500:
+            p.locator('.scan').tap()
+        else:
+            p.locator('.shell').hover()
+            p.wait_for_selector('.shell.loaded.aim')
+            p.wait_for_timeout(500)
+            snap(p,'lens-'+str(w))
+            p.locator('.scan').click()
+        p.wait_for_selector('.shell.loaded.open')
+        p.wait_for_timeout(1100)
+        snap(p,'xray-'+str(w))
+        p.locator('.scan').press('Enter')
+        assert p.locator('.scan').get_attribute('aria-pressed')=='false'
+        p.locator('.hero .line').click()
+        p.wait_for_timeout(1300)
+        p.locator('.try').click()
+        p.wait_for_timeout(400)
+        snap(p,'lesson-'+str(w))
+        for answer in [1,0,2]:
+            p.locator('.answers button').nth(answer).click()
+            assert p.locator('.answers .correct').count()==1
+            if '3 / 3' in p.locator('.lessonCount').inner_text() and 'Результат' in p.locator('.lessonCount').inner_text():
+                assert '3 / 3' in p.locator('.feedback').inner_text()
+            p.locator('#lesson .continue').click()
+        p.locator('.answers button').first.click()
+        assert p.locator('.answers .miss').count()==1
+        p.keyboard.press('Escape')
+        assert not p.locator('#lesson').is_visible()
+        p.close()
+        print('motion, X-ray, lesson',w,flush=True)
     p=browser.new_page(viewport={"width":1440,"height":900},reduced_motion="reduce",permissions=['clipboard-read','clipboard-write'])
     observe(p)
     p.goto(base)
@@ -65,13 +105,15 @@ with sync_playwright() as pw:
     p.locator('.hero .line').click()
     p.locator('.project').click()
     assert p.url==base+'projects/yappo/'
+    p.locator('.try').click()
+    p.locator('.dismiss').click()
     for item in p.locator('.gallery button').all():
         item.click()
-        assert p.locator('dialog').is_visible()
+        assert p.locator('#lightbox').is_visible()
         p.keyboard.press('ArrowRight')
-        p.locator('dialog button').nth(1).click()
-        p.locator('dialog button').last.click()
-        p.locator('dialog button').first.click()
+        p.locator('#lightbox button').nth(1).click()
+        p.locator('#lightbox button').last.click()
+        p.locator('#lightbox button').first.click()
     p.go_back()
     assert p.url.endswith('#projects') and p.evaluate('scrollY')>100
     for card in p.locator('.service').all():

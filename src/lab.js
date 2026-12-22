@@ -40,7 +40,7 @@ export function scene(host, lab, reduce, signal) {
         state.staticMode = true
       }
       const { mount } = await import('./scene.js')
-      if (!signal.aborted) mount(host, state)
+      if (!signal.aborted) await mount(host, state)
     } catch {
       host.classList.remove('live')
     }
@@ -61,7 +61,9 @@ export function scene(host, lab, reduce, signal) {
       window.addEventListener(
         'pointermove',
         (e) => {
-          if (e.pointerType !== 'mouse' || scrollY > innerHeight) return
+          if (e.pointerType !== 'mouse') return
+          const { top, bottom } = host.getBoundingClientRect()
+          if (top > innerHeight || bottom < 0) return
           state.x = (e.clientX / innerWidth - 0.5) * 0.27
           state.y = (e.clientY / innerHeight - 0.5) * 0.18
           host.style.transform = 'translate(' + state.x * 42 + 'px,' + state.y * 40 + 'px)'

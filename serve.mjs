@@ -12,6 +12,7 @@ const types = {
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
   '.xml': 'application/xml',
+  '.glb': 'model/gltf-binary',
   '.mp4': 'video/mp4',
 }
 createServer(async (req, res) => {

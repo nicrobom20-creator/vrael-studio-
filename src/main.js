@@ -1,6 +1,8 @@
 import { studio } from './config.js'
 import { setupForms } from './brief.js'
 import { scene } from './lab.js'
+import { optics } from './optics.js'
+import { lesson } from './lesson.js'
 const one = (s) => document.querySelector(s),
   all = (s) => [...document.querySelectorAll(s)]
 const l = Number(document.documentElement.lang === 'en'),
@@ -34,7 +36,7 @@ function intro() {
       duration: repeat ? 110 : 310,
       easing: 'ease-in',
     }).onfinish = () => (curtain.hidden = true)
-    all('h1 i').forEach((el, i) =>
+    all('.mast h1 > svg > g').forEach((el, i) =>
       el.animate(
         [
           { opacity: 0, transform: 'translateY(25%)' },
@@ -54,11 +56,12 @@ function intro() {
   addEventListener('scroll', close, { once: true })
   addEventListener('keydown', close, { once: true })
   Promise.allSettled(
-    [document.fonts.ready, one('.heroArt img').decode()].map((p) => p.finally(() => bar.value++)),
+    [document.fonts.ready, one('.exterior').decode()].map((p) => p.finally(() => bar.value++)),
   ).then(() => setTimeout(close, Math.max(0, duration - 310 - performance.now())))
   setTimeout(close, 1350)
 }
 intro()
+if (one('.helmet')) optics(one('.helmet'), reduce, signal)
 let lenis
 if (!reduce && fine)
   import('lenis').then(({ default: Lenis }) => {
@@ -162,7 +165,7 @@ document.addEventListener('click', async (e) => {
 if (one('.case')) track('case_view')
 setupForms(l, track, reduce)
 const gallery = all('.gallery button'),
-  viewer = one('dialog')
+  viewer = one('#lightbox')
 if (gallery.length && viewer) {
   let idx = 0
   function show(i) {
@@ -172,7 +175,7 @@ if (gallery.length && viewer) {
     if (!viewer.open) viewer.showModal()
   }
   gallery.forEach((btn, i) => (btn.onclick = () => show(i)))
-  const [close, prev, next] = all('dialog button')
+  const [close, prev, next] = all('#lightbox button')
   close.onclick = () => viewer.close()
   prev.onclick = () => show(idx - 1)
   next.onclick = () => show(idx + 1)
@@ -184,6 +187,7 @@ if (gallery.length && viewer) {
     if (e.target === viewer) viewer.close()
   }
 }
+for (const button of all('.try')) button.onclick = () => lesson(one('#lesson'), l)
 const reel = one('#reel')
 if (reel) {
   const film = reel.querySelector('video')
@@ -369,22 +373,27 @@ if (!reduce) {
         fill: 'both',
       })
     }
-    all('.hero h1 i').forEach((el, i) =>
+    all('.mast h1 > svg > g').forEach((el, i) =>
       motion(
         el,
         [
           { transform: 'none' },
-          { transform: 'translate(' + ((i % 5) - 2) * 18 + 'px,-20%)', opacity: 0 },
+          { transform: 'translate(' + (i ? 1 : -1) * 76 + 'px,-20%)', opacity: 0 },
         ],
         'exit 0%',
         'exit 58%',
       ),
     )
-    motion(one('.backdrop'), [{ translate: '0 0' }, { translate: '0 12%' }], 'exit 0%', 'exit 100%')
+    motion(
+      one('.helmet'),
+      [{ transform: 'none' }, { transform: 'translateY(12%) rotate(5deg)' }],
+      'exit 0%',
+      'exit 100%',
+    )
     motion(one('.near'), [{ translate: '-13% 16%' }, { translate: '0 0' }])
     motion(one('.far'), [{ translate: '15% -22%' }, { translate: '0 0' }])
     motion(
-      one('.summit'),
+      one('.detailPlate'),
       [
         { scale: '1.2', translate: '0 8%' },
         { scale: '1', translate: '0 0' },

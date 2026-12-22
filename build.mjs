@@ -46,17 +46,12 @@ for (const font of ['inter-tight', 'onest']) {
       dir + font + '-' + subset + '.woff2',
     )
 }
-// The portrait composition uses only the central 60% of the landscape.
-await sharp('assets/horizon.webp')
-  .resize(900, 846, { fit: 'cover', position: 'centre' })
-  .webp({ quality: 85 })
-  .toFile(dir + 'horizon-small.webp')
 await sharp('assets/titan.webp')
   .resize(800)
   .webp({ quality: 90 })
   .toFile(dir + 'titan-small.webp')
 for (const [id, title, img] of [
-  ['studio', 'VRAEL', 'titan.webp'],
+  ['studio', 'VRAEL', 'shell.webp'],
   ['yappo', 'YAPPO', 'gamesy.webp'],
 ]) {
   const pic = await sharp('assets/' + img)
@@ -64,7 +59,7 @@ for (const [id, title, img] of [
     .png()
     .toBuffer()
   const bg = Buffer.from(
-    `<svg width="1200" height="630" xmlns="http://www.w3.org/2000/svg"><defs><radialGradient id="a" cx="70%" r="65%"><stop stop-color="#153482"/><stop offset="1" stop-color="#07080a"/></radialGradient></defs><rect width="100%" height="100%" fill="url(#a)"/><g fill="white" font-family="sans-serif" font-weight="bold"><text x="60" y="338" font-size="134" letter-spacing="-8">${title}</text><text x="70" y="410" font-size="35" letter-spacing="9">${id === 'studio' ? 'STUDIO' : 'VRAEL STUDIO'}</text></g></svg>`,
+    `<svg width="1200" height="630" xmlns="http://www.w3.org/2000/svg"><defs><radialGradient id="a" cx="70%" r="65%"><stop stop-color="#153482"/><stop offset="1" stop-color="#07080a"/></radialGradient></defs><rect width="100%" height="100%" fill="#000"/><g fill="white" font-family="sans-serif" font-weight="bold"><text x="60" y="338" font-size="134" letter-spacing="-8">${title}</text><text x="70" y="410" font-size="35" letter-spacing="9">${id === 'studio' ? 'STUDIO' : 'VRAEL STUDIO'}</text></g></svg>`,
   )
   await sharp(bg)
     .composite([{ input: pic, left: 552, top: 20 }])

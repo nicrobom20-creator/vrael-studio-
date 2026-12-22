@@ -271,7 +271,7 @@ header .btn {
 .lang {
   word-spacing: 0.23em;
   font-size: 0.93em;
-  color: #898e9a;
+  color: #acb1bc;
   padding-block: 12px;
 }
 .lang b {
@@ -1256,8 +1256,10 @@ dialog button:last-child {
   background: var(--white);
   color: black;
 }
-@view-transition {
-  navigation: auto;
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
 }
 ::view-transition-group(*) {
   animation-duration: 0.82s;

@@ -100,10 +100,10 @@ export const projects = [
     mascot: 'yappo.svg',
     video: 'lesson.mp4',
     category: 'Telegram Mini App',
-    title: ['Образовательная платформа в Telegram', 'A learning platform in Telegram'],
+    title: ['Английский в Telegram', 'Language practice in Telegram'],
     description: [
-      'Интерактивная платформа для изучения иностранных языков с искусственным интеллектом, голосовой практикой, игровыми механиками и собственной партнёрской системой.',
-      'An interactive language learning platform with AI, voice practice, game mechanics and its own partner programme.',
+      'Заказать кофе, спросить дорогу, договориться о встрече. В Yappo эти разговоры можно отрепетировать с ИИ голосом или в чате.',
+      'Order coffee, ask for directions or meet a friend. In Yappo, learners rehearse each conversation with AI by voice or text.',
     ],
     tags: [
       'Product Design',

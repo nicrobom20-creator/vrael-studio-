@@ -1,7 +1,7 @@
-import { rates, starting, deal } from './pricing.js'
+import { rates, starting } from './pricing.js'
 import { studio, services, projects } from './config.js'
-import { tagline, lead, about, nav, processSteps, faq } from './text.js'
-import { mark, arrow, letters } from './graphics.js'
+import { lead, about, nav, processSteps, faq } from './text.js'
+import { mark, arrow, letters, signature } from './graphics.js'
 import { forms } from './forms.js'
 const num = (n) => String(n + 1).padStart(2, '0')
 const root = new URL(studio.url).pathname
@@ -22,7 +22,7 @@ export function render(l, path, data) {
   const brand = `<a class="brand" href="${home}">${mark}<span>VRAEL <em>Studio</em></span></a>`
   const lang = `<a class="lang" href="${alt}" hreflang="${t('en', 'ru')}" aria-label="RU / EN — ${t('English', 'Русский')}"><b>RU</b> / <b>EN</b></a>`
   const navlinks = nav.map(([id, ...n]) => `<a href="${link(id)}">${n[l]}</a>`).join('')
-  const header = `<header class="wrap between">${brand}<nav>${navlinks}</nav><div class="right">${lang}${cta(talk, link('contact'), 'line')}<button class="burger" aria-controls="menu" aria-expanded="false" aria-label="${t('Меню', 'Menu')}"><i></i><i></i></button></div></header>
+  const header = `<header class="wrap between">${brand}<nav>${navlinks}</nav><div class="right">${lang}${cta(t('Связаться', 'Contact'), link('contact'), 'line')}<button class="burger" aria-controls="menu" aria-expanded="false" aria-label="${t('Меню', 'Menu')}"><i></i><i></i></button></div></header>
  <nav id="menu" hidden>${navlinks}<a href="${link('lab')}">VRAEL LAB</a>${cta()}</nav>`
   const footer = `<footer><div class="wrap"><div class="between">${brand}${lang}<a class="top" href="#top">${t('Наверх', 'Back to top')} ${arrow('up')}</a></div>
  <div class="footgrid"><div>${navlinks}</div><div><a href="${link('lab')}">VRAEL LAB</a><a href="${link('brief')}">${t('Конфигуратор', 'Project planner')}</a><a href="${link('contact')}">${talk}</a></div>
@@ -33,31 +33,57 @@ export function render(l, path, data) {
     `<div class="heading"><div><div class="label">${label}</div><h2>${h}</h2></div>${text ? `<p>${text}</p>` : ''}</div>`
   const hero = `<div id="intro" hidden><div>${mark.replace('<path', '<defs><linearGradient id="silver" x2="1" y2="1"><stop stop-color="#fff"/><stop offset=".5" stop-color="#7489a3"/><stop offset=".7" stop-color="white"/><stop offset="1" stop-color="#4169ff"/></linearGradient></defs><path')}<span>VRAEL STUDIO</span><progress max="2" value="0"></progress></div><button>${t('Пропустить', 'Skip')} ${arrow()}</button></div>
  <section class="hero">
- <div class="backdrop"><picture><source media="(max-width: 760px)" srcset="${asset('horizon-small.webp')}"><img fetchpriority="high" src="${asset('horizon.webp')}" alt=""></picture></div>
- <div class="stage">
- <div class="mast">
- <h1 aria-label="VRAEL Studio"><span>${letters('VRAEL')}</span><span>${letters('STUDIO')}</span></h1>
- ${metal('heroArt')}
- </div>
- <div class="statement">
- <h2>${tagline[l]}</h2>
- <div class="actions">${cta()}${cta(work, link('projects'), 'line', 'down')}</div></div>
- <div class="meta wrap between">
- <button class="reel"><svg viewBox="0 0 42 42" aria-hidden="true"><circle cx="21" cy="21" r="20" fill="none" stroke="currentColor"/><path d="M17 14L28 21L17 28Z" fill="currentColor"/></svg><span>Showreel</span><small>00:16</small></button>
- <a href="#projects" aria-label="${t('Листайте вниз', 'Scroll down')}">${arrow('down')}</a>
- <button class="sound" aria-pressed="false"><span class="wave">${[6, 14, 21, 10, 16, 8, 4].map((n, i) => `<i style="height:${n}px;animation-delay:-${i * 0.23}s"></i>`).join('')}</span><span>${t('Звук выкл', 'Sound off')}</span></button>
- </div></div></section>
+ <div class="stage wrap">
+   <div class="mast">
+    <h1 aria-label="VRAEL Studio">${signature}</h1>
+    <p>${t('Проектируем и разрабатываем сайты, приложения и сервисы с ИИ.', 'We design and build websites, apps and AI services.')}</p>
+    <div class="actions">${cta()}
+     <button class="reel"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="23" fill="none" stroke="currentColor"/><path d="M20 17L31 24L20 31Z" fill="currentColor"/></svg><span>Showreel</span><small>00:16</small></button>
+    </div>
+   </div>
+   <div class="helmet">
+    <div class="shell">
+      <picture><source media="(max-width:760px)" srcset="${asset('shell-s.webp')}"><img fetchpriority="high" src="${asset('shell.webp')}" width="1280" height="1280" class="exterior" alt="${t('Гоночный шлем VRAEL с синим визором', 'VRAEL racing helmet with a blue visor')}"></picture>
+      <div class="visor"></div>
+      <img class="xray" alt="" width="1280" height="1280" data-file="${asset('scan.webp')}" data-small="${asset('scan-s.webp')}">
+      <div class="scope"></div>
+    </div>
+    <button class="scan" type="button" aria-pressed="false" aria-label="${t('X-Ray — рентген шлема', 'X-Ray — helmet')}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15M1 12H23"/></svg>
+    X-Ray <span></span></button>
+   </div>
+   <div class="meta between">
+    <a class="line" href="#projects">${arrow('down')}${work}</a>
+    <button class="sound" aria-pressed="false"><span class="wave">${[6, 14, 20, 9, 16, 22, 12, 6].map((n, i) => `<i style="height:${n}px;animation-delay:-${i * 0.23}s"></i>`).join('')}</span><span>${t('Звук выкл', 'Sound off')}</span></button>
+   </div>
+ </div></section>
  <dialog id="reel" aria-label="VRAEL Studio Showreel"><button aria-label="${t('Закрыть', 'Close')}">×</button><video controls playsinline preload="none" src="${asset('reel.mp4')}" aria-label="VRAEL Studio Showreel"></video></dialog>
- <div class="manifest wrap"><div class="label">DIGITAL PRODUCT STUDIO</div><div><p>${lead[l]}</p><a class="promo" href="#brief">${deal(l)} · ${t('Рассчитать проект', 'Get an estimate')} ${arrow()}</a></div></div>`
+ `
   function cover(p, large = false) {
     return `<div class="cover" style="view-transition-name:cover-${p.id}"><div class="orbit"></div><div class="covertext"><div class="label">${p.category}</div><${large ? 'h1' : 'h3'}>${p.name}</${large ? 'h1' : 'h3'}><p>${p.title[l]}</p>${large ? '' : `<span class="btn line">${t('Смотреть кейс', 'View case')} ${arrow()}</span>`}</div>
   <div class="showcase">${p.screens[1] ? `<div class="device far"><img src="${asset(p.screens[1][0])}" loading="lazy" alt=""></div>` : ''}<div class="device near"><img src="${asset(p.screens[0][0])}" alt="${p.screens[0][1 + l]}" ${large ? '' : 'loading="lazy"'}></div>
   ${p.mascot ? `<img class="mascot" loading="lazy" src="${asset(p.mascot)}" alt="">` : ''}
   <div class="soundcard"><span class="mic">●</span>${Array.from({ length: 29 }, (_, i) => `<i style="height:${4 + Math.sin(i * i) ** 2 * 25}px"></i>`).join('')}</div></div></div>`
   }
+  const demo = (p) =>
+    p.id === 'yappo'
+      ? `<button class="try" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 3V21L21 12Z"/></svg>${t('Пройти мини-урок', 'Try a lesson')}</button>`
+      : ''
+  const trial = `<dialog id="lesson" aria-label="${t('Мини-урок Yappo', 'Yappo mini lesson')}" data-lenis-prevent>
+    <div><div class="between"><div class="lessonCount"></div><button class="dismiss" aria-label="${t('Закрыть', 'Close')}">×</button></div>
+    <img alt="" width="90" height="90" loading="lazy" src="${asset('yappo.svg')}">
+    <h3 lang="en" tabindex="-1" class="phrase"></h3><p class="task"></p>
+    <div class="answers"></div>
+    <div role="status" class="feedback"></div><button hidden class="continue"></button></div>
+  </dialog>`
   function portfolio() {
-    return `<section class="wrap block" id="projects">${title('01 / WORK', t('Избранные проекты', 'Selected work'), t('Продукты, в которых мы объединили стратегию, дизайн и инженерную разработку.', 'Products shaped by strategy, design and engineering.'))}
- ${projects.map((p) => `<article><a class="project" href="${home}projects/${p.id}/">${cover(p)}</a><div class="projectbody"><p>${p.description[l]}</p>${cta(open + ' ' + p.name, p.link, 'line')}</div><div class="tags">${p.tags.map((x) => `<span>${x}</span>`).join('')}</div>${p.id === 'yappo' ? `<a class="more" href="${root}yappo/">${t('Yappo · мини-тест по английскому', 'Yappo · English quiz in Russian')} ${arrow()}</a>` : ''}</article>`).join('')}</section>`
+    return `<section class="wrap block" id="projects">${title('01 / WORK', t('Избранные проекты', 'Selected work'))}
+    ${projects
+      .map(
+        (p) => `<article><a class="project" href="${home}projects/${p.id}/">${cover(p)}</a>
+      <div class="projectbody"><p>${p.description[l]}</p><div class="actions">${demo(p)}${cta(open + ' ' + p.name, p.link, 'line')}</div></div></article>`,
+      )
+      .join('')}</section>`
   }
   const sculpture = (id) =>
     id !== 'process'
@@ -77,26 +103,34 @@ export function render(l, path, data) {
  <label>${t('Отражения', 'Reflections')}<input type="range" id="exposure" min="35" max="190" value="100"></label>
  <div class="buttons"><button id="particles" aria-pressed="false">${t('Частицы', 'Particles')}</button><button id="typefx" aria-pressed="false">Aa</button><button id="reset">${t('Сброс', 'Reset')}</button></div>
  </div><span class="hint">${t('Вращайте объект мышью, касанием или стрелками', 'Drag or use arrow keys to rotate')}</span></div></section>`
-  const story = `<section class="wrap block" id="studio"><div class="summit" aria-hidden="true"></div>${title('04 / STUDIO', t('Мы — VRAEL Studio.', 'We are VRAEL Studio.'))}<p>${about[l]}</p><div class="skills">${['Strategy', 'Design', 'Development', 'Artificial Intelligence', 'Motion', 'Engineering'].map((x, i) => `<span style="--i:${i}">${x}</span>`).join('')}${metal('studioArt')}</div></section>
+  const story = `<section class="wrap block" id="studio"><div class="detailPlate" aria-hidden="true"></div>${title('04 / STUDIO', t('О студии', 'The studio'))}<p>${about[l]}</p><div class="skills">${['Strategy', 'Design', 'Development', 'Artificial Intelligence', 'Motion', 'Engineering'].map((x, i) => `<span style="--i:${i}">${x}</span>`).join('')}${metal('heroArt studioArt')}</div></section>
  <section class="wrap block" id="process">${title('05 / WORKFLOW', t('Процесс работы', 'Our process'))}<div class="split"><div class="display build-stage"><div class="phase" aria-hidden="true">01 / 08</div>${sculpture('process')}</div><div>${processSteps.map((step, i) => `<div class="step"><h3><small>${num(i)}</small>${step[l]}</h3><p>${step[l + 2]}</p></div>`).join('')}</div></div></section>`
   const questions = `<section id="faq" class="wrap block split"><h2>FAQ</h2><div>${faq.map((q) => `<details><summary>${q[l]}</summary><p>${q[2 + l]}</p></details>`).join('')}</div></section>`
   const back = cta(t('На главную', 'Home'), home, 'line', 'up')
   function casePage(p) {
     const next = projects[(projects.indexOf(p) + 1) % projects.length]
-    return `<article class="case">${cover(p, true)}<div class="wrap block"><div class="projectbody"><p>${p.description[l]}</p>${cta(open + ' ' + p.name, p.link)}</div><div class="tags">${p.tags.map((x) => `<span>${x}</span>`).join('')}</div>
+    return `<article class="case">${cover(p, true)}<div class="wrap block"><div class="projectbody"><p>${p.description[l]}</p><div class="actions">${demo(p)}${cta(open + ' ' + p.name, p.link)}</div></div><div class="tags">${p.tags.map((x) => `<span>${x}</span>`).join('')}</div>
  ${p.sections.map(([ru, en, a, b], i) => `${i === 5 ? `<section class="gallery"><h2>${t('Интерфейсы', 'Interfaces')}</h2><div>${p.screens.map((s) => `<button><img loading="lazy" src="${asset(s[0])}" alt="" data-label="${s[l + 1]}"><span>${s[l + 1]} ${arrow()}</span></button>`).join('')}</div></section>` : ''}${i === 5 && p.video ? `<section class="film"><div><div class="label">IN MOTION</div><h2>${t('От текста к голосу', 'From text to voice')}</h2><p>${t('Ученик переключается между кафе и аэропортом, а затем открывает голосовой режим. Запись экрана без звука.', 'A learner switches between a café and an airport, then opens voice mode. Silent screen recording.')}</p></div><video controls playsinline preload="none" muted poster="${asset(p.screens[2][0])}" src="${asset(p.video)}" aria-label="${t('Демонстрация диалогов', 'Conversation demo')}"></video></section>` : ''}<section class="chapter"><h2><small>${num(i)} / </small>${t(ru, en)}</h2><p>${t(a, b)}</p></section>`).join('')}
- <div class="actions">${cta(open + ' ' + p.name, p.link)}${p === next ? cta(work, link('projects'), 'line') : cta(next.name, home + 'projects/' + next.id + '/', 'line')}</div></div></article>
- <dialog aria-label="${t('Галерея проекта', 'Project gallery')}"><button aria-label="${t('Закрыть', 'Close')}">×</button><img alt=""><button aria-label="${t('Назад', 'Previous')}">←</button><button aria-label="${t('Далее', 'Next')}">→</button></dialog>`
+ <div class="actions">${cta(open + ' ' + p.name, p.link)}${p.id === 'yappo' ? cta(t('Видео в кофейне', 'Café videos'), root + 'yappo/cafe/', 'line') : ''}${p === next ? cta(t('К проектам', 'Back to projects'), link('projects'), 'line') : cta(next.name, home + 'projects/' + next.id + '/', 'line')}</div></div></article>
+ <dialog id="lightbox" aria-label="${t('Галерея проекта', 'Project gallery')}"><button aria-label="${t('Закрыть', 'Close')}">×</button><img alt=""><button aria-label="${t('Назад', 'Previous')}">←</button><button aria-label="${t('Далее', 'Next')}">→</button></dialog>`
   }
   let heading = studio.seo[l],
     desc = lead[l],
     body
   if (!path)
-    body = hero + portfolio() + offerings() + lab + story + forms(l, arrow, privacy, studio) + questions
+    body =
+      hero +
+      portfolio() +
+      offerings() +
+      lab +
+      story +
+      forms(l, arrow, privacy, studio) +
+      questions +
+      (projects.some((p) => p.id === 'yappo') ? trial : '')
   else if (path.startsWith('projects/')) {
     heading = data.name + ' — ' + data.title[l] + ' | VRAEL Studio'
     desc = data.description[l]
-    body = casePage(data)
+    body = casePage(data) + (data.id === 'yappo' ? trial : '')
   } else if (path.startsWith('services/')) {
     heading = data.title[l] + ' | VRAEL Studio'
     desc = data.summary[l]
@@ -136,7 +170,7 @@ export function render(l, path, data) {
   return `<!doctype html><html lang="${l ? 'en' : 'ru'}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">${path === '404.html' ? '<meta name="robots" content="noindex">' : ''}<meta name="theme-color" content="#07080A">
  <title>${heading}</title><meta name="description" content="${desc}"><link rel="canonical" href="${canonical}">${['ru', 'en'].map((a, i) => `<link rel="alternate" hreflang="${a}" href="${studio.url}${i ? 'en/' : ''}${path}">`).join('')}
  <meta property="og:title" content="${heading}"><meta property="og:type" content="website"><meta property="og:locale" content="${t('ru_RU', 'en_US')}"><meta property="og:description" content="${desc}"><meta property="og:url" content="${canonical}"><meta property="og:image" content="${og}"><meta name="twitter:card" content="summary_large_image">
- ${!path ? `<link rel="preload" href="${asset('horizon-small.webp')}" as="image" media="(max-width: 760px)" fetchpriority="high"><link rel="preload" href="${asset('horizon.webp')}" as="image" media="(min-width: 761px)" fetchpriority="high">` : ''}
+ ${!path ? `<link rel="preload" href="${asset('shell-s.webp')}" as="image" media="(max-width: 760px)" fetchpriority="high"><link rel="preload" href="${asset('shell.webp')}" as="image" media="(min-width: 761px)" fetchpriority="high">` : ''}
  <link rel="icon" href="${asset('v.svg')}"><link rel="preload" href="${asset('inter-tight-latin.woff2')}" as="font" type="font/woff2" crossorigin>
  <link rel="preload" href="${asset('onest-latin.woff2')}" as="font" type="font/woff2" crossorigin>
  ${!l ? `<link rel="preload" href="${asset('onest-cyrillic.woff2')}" as="font" type="font/woff2" crossorigin>` : ''}

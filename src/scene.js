@@ -38,35 +38,19 @@ export function environment(renderer) {
   return target
 }
 
-// Sweep a rounded metal ribbon along a tapering, twisted spine.
-// v runs from the foot to the tip, u across the face.
-function ribbon(right, offset, depth, width = 1, shift = 0) {
-  const g = new T.BoxGeometry(2, 2, 2, 22, 64, 5)
-  const pos = g.attributes.position
-  const p = new T.Vector3(),
-    inside = new T.Vector3()
-  const bevel = Math.min(depth * 0.6, width * 0.3, 0.048)
-  const bound = new T.Vector3(width - bevel, 2.4 - bevel, depth - bevel)
-  for (let n = 0; n < pos.count; n++) {
-    p.fromBufferAttribute(pos, n).multiply(new T.Vector3(width, 2.4, depth))
-    inside.copy(p).clamp(bound.clone().negate(), bound)
-    p.sub(inside).normalize().multiplyScalar(bevel).add(inside)
-    const v = p.y / 4.8 + 0.5,
-      u = p.x + shift
-    const bottom = right ? [-0.71 + 0.69 * (1 + u), -2.27] : [-0.976 + 0.38 * u, -1.03 + 0.965 * u]
-    const top = right ? [2.01 + 0.84 * u, 2.34 + 0.09 * u] : [-2.08 + 0.81 * u, 2.07 - 0.08 * u]
-    const spin =
-      (right ? 1 : -1) * ((right ? 0.64 : 0.52) * Math.sin((v - 0.14) * Math.PI * 1.27) - 0.13)
-    const a = offset + p.z + 0.033 * (1 - u * u)
-    const z = a * Math.cos(spin) + 0.66 * u * Math.sin(spin)
-    const x = bottom[0] * (1 - v) + top[0] * v + 0.75 * u * (Math.cos(spin) - 1) - a * Math.sin(spin)
-    const y = bottom[1] * (1 - v) + top[1] * v
-    pos.setXYZ(n, x, y, z)
+// Blender exports the blade stack facing +Z. Individual meshes are kept
+// separate to animate the two wings and swap the surface material in LAB.
+export async function mount(host, state) {
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js')
+  if (state.signal.aborted) return
+  const gltf = await new GLTFLoader().loadAsync(new URL('foil.glb', import.meta.url).href)
+  const parts = gltf.scene.children.slice()
+  const originals = new Set(parts.map((part) => part.material))
+  originals.forEach((material) => material.dispose())
+  if (state.signal.aborted) {
+    parts.forEach((part) => part.geometry.dispose())
+    return
   }
-  g.computeVertexNormals()
-  return g
-}
-export function mount(host, state) {
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' })
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(32, 1, 0.1, 50)
@@ -75,7 +59,7 @@ export function mount(host, state) {
   const env = environment(renderer)
   scene.environment = env.texture
   const metal = (color, roughness) => new T.MeshStandardMaterial({ color, roughness, metalness: 1 })
-  const front = metal(0x8895aa, 0.158),
+  const front = metal(0xa8b5c8, 0.155),
     edge = metal(0x435183, 0.17),
     black = metal(0x414653, 0.29)
   front.onBeforeCompile = (shader) => {
@@ -83,7 +67,7 @@ export function mount(host, state) {
       '#include <beginnormal_vertex>',
       `
    #include <beginnormal_vertex>
-   objectNormal.xy+=vec2(position.x*.155,position.y*.154)*objectNormal.z;
+   objectNormal.xy+=vec2(position.x*.052,position.y*.072)*objectNormal.z;
   `,
     )
     shader.fragmentShader = shader.fragmentShader.replace(
@@ -102,19 +86,15 @@ export function mount(host, state) {
   const wings = [new T.Group(), new T.Group()]
   logo.add(...wings)
 
-  wings.forEach((wing, i) => {
-    const add = (offset, depth, mat, width, shift) => {
-      const part = new T.Mesh(ribbon(!!i, offset, depth, width, shift), mat)
-      wing.add(part)
-      return part
-    }
-    for (let j = 0; j < 7; j++) {
-      add(-0.5 + j * 0.108, 0.048, j === 5 ? light : j === 2 ? black : edge)
-    }
-    add(0.235, 0.015, core, 0.98)
-    add(0.39, 0.1, front)
-    wing.userData.face = wing.children.at(-1)
-  })
+  const surface = { Skin: front, Blue: light, Core: core, Fin: edge, Spine: black }
+  for (const part of parts) {
+    const [side, name] = part.name.split('_')
+    const wing = wings[side === 'Left' ? 0 : 1]
+    const key = name.startsWith('Fin') ? 'Fin' : name
+    part.material = surface[key] || edge
+    if (key === 'Skin') wing.userData.face = part
+    wing.add(part)
+  }
   const resize = () => {
     const size = host.clientWidth
     renderer.setSize(size, size, false)
@@ -184,7 +164,10 @@ export function mount(host, state) {
     const k = reduce || state.staticMode ? 1 : 1 - Math.exp(-delta * 0.007)
     x += (state.x - x) * k
     y += (state.y - y) * k
-    const progress = lab || reduce ? 0 : Math.min(1, scrollY / innerHeight)
+    const progress =
+      lab || reduce
+        ? 0
+        : Math.min(1, Math.max(0, (innerHeight * 0.42 - host.getBoundingClientRect().top) / innerHeight))
     camera.position.z = 12.8 - progress * 1.7 + (lab ? 1 : 0)
     logo.scale.setScalar(1 - 0.12 * progress)
     paint(elapsed, x, y, progress)
