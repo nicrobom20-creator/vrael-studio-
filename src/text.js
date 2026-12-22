@@ -1,0 +1,116 @@
+export const tagline = [
+  'Создаём цифровые продукты, которые выделяются.',
+  'We create digital products that stand out.',
+]
+export const lead = [
+  'Проектируем и разрабатываем сайты, приложения и цифровые сервисы. От первой идеи до запуска и дальнейшего развития.',
+  'We design and develop websites, apps and digital services. From the first idea through launch and ongoing development.',
+]
+export const about = [
+  'Мы объединяем дизайн, технологии и продуктовый подход, чтобы создавать цифровые решения для бизнеса и стартапов. Погружаемся в задачу, продумываем пользовательский опыт и сопровождаем продукт от первых набросков до запуска.',
+  'We bring design, technology and product thinking together for businesses and startups. We study the challenge, shape the experience and guide the product from early sketches to launch.',
+]
+export const nav = [
+  ['projects', 'Проекты', 'Projects'],
+  ['services', 'Услуги', 'Services'],
+  ['studio', 'Студия', 'Studio'],
+  ['process', 'Процесс', 'Process'],
+]
+export const processSteps = [
+  [
+    'Знакомство',
+    'Discovery',
+    'Изучаем задачу, цели бизнеса и пожелания заказчика.',
+    'We discuss the challenge, business goals and expectations.',
+  ],
+  [
+    'Исследование',
+    'Research',
+    'Анализируем аудиторию, конкурентов и особенности продукта.',
+    'We study the audience, competition and product.',
+  ],
+  [
+    'Проектирование',
+    'Architecture',
+    'Создаём архитектуру, пользовательские сценарии и прототипы.',
+    'We build the architecture, user flows and prototypes.',
+  ],
+  [
+    'Дизайн',
+    'Design',
+    'Разрабатываем визуальную концепцию и интерфейс.',
+    'We shape the visual concept and interface.',
+  ],
+  [
+    'Разработка',
+    'Development',
+    'Реализуем функциональность, интеграции и анимации.',
+    'We implement features, integrations and motion.',
+  ],
+  [
+    'Тестирование',
+    'Testing',
+    'Проверяем стабильность, производительность и удобство использования.',
+    'We test reliability, performance and usability.',
+  ],
+  [
+    'Запуск',
+    'Launch',
+    'Подготавливаем продукт к публикации и запускаем его.',
+    'We prepare the product for release and take it live.',
+  ],
+  [
+    'Развитие',
+    'Growth',
+    'Сопровождаем проект, анализируем результаты и внедряем улучшения.',
+    'We support the product, review outcomes and deliver improvements.',
+  ],
+]
+export const faq = [
+  [
+    'С чего начать, если есть только идея?',
+    'Can we start with just an idea?',
+    'Опишите, кому нужен продукт и какую задачу он решает. В конфигураторе выше можно собрать первый бриф, даже если сроки и бюджет ещё неизвестны.',
+    'Tell us who the product is for and what it should do. Use the planner above even if timing and budget are still open.',
+  ],
+  [
+    'Как узнать стоимость и сроки?',
+    'How do I get a quote and timeline?',
+    'Обсудим состав первой версии, интеграции и уровень дизайна. После этого подготовим оценку по этапам, чтобы вы могли выбрать приоритеты.',
+    'We discuss the first release, integrations and design, then estimate each phase to help you set priorities.',
+  ],
+  [
+    'Можно доработать существующий продукт?',
+    'Can you improve an existing product?',
+    'Да. Пришлите ссылку и опишите, что хотите изменить. Начнём с проверки технологии и проблемного сценария.',
+    'Yes. Share the link and tell us what you want to change. We start with the stack and the flow that needs work.',
+  ],
+]
+export const wizard = [
+  [
+    'Какой продукт необходимо создать?',
+    'What are we building?',
+    'Сайт-лендинг|Интернет-магазин|Telegram-бот|Telegram Mini App|Мобильное приложение|AI-сервис|Индивидуальное решение|Многостраничный сайт',
+    'Landing page|Online store|Telegram bot|Telegram Mini App|Mobile app|AI service|Custom solution|Multi-page website',
+  ],
+  [
+    'Какие функции необходимы?',
+    'Which features do you need?',
+    'Личный кабинет|Система авторизации|Онлайн-оплата|Административная панель|Искусственный интеллект|Интеграции|3D-графика|Сложные анимации|Мультиязычность',
+    'Customer portal|Authentication|Payments|Admin dashboard|AI|Integrations|3D graphics|Advanced animation|Multiple languages',
+  ],
+  [
+    'Какой уровень дизайна нужен?',
+    'Which design direction?',
+    'Минималистичный|Индивидуальный|Премиальный|Экспериментальный с 3D и WebGL',
+    'Minimal|Custom|Premium|Experimental with 3D and WebGL',
+  ],
+  [
+    'Желаемые сроки',
+    'Preferred timeline',
+    'До месяца|1–3 месяца|3–6 месяцев|Больше полугода|Обсудим',
+    'Under a month|1–3 months|3–6 months|Over 6 months|Flexible',
+  ],
+  ['Предполагаемый бюджет', 'Expected budget'],
+  ['Контактные данные', 'Contact information'],
+]

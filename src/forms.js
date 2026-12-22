@@ -1,0 +1,49 @@
+import { rates, starting, deal, money } from './pricing.js'
+import { wizard } from './text.js'
+export function forms(l, arrow, privacy, studio) {
+  const t = (r, e) => (l ? e : r)
+  const options = (i) => wizard[i][l + 2].split('|')
+  const inputs = (brief) => `
+ <label>${t('Имя', 'Name')} *<input autocomplete="name" name="name" required pattern=".*\\S.*" maxlength="70"></label>
+ ${brief ? '' : `<label>${t('Компания (необязательно)', 'Company (optional)')}<input name="company" autocomplete="organization" maxlength="85"></label>`}
+ <label>Telegram<input name="telegram" placeholder="@username" pattern="@?[a-zA-Z0-9_]{5,32}" title="${t('От 5 до 32 латинских букв, цифр или знаков _', '5–32 letters, digits or underscores')}" maxlength="33"></label>
+ <label>${t('Электронная почта', 'Email')}<input type="email" name="email" autocomplete="email" maxlength="125"></label>
+ <small class="wide">${t('Укажите Telegram или электронную почту для ответа.', 'Please enter your Telegram or email so we can reply.')}</small>`
+  const budget = `<label>${t('Бюджет', 'Budget')}<input name="budget" maxlength="60" placeholder="${t('Сумма и валюта или «Обсудим»', 'Amount and currency or “Flexible”')}"></label>`
+  const consent = `<label class="wide consent"><input type="checkbox" required name="consent"><span>${t('Соглашаюсь на обработку данных согласно', 'I agree to data processing under the')} <a href="${privacy}" target="_blank">${t('политике конфиденциальности', 'privacy policy')}</a>.</span></label>`
+  const result = `<div class="result wide" hidden><h3>${t('Заявка подготовлена', 'Your brief is ready')}</h3><textarea readonly aria-label="${t('Текст заявки', 'Brief')}" rows="7"></textarea><p>${t('Отправка не подтверждена. Скопируйте текст и отправьте его в Telegram или по почте. Файл приложите в переписке.', 'Delivery not confirmed. Copy your brief and send it via Telegram or email. Attach any files in the conversation.')}</p><div class="actions"><button type="button" class="btn" data-copy="">${t('Копировать', 'Copy')}</button><a class="btn line" href="https://t.me/${studio.telegram}" target="_blank">Telegram ${arrow()}</a><a class="mail" href="mailto:${studio.email}">Email ${arrow()}</a></div></div><output class="wide" aria-live="polite"></output>`
+  const submit = t(
+    studio.endpoint ? 'Отправить заявку' : 'Подготовить заявку',
+    studio.endpoint ? 'Send request' : 'Prepare request',
+  )
+  return `<section class="wrap block" id="brief"><div class="label">06 / PROJECT BUILDER</div><div class="panel">
+ <div class="between"><span>${t('Конфигуратор проекта', 'Project planner')}</span><span id="counter"></span></div><progress max="6" value="1"></progress>
+ <form method="post" id="planner">${wizard
+   .map(
+     (step, i) =>
+       `<fieldset ${i ? 'disabled hidden' : ''}><legend>${step[l]}</legend><div class="${i === 5 ? 'fields' : 'choices'}">${
+         i < 4
+           ? options(i)
+               .map(
+                 (v, n) =>
+                   `<label><input type="${i === 1 ? 'checkbox' : 'radio'}" name="q${i}" value="${n}" ${i === 1 ? '' : 'required'}><span>${v}${i === 0 ? `<b>${starting(n, l)}</b>` : i === 1 ? `<b>+${money(rates.features[n], l)}</b>` : i === 2 ? `<b>×${rates.designFactors[n]}</b>` : ''}</span></label>`,
+               )
+               .join('')
+           : i === 4
+             ? budget
+             : inputs(true) + consent
+       }</div></fieldset>`,
+   )
+   .join('')}
+ <div class="pricebox"><div><strong>${deal(l)}</strong><p>${t('Стартовые цены указаны со скидкой. Дополнения показаны до скидки. Срок согласуем после брифа. Расходы на домен, хостинг и платные API считаются отдельно.', 'Starting prices include the discount. Add-ons are listed before discount. We agree the schedule after reviewing your brief. Domain, hosting and paid APIs are separate.')}</p></div><div id="estimate" aria-live="polite"></div></div>
+ <div class="actions"><button type="button" class="btn line" id="back" >${t('Назад', 'Back')}</button><button class="btn" id="next" data-submit="${submit}"></button></div>${result}</form></div></section>
+ <section class="wrap block split" id="contact"><div><div class="label">07 / CONTACT</div><h2>${t('Давайте создадим что-то выдающееся.', 'Let’s create something exceptional.')}</h2><p>${t('Расскажите о своей идее. Мы поможем превратить её в работающий цифровой продукт.', 'Tell us about your idea. We’ll help you turn it into a working digital product.')}</p><a class="mail" href="https://t.me/${studio.telegram}" target="_blank">@${studio.telegram} ${arrow()}</a><br><a href="#brief" class="rate">${t('Рассчитать стоимость', 'Get an estimate')} ${arrow('up')}</a></div>
+ <form method="post" class="fields" id="request">${inputs(false)}<label>${t('Тип проекта', 'Project type')} *<select name="product" required><option value="">${t('Выберите', 'Choose')}</option>${options(
+   0,
+ )
+   .map((v, i) => `<option value="${i}">${v}</option>`)
+   .join('')}</select></label>${budget}
+ <label class="wide">${t('Описание задачи', 'Project details')} *<textarea rows="3" required maxlength="1700" name="task"></textarea></label>
+ <label class="wide file">${t('Прикрепить ТЗ', 'Attach brief')} · PDF / DOCX / TXT · 5 MB<input type="file" name="file" accept=".pdf,.docx,.txt"></label>${consent}
+ <button class="btn wide">${submit} ${arrow()}</button>${result}</form></section>`
+}

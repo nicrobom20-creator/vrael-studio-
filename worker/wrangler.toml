@@ -1,0 +1,10 @@
+name = "vrael-contact"
+main = "worker.js"
+compatibility_date = "2025-08-01"
+[vars]
+ORIGIN = "https://nicrobom20-creator.github.io"
+
+[[ratelimits]]
+name = "RATE"
+namespace_id = "32104"
+simple = { limit = 5, period = 60 }
