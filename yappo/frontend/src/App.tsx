@@ -148,6 +148,20 @@ export function App() {
         <Suspense fallback={<Splash label="Собираем карту…" />}>
           <Onboarding />
         </Suspense>
+        <AnimatePresence>
+          {toast && (
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              role="status"
+              aria-live="polite"
+              className="flat-card fixed inset-x-6 bottom-24 z-[70] px-4 py-3 text-center text-sm font-bold leading-snug"
+            >
+              {toast}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     );
   }

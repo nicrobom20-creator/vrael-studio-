@@ -30,6 +30,12 @@
   background: linear-gradient(180deg, #8cffb4, #38db83);
   box-shadow: 0 5px 0 #17884a, 0 12px 26px rgba(56, 219, 131, 0.28);
 }
+.night .gold-btn:disabled,
+.night .flat-btn:disabled {
+  opacity: 0.6;
+  box-shadow: none;
+  cursor: not-allowed;
+}
 .night .choice-btn,
 .night .field,
 .night .tile-token {
@@ -37,6 +43,12 @@
   color: #f3f5ff;
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: none;
+}
+.night .choice-btn.choice-on {
+  background: rgba(107, 245, 160, 0.16);
+  border-color: #6bf5a0;
+  color: #f3f5ff;
+  box-shadow: 0 0 0 1px rgba(107, 245, 160, 0.35);
 }
 .night .flat-nav {
   width: calc(100% - 28px);

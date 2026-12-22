@@ -192,8 +192,11 @@ export function Onboarding() {
   async function beginFirstLesson(trial: boolean) {
     setBusy(true);
     try {
-      haptic("light");
-    sessionStorage.setItem("yappo_first_lesson", "1");
+      try {
+        sessionStorage.setItem("yappo_first_lesson", "1");
+      } catch {
+        /* ignore restricted storage */
+      }
       if (!localStorage.getItem("yappo_token")) {
         if (readInitData()) {
           const auth = await api<{ token: string; user: User }>("/api/auth/telegram", {
@@ -305,8 +308,8 @@ export function Onboarding() {
   }
 
   return (
-    <div className="onboard-night relative min-h-dvh overflow-hidden">
-      <div className="relative z-10 flex min-h-dvh flex-col px-4 pb-8 pt-[max(16px,env(safe-area-inset-top))]">
+    <div className="onboard-night relative min-h-[var(--tg-viewport-stable-height,100dvh)] overflow-hidden">
+      <div className="relative z-10 flex min-h-[var(--tg-viewport-stable-height,100dvh)] flex-col px-4 pb-[calc(28px+env(safe-area-inset-bottom))] pt-[max(16px,env(safe-area-inset-top))]">
         <div className="flex items-end gap-3">
           <div className="h-28 w-24 shrink-0">
             <Companion mascot={mascotNow} pose={phase === "results" ? "celebrate" : "wave"} />
@@ -355,7 +358,13 @@ export function Onboarding() {
           {phase === "time" && (
             <div className="grid grid-cols-2 gap-2">
               {MINUTES.map((value) => (
-                <button key={value} type="button" onClick={() => setMinutes(value)} className={`choice-btn px-3 py-3 ${minutes === value ? "choice-on" : ""}`}>
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={minutes === value}
+                  onClick={() => { haptic("select"); setMinutes(value); }}
+                  className={`choice-btn px-3 py-3 ${minutes === value ? "choice-on" : ""}`}
+                >
                   {value === 60 ? "1 час и более" : `${value} мин`}
                 </button>
               ))}
@@ -436,7 +445,7 @@ export function Onboarding() {
           {phase === "langs" && <GoldButton onClick={() => setPhase("goal")}>Дальше</GoldButton>}
           {phase === "goal" && <GoldButton onClick={() => setPhase("level")}>Дальше</GoldButton>}
           {phase === "level" && <GoldButton onClick={() => setPhase("time")}>Дальше</GoldButton>}
-          {phase === "time" && <GoldButton disabled={busy} onClick={() => void beginFirstLesson(false)}>Начать первый урок</GoldButton>}
+          {phase === "time" && <GoldButton disabled={busy} onClick={() => void beginFirstLesson(false)}>{busy ? "Открываем урок…" : "Начать первый урок"}</GoldButton>}
           {phase === "langs" && (
             <button type="button" className="text-sm text-cream/60" disabled={busy} onClick={() => void beginFirstLesson(false)}>Пропустить</button>
           )}
