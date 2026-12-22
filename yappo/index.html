@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yappo • Английский в городе</title>
+<meta name="description" content="Три разговора на английском. Попробуй ответить бариста, найти дорогу и встретиться с другом. Без регистрации.">
+<meta property="og:title" content="For here or to go? • Yappo">
+<meta property="og:description" content="Английский в городе. Пройди три коротких диалога и проверь себя.">
+<meta property="og:image" content="https://nicrobom20-creator.github.io/vrael-studio-/yappo/cover.jpg">
+<meta name="theme-color" content="#111435">
+<link rel="icon" href="yappo.webp">
+<style>
+@font-face{font-family:Onest;src:url(onest-latin-wght-normal.woff2);font-weight:100 900;font-display:swap}
+@font-face{font-family:Onest;src:url(onest-cyrillic-wght-normal.woff2);font-weight:100 900;font-display:swap;unicode-range:U+0400-04FF}
+*{box-sizing:border-box}
+body{margin:0;color:#fffbef;background:radial-gradient(ellipse at 68% 40%,#534495 0,transparent 58%),linear-gradient(160deg,#0e153b,#272459 58%,#ab607e);min-height:100svh;font:500 17px/1.35 Onest,Arial,sans-serif;display:grid;place-items:center}
+#night{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:-1}
+#night i{border-radius:100%;position:absolute;background:#fff2c5;box-shadow:0 0 7px #ffffdb}
+.moon{position:absolute;width:min(17vw,136px);aspect-ratio:1;border-radius:100%;right:9%;top:9%;background:linear-gradient(135deg,#fffadc,#ffc455);box-shadow:0 0 65px #ffcd7570}
+.city{position:absolute;inset:auto 0 0;height:32%;display:flex;align-items:end}
+.city span{flex:1;background:#131732;padding:8px 6px 0}
+.city b{display:block;height:100%;background:repeating-linear-gradient(90deg,transparent 0 4px,#131732 4px 11px),repeating-linear-gradient(0deg,#ffcf7055 0 6px,transparent 6px 16px)}
+main{width:min(94vw,480px);padding:16px 0 24px}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{margin:0 8px 12px;font-size:14px}
+.logo{font-size:30px;font-weight:900;letter-spacing:-1.6px;color:#ffdc76}
+section{padding:clamp(16px,5vw,26px);border:1px solid #ffffff36;background:#121635f7;border-radius:30px;box-shadow:0 24px 60px #060e2959}
+.row{justify-content:flex-start;gap:4px}
+.row img{width:26%;margin-left:-3%;transform-origin:50% 90%}
+@media(prefers-reduced-motion:no-preference){.row img{animation:hi 3.8s ease-in-out infinite}}
+@keyframes hi{26%{transform:rotate(6deg) translateY(-4px)}50%{transform:rotate(-4deg)}}
+small{font-size:14px;color:#ffda74}
+h1{font-size:clamp(22px,6.6vw,32px);line-height:1.12;letter-spacing:-.7px;margin:6px 0}
+p{margin:12px 0}
+button,.cta{border:1px solid #ffffff35;background:#292d54;color:inherit;width:100%;border-radius:16px;padding:14px 16px;text-align:left;cursor:pointer;font:inherit;font-weight:650;display:block;text-decoration:none}
+button:focus-visible,a:focus-visible{outline:3px solid white;outline-offset:3px}
+button:enabled:hover{border-color:#ffdc76}
+button:disabled{cursor:default}
+.yes{background:#16483f;border-color:#76edb3}
+.no{background:#562c48;border-color:#fd9e93}
+#answers{display:grid;gap:9px}
+#note{font-size:16px}
+.cta{margin-top:14px;text-align:center;background:linear-gradient(#ffdf87,#ffc150);color:#171531;font-weight:800;border-color:#ffdd6b}
+#next{margin-top:12px;text-align:center}
+footer{justify-content:center;margin-top:16px;font-size:14px}
+footer a{color:inherit;text-underline-offset:4px}
+[hidden]{display:none}
+@media(max-width:800px){.moon{opacity:.18}}
+</style>
+</head>
+<body>
+<div id="night" aria-hidden="true"><div class="moon"></div><div class="city"></div></div>
+<main>
+<header><span class="logo">Yappo</span><strong>Английский в городе</strong></header>
+<section>
+<div class="row"><img alt="" src="yappo.webp" width="100"><div><small id="stage"></small><h1 id="line" tabindex="-1" lang="en">For here or to go?</h1></div></div>
+<p id="task">Ты в кофейне. Как ответить, что берёшь кофе с собой?</p>
+<div id="answers"></div>
+<p id="note" role="status"></p>
+<button hidden id="next"></button>
+<noscript>Для мини-теста включи JavaScript или перейди в Telegram.</noscript>
+<a class="cta" href="https://t.me/YappoLang_Bot?start=ad_studio">Открыть Yappo в Telegram</a>
+</section>
+<footer><a href="https://t.me/share/url?url=https%3A%2F%2Fnicrobom20-creator.github.io%2Fvrael-studio-%2Fyappo%2F&amp;text=Как%20заказать%20кофе%20с%20собой%20по-английски%3F">Поделиться тестом</a> · <a href="../">VRAEL Studio</a></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+for(let n=1;n<87;n++){
+ const star=document.createElement('i');
+ star.style.cssText='left:'+n*71%100+'%;top:'+n*n*17%83+'%;width:'+(n%3+1)+'px;aspect-ratio:1';
+ $('night').append(star);
+}
+for(let n=1;n<=19;n++){
+ const house=document.createElement('span');
+ house.style.height=(20+n*37%78)+'%';
+ house.append(document.createElement('b'));
+ document.querySelector('.city').append(house);
+}
+const quiz=[
+ ['Кофейня','For here or to go?','Ты в кофейне. Как ответить, что берёшь кофе с собой?',[
+ ['To go, please.','«С собой, пожалуйста». В кофейне to go значит «с собой».'],
+ ['For here, please.','For here значит «здесь». Если уходишь с кофе, скажи «To go, please».'],
+ ['No sugar, please.','No sugar значит «без сахара». Чтобы взять кофе с собой, скажи «To go, please».']]],
+ ['Метро','Do you need directions?','Тебе предлагают помочь с дорогой. Как спросить, где ближайшая станция метро?',[
+ ['Where’s the nearest subway station?','Nearest значит «ближайшая». В США метро часто называют subway.'],
+ ['When’s the next train?','When значит «когда». О месте спрашивают с помощью where.'],
+ ['How much is a ticket?','How much — вопрос о цене. Для поиска станции пригодится where.']]],
+ ['Встреча','Are you here yet?','Друг уже в парке. Ты ещё в пути. Как сказать, что будешь через пять минут?',[
+ ['I’ll be there in five minutes.','In five minutes значит «через пять минут». I’ll — сокращение от I will.'],
+ ['I’ve been here for five minutes.','Так говорят, если уже ждут пять минут. «Через пять минут» — in five minutes.'],
+ ['I got here five minutes ago.','Ago значит «назад». Если ты ещё в пути, скажи «I’ll be there in five minutes».']]]
+];
+let index=0,score=0;
+function show(){
+ const [scene,line,task,answers]=quiz[index];
+ $('stage').textContent=scene+'  ·  '+(index+1)+' / '+quiz.length;
+ $('line').textContent=line;
+ $('task').textContent=task;
+ $('note').textContent='';
+ $('next').hidden=true;
+ $('answers').replaceChildren();
+ const order=answers.map((_,i)=>i);
+ for(let i=order.length-1;i>0;i--){
+  const j=Math.floor(Math.random()*(i+1));
+  [order[i],order[j]]=[order[j],order[i]];
+ }
+ let done=false;
+ const buttons=answers.map(([label,why],i)=>{
+  const button=document.createElement('button');
+  button.lang='en';
+  button.textContent=label;
+  button.onclick=()=>{
+   if(done)return;
+   done=true;
+   if(i===0)score++;
+   buttons.forEach(b=>b.disabled=true);
+   button.className='no';
+   buttons[0].className='yes';
+   buttons[0].textContent='+ '+answers[0][0];
+   const last=index===quiz.length-1;
+   $('note').textContent=(i?'Подходящий ответ — «'+answers[0][0]+'». ':'Верно! ')+why+(last?' Твой результат — '+score+' из '+quiz.length+'.':'');
+   $('next').textContent=last?'Пройти ещё раз':'Следующая ситуация →';
+   $('next').hidden=false;
+  };
+  return button;
+ });
+ order.forEach(i=>$('answers').append(buttons[i]));
+}
+$('next').onclick=()=>{
+ if(++index===quiz.length){index=0;score=0}
+ show();
+ $('line').focus();
+};
+show();
+</script>
+</body>
+</html>

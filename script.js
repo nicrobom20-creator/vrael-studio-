@@ -24,6 +24,7 @@
     "hero.lead": "Telegram bots, landing pages, websites, and&nbsp;AI assistants. Precise, fast, and turnkey.",
     "hero.ctaBook": "Book a consultation",
     "hero.ctaCase": "See the work",
+    "hero.yappo": "Yappo · English quiz in Russian",
     "hero.spec1l": "Telegram bot",
     "hero.spec1v": "from $60",
     "hero.spec2l": "First results",
