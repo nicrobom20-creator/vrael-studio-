@@ -1,7 +1,7 @@
 import { rates, starting } from './pricing.js'
 import { studio, services, projects } from './config.js'
 import { lead, about, nav, processSteps, faq } from './text.js'
-import { mark, arrow, letters, signature } from './graphics.js'
+import { mark, arrow, letters, star } from './graphics.js'
 import { forms } from './forms.js'
 const num = (n) => String(n + 1).padStart(2, '0')
 const root = new URL(studio.url).pathname
@@ -23,7 +23,7 @@ export function render(l, path, data) {
   const lang = `<a class="lang" href="${alt}" hreflang="${t('en', 'ru')}" aria-label="RU / EN — ${t('English', 'Русский')}"><b>RU</b> / <b>EN</b></a>`
   const navlinks = nav.map(([id, ...n]) => `<a href="${link(id)}">${n[l]}</a>`).join('')
   const header = `<header class="wrap between">${brand}<nav>${navlinks}</nav><div class="right">${lang}${cta(t('Связаться', 'Contact'), link('contact'), 'line')}<button class="burger" aria-controls="menu" aria-expanded="false" aria-label="${t('Меню', 'Menu')}"><i></i><i></i></button></div></header>
- <nav id="menu" hidden>${navlinks}<a href="${link('lab')}">VRAEL LAB</a>${cta()}</nav>`
+ <nav id="menu" hidden>${navlinks}<a href="${link('brief')}">${t('Рассчитать стоимость', 'Get an estimate')}</a><a href="${link('lab')}">VRAEL LAB</a>${cta()}</nav>`
   const footer = `<footer><div class="wrap"><div class="between">${brand}${lang}<a class="top" href="#top">${t('Наверх', 'Back to top')} ${arrow('up')}</a></div>
  <div class="footgrid"><div>${navlinks}</div><div><a href="${link('lab')}">VRAEL LAB</a><a href="${link('brief')}">${t('Конфигуратор', 'Project planner')}</a><a href="${link('contact')}">${talk}</a></div>
  <div><a href="https://t.me/${studio.telegram}" target="_blank">Telegram ${arrow()}</a><a href="https://t.me/${studio.channel}" target="_blank">${t('Канал студии', 'Studio channel')} ${arrow()}</a>${studio.socials.map((s) => `<a href="${s.url}">${s.name}</a>`).join('')}<span><a href="mailto:${studio.email}">${studio.email}</a><button type="button" class="copy" aria-label="${t('Копировать почту', 'Copy email')}" data-copy="${studio.email}">⧉</button></span></div>${metal('endArt')}</div>
@@ -33,30 +33,24 @@ export function render(l, path, data) {
     `<div class="heading"><div><div class="label">${label}</div><h2>${h}</h2></div>${text ? `<p>${text}</p>` : ''}</div>`
   const hero = `<div id="intro" hidden><div>${mark.replace('<path', '<defs><linearGradient id="silver" x2="1" y2="1"><stop stop-color="#fff"/><stop offset=".5" stop-color="#7489a3"/><stop offset=".7" stop-color="white"/><stop offset="1" stop-color="#4169ff"/></linearGradient></defs><path')}<span>VRAEL STUDIO</span><progress max="2" value="0"></progress></div><button>${t('Пропустить', 'Skip')} ${arrow()}</button></div>
  <section class="hero">
- <div class="stage wrap">
+  <div class="stage wrap">
+   <div class="portal">
+     <div class="vault">
+      <picture><source media="(max-width:760px)" srcset="${asset('arc-s.webp')}"><img fetchpriority="high" src="${asset('arc.webp')}" width="1280" height="1280" alt="" class="arc"></picture>
+      <div class="atmosphere"></div>
+      <div class="reflection" aria-hidden="true"></div>
+      <div class="emblem">${metal('heroArt')}</div>
+     </div>
+     <button class="rotate-logo" aria-label="${t('Повернуть объёмный знак V', 'Rotate 3D logo')}" type="button"></button>
+   </div>
    <div class="mast">
-    <h1 aria-label="VRAEL Studio">${signature}</h1>
-    <p>${t('Проектируем и разрабатываем сайты, приложения и сервисы с ИИ.', 'We design and build websites, apps and AI services.')}</p>
-    <div class="actions">${cta()}
-     <button class="reel"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="23" fill="none" stroke="currentColor"/><path d="M20 17L31 24L20 31Z" fill="currentColor"/></svg><span>Showreel</span><small>00:16</small></button>
-    </div>
+     <h1 aria-label="VRAEL Studio"><span>VR<i>A</i>EL${star}</span> <span>STUDIO</span></h1>
+     <p>${t('Создаём сайты, приложения и&nbsp;Telegram Mini&nbsp;Apps для бизнеса.', 'We design and build websites, mobile apps and Telegram Mini Apps.')}</p>
+     <div class="actions">${cta()}${cta(work, link('projects'), 'line', 'down')}</div>
    </div>
-   <div class="helmet">
-    <div class="shell">
-      <picture><source media="(max-width:760px)" srcset="${asset('shell-s.webp')}"><img fetchpriority="high" src="${asset('shell.webp')}" width="1280" height="1280" class="exterior" alt="${t('Гоночный шлем VRAEL с синим визором', 'VRAEL racing helmet with a blue visor')}"></picture>
-      <div class="visor"></div>
-      <img class="xray" alt="" width="1280" height="1280" data-file="${asset('scan.webp')}" data-small="${asset('scan-s.webp')}">
-      <div class="scope"></div>
-    </div>
-    <button class="scan" type="button" aria-pressed="false" aria-label="${t('X-Ray — рентген шлема', 'X-Ray — helmet')}">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15M1 12H23"/></svg>
-    X-Ray <span></span></button>
-   </div>
-   <div class="meta between">
-    <a class="line" href="#projects">${arrow('down')}${work}</a>
-    <button class="sound" aria-pressed="false"><span class="wave">${[6, 14, 20, 9, 16, 22, 12, 6].map((n, i) => `<i style="height:${n}px;animation-delay:-${i * 0.23}s"></i>`).join('')}</span><span>${t('Звук выкл', 'Sound off')}</span></button>
-   </div>
- </div></section>
+   <div class="meta between"><button class="reel"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="23" fill="none" stroke="currentColor"/><path d="M20 17L31 24L20 31Z" fill="currentColor"/></svg><span>Showreel</span><small>00:16</small></button><a href="#projects" aria-label="${t('Листать к проектам', 'Scroll to work')}">${arrow('down')}</a><button class="sound" aria-pressed="false"><span class="wave">${[6, 14, 20, 9, 16, 22, 12, 6].map((n, i) => `<i style="height:${n}px;animation-delay:-${i * 0.23}s"></i>`).join('')}</span><span>${t('Звук выкл', 'Sound off')}</span></button></div>
+  </div>
+ </section>
  <dialog id="reel" aria-label="VRAEL Studio Showreel"><button aria-label="${t('Закрыть', 'Close')}">×</button><video controls playsinline preload="none" src="${asset('reel.mp4')}" aria-label="VRAEL Studio Showreel"></video></dialog>
  `
   function cover(p, large = false) {
@@ -77,7 +71,7 @@ export function render(l, path, data) {
     <div role="status" class="feedback"></div><button hidden class="continue"></button></div>
   </dialog>`
   function portfolio() {
-    return `<section class="wrap block" id="projects">${title('01 / WORK', t('Избранные проекты', 'Selected work'))}
+    return `<section class="wrap block" id="projects"><div class="workhead"><h2>${t('Избранные проекты', 'Selected work')}</h2><span aria-hidden="true">01</span></div>
     ${projects
       .map(
         (p) => `<article><a class="project" href="${home}projects/${p.id}/">${cover(p)}</a>
@@ -94,7 +88,7 @@ export function render(l, path, data) {
       ? `<a href="${link('brief')}" class="rate" data-product="${rates.serviceProduct[s.id]}">${starting(rates.serviceProduct[s.id], l)} ${arrow('down')}</a>`
       : ''
   function offerings() {
-    return `<section class="wrap block" id="services">${title('02 / EXPERTISE', t('Что мы создаём', 'What we build'))}<div class="split"><div class="display">${sculpture(services[0].id)}</div><div>${services.map((s, i) => `<div class="service" data-id="${s.id}"><button aria-expanded="${!i}"><small>${num(i)}</small>${s.title[l]}<span>+</span></button><div class="expand"><div><p>${s.summary[l]}</p>${rate(s)}<a class="more" href="${home}services/${s.id}/">${t('Подробнее', 'Explore')} ${arrow()}</a></div></div></div>`).join('')}</div></div></section>`
+    return `<section class="wrap block" id="services">${title('02 / EXPERTISE', t('Что мы создаём', 'What we build'))}<a href="#brief" class="fees">${t('Рассчитать стоимость', 'Get an estimate')} ${rates.discount ? `<span>−${rates.discount}%</span>` : ''} ${arrow('down')}</a><div class="split"><div class="display">${sculpture(services[0].id)}</div><div>${services.map((s, i) => `<div class="service" data-id="${s.id}"><button aria-expanded="${!i}"><small>${num(i)}</small>${s.title[l]}<span>+</span></button><div class="expand"><div><p>${s.summary[l]}</p>${rate(s)}<a class="more" href="${home}services/${s.id}/">${t('Подробнее', 'Explore')} ${arrow()}</a></div></div></div>`).join('')}</div></div></section>`
   }
   const lab = `<section id="lab" class="wrap block">${title('03 / INTERACTIVE', 'VRAEL LAB')}<div class="labstage"><div class="readout" aria-hidden="true">V—02 / <span>TITANIUM</span></div>
  <div class="experiment" data-lenis-prevent-touch tabindex="0" role="group" aria-label="${t('Вращение стрелками клавиатуры или перетаскиванием', 'Rotate with arrow keys or drag')}">${metal('labArt')}<div class="dust"></div></div>
@@ -103,7 +97,7 @@ export function render(l, path, data) {
  <label>${t('Отражения', 'Reflections')}<input type="range" id="exposure" min="35" max="190" value="100"></label>
  <div class="buttons"><button id="particles" aria-pressed="false">${t('Частицы', 'Particles')}</button><button id="typefx" aria-pressed="false">Aa</button><button id="reset">${t('Сброс', 'Reset')}</button></div>
  </div><span class="hint">${t('Вращайте объект мышью, касанием или стрелками', 'Drag or use arrow keys to rotate')}</span></div></section>`
-  const story = `<section class="wrap block" id="studio"><div class="detailPlate" aria-hidden="true"></div>${title('04 / STUDIO', t('О студии', 'The studio'))}<p>${about[l]}</p><div class="skills">${['Strategy', 'Design', 'Development', 'Artificial Intelligence', 'Motion', 'Engineering'].map((x, i) => `<span style="--i:${i}">${x}</span>`).join('')}${metal('heroArt studioArt')}</div></section>
+  const story = `<section class="wrap block" id="studio"><div class="detailPlate" aria-hidden="true"></div>${title('04 / STUDIO', t('О студии', 'The studio'))}<p>${about[l]}</p><div class="skills">${['Strategy', 'Design', 'Development', 'Artificial Intelligence', 'Motion', 'Engineering'].map((x, i) => `<span style="--i:${i}">${x}</span>`).join('')}${metal('studioArt')}</div></section>
  <section class="wrap block" id="process">${title('05 / WORKFLOW', t('Процесс работы', 'Our process'))}<div class="split"><div class="display build-stage"><div class="phase" aria-hidden="true">01 / 08</div>${sculpture('process')}</div><div>${processSteps.map((step, i) => `<div class="step"><h3><small>${num(i)}</small>${step[l]}</h3><p>${step[l + 2]}</p></div>`).join('')}</div></div></section>`
   const questions = `<section id="faq" class="wrap block split"><h2>FAQ</h2><div>${faq.map((q) => `<details><summary>${q[l]}</summary><p>${q[2 + l]}</p></details>`).join('')}</div></section>`
   const back = cta(t('На главную', 'Home'), home, 'line', 'up')
@@ -170,11 +164,11 @@ export function render(l, path, data) {
   return `<!doctype html><html lang="${l ? 'en' : 'ru'}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">${path === '404.html' ? '<meta name="robots" content="noindex">' : ''}<meta name="theme-color" content="#07080A">
  <title>${heading}</title><meta name="description" content="${desc}"><link rel="canonical" href="${canonical}">${['ru', 'en'].map((a, i) => `<link rel="alternate" hreflang="${a}" href="${studio.url}${i ? 'en/' : ''}${path}">`).join('')}
  <meta property="og:title" content="${heading}"><meta property="og:type" content="website"><meta property="og:locale" content="${t('ru_RU', 'en_US')}"><meta property="og:description" content="${desc}"><meta property="og:url" content="${canonical}"><meta property="og:image" content="${og}"><meta name="twitter:card" content="summary_large_image">
- ${!path ? `<link rel="preload" href="${asset('shell-s.webp')}" as="image" media="(max-width: 760px)" fetchpriority="high"><link rel="preload" href="${asset('shell.webp')}" as="image" media="(min-width: 761px)" fetchpriority="high">` : ''}
+ ${!path ? `<link rel="preload" href="${asset('arc-s.webp')}" as="image" media="(max-width: 760px)" fetchpriority="high"><link rel="preload" href="${asset('arc.webp')}" as="image" media="(min-width: 761px)" fetchpriority="high">` : ''}
  <link rel="icon" href="${asset('v.svg')}"><link rel="preload" href="${asset('inter-tight-latin.woff2')}" as="font" type="font/woff2" crossorigin>
  <link rel="preload" href="${asset('onest-latin.woff2')}" as="font" type="font/woff2" crossorigin>
  ${!l ? `<link rel="preload" href="${asset('onest-cyrillic.woff2')}" as="font" type="font/woff2" crossorigin>` : ''}
- <link rel="stylesheet"  href="${asset('site.css')}">
+ <link rel="stylesheet"  href="${asset('site.css?v=4')}">
  <script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': data?.screens ? 'CreativeWork' : data ? 'Service' : path ? 'WebPage' : 'Organization', name: path ? heading : 'VRAEL Studio', url: canonical, description: desc, image: og, ...(!path ? { email: studio.email, sameAs: ['https://t.me/' + studio.channel] } : {}) })}</script>
- <script type="module" src="${asset('main.js')}"></script></head><body id="top">${header}<main>${body}</main>${footer}</body></html>`
+ <script type="module" src="${asset('main.js?v=4')}"></script></head><body id="top">${header}<main>${body}</main>${footer}</body></html>`
 }

@@ -51,7 +51,7 @@ await sharp('assets/titan.webp')
   .webp({ quality: 90 })
   .toFile(dir + 'titan-small.webp')
 for (const [id, title, img] of [
-  ['studio', 'VRAEL', 'shell.webp'],
+  ['studio', 'VRAEL', 'titan.webp'],
   ['yappo', 'YAPPO', 'gamesy.webp'],
 ]) {
   const pic = await sharp('assets/' + img)

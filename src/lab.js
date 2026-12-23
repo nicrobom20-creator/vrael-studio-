@@ -2,7 +2,15 @@ import { studio } from './config.js'
 const one = (s) => document.querySelector(s)
 export function scene(host, lab, reduce, signal) {
   const defaults = { x: 0, y: 0, material: 0, hue: '#4169ff', level: 1 }
-  const state = { ...defaults, lab, reduce, signal, dpr: studio.motion.maxPixelRatio }
+  const state = {
+    ...defaults,
+    progress: 0,
+    spin: 0,
+    lab,
+    reduce,
+    signal,
+    dpr: studio.motion.maxPixelRatio,
+  }
   function update() {
     if (state.redraw) return state.redraw()
     if (!lab) return
@@ -56,31 +64,7 @@ export function scene(host, lab, reduce, signal) {
   )
   io.observe(host)
   signal.addEventListener('abort', () => io.disconnect())
-  if (!lab) {
-    if (!reduce) {
-      window.addEventListener(
-        'pointermove',
-        (e) => {
-          if (e.pointerType !== 'mouse') return
-          const { top, bottom } = host.getBoundingClientRect()
-          if (top > innerHeight || bottom < 0) return
-          state.x = (e.clientX / innerWidth - 0.5) * 0.27
-          state.y = (e.clientY / innerHeight - 0.5) * 0.18
-          host.style.transform = 'translate(' + state.x * 42 + 'px,' + state.y * 40 + 'px)'
-        },
-        { signal },
-      )
-      document.addEventListener(
-        'pointerleave',
-        () => {
-          state.x = state.y = 0
-          host.style.transform = ''
-        },
-        { signal },
-      )
-    }
-    return
-  }
+  if (!lab) return state
   const box = one('.experiment'),
     stage = one('.labstage'),
     dust = one('.dust')

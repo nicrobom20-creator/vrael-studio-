@@ -106,9 +106,10 @@ export async function mount(host, state) {
       -0.18 + x + 0.09 * Math.sin(t * 0.44) + s * 0.87,
       0.046 + 0.025 * Math.sin(t * 0.67) - 0.3 * s,
     )
-    wings[0].position.x = -s * 0.85
-    wings[1].position.x = s * 0.85
-    wings[0].rotation.y = s * 0.8
+    wings[0].position.x = -s * 1.65
+    wings[1].position.x = s * 1.65
+    wings[0].rotation.y = -s * 1.25
+    wings[1].rotation.y = s * 0.76
     scene.environmentRotation.y = 0.14 * Math.sin(t * 0.52) + s
     renderer.render(scene, camera)
   }
@@ -164,13 +165,9 @@ export async function mount(host, state) {
     const k = reduce || state.staticMode ? 1 : 1 - Math.exp(-delta * 0.007)
     x += (state.x - x) * k
     y += (state.y - y) * k
-    const progress =
-      lab || reduce
-        ? 0
-        : Math.min(1, Math.max(0, (innerHeight * 0.42 - host.getBoundingClientRect().top) / innerHeight))
-    camera.position.z = 12.8 - progress * 1.7 + (lab ? 1 : 0)
-    logo.scale.setScalar(1 - 0.12 * progress)
-    paint(elapsed, x, y, progress)
+    const progress = lab || reduce ? 0 : state.progress
+    camera.position.z = lab ? 13.8 : 12.8 - progress * 2.3
+    paint(elapsed, x + state.spin, y, progress)
     if (!host.classList.contains('live')) host.classList.add('live')
     if (delta > 53 && ++low === 18) {
       renderer.setPixelRatio(Math.min(renderer.getPixelRatio(), 600 / host.clientWidth))

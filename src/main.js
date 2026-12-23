@@ -1,7 +1,7 @@
 import { studio } from './config.js'
 import { setupForms } from './brief.js'
 import { scene } from './lab.js'
-import { optics } from './optics.js'
+import { directHero } from './hero.js'
 import { lesson } from './lesson.js'
 const one = (s) => document.querySelector(s),
   all = (s) => [...document.querySelectorAll(s)]
@@ -36,7 +36,7 @@ function intro() {
       duration: repeat ? 110 : 310,
       easing: 'ease-in',
     }).onfinish = () => (curtain.hidden = true)
-    all('.mast h1 > svg > g').forEach((el, i) =>
+    all('.mast h1 > span').forEach((el, i) =>
       el.animate(
         [
           { opacity: 0, transform: 'translateY(25%)' },
@@ -56,12 +56,12 @@ function intro() {
   addEventListener('scroll', close, { once: true })
   addEventListener('keydown', close, { once: true })
   Promise.allSettled(
-    [document.fonts.ready, one('.exterior').decode()].map((p) => p.finally(() => bar.value++)),
+    [document.fonts.ready, one('.heroArt img').decode()].map((p) => p.finally(() => bar.value++)),
   ).then(() => setTimeout(close, Math.max(0, duration - 310 - performance.now())))
   setTimeout(close, 1350)
 }
 intro()
-if (one('.helmet')) optics(one('.helmet'), reduce, signal)
+
 let lenis
 if (!reduce && fine)
   import('lenis').then(({ default: Lenis }) => {
@@ -195,12 +195,19 @@ if (reel) {
     reel.showModal()
     film.play().catch(() => {})
   }
-  reel.onclose = () => {
+  const stopFilm = () => {
     film.pause()
     film.currentTime = 0
   }
+  reel.oncancel = stopFilm
+  reel.onclose = () => {
+    if (!reel.open && !film.paused) stopFilm()
+  }
   reel.onclick = (e) => {
-    if (e.target !== film) reel.close()
+    if (e.target !== film) {
+      stopFilm()
+      reel.close()
+    }
   }
 }
 const cards = all('.service')
@@ -243,7 +250,7 @@ cards.forEach((card) => {
   }
 })
 if (one('.heroArt')) {
-  scene(one('.heroArt'), false, reduce, signal)
+  directHero(one('.hero'), scene(one('.heroArt'), false, reduce, signal), reduce, signal)
   scene(one('.labArt'), true, reduce, signal)
 }
 const visibility = new IntersectionObserver((entries) => {
@@ -292,7 +299,7 @@ if (!reduce) {
         if (entry.isIntersecting) {
           const el = entry.target
           reveal.unobserve(el)
-          if (el.matches('.heading h2,.manifest p')) {
+          if (el.matches('.heading h2')) {
             el.setAttribute('aria-label', el.textContent)
             const words = el.textContent.split(' ')
             el.replaceChildren()
@@ -322,8 +329,8 @@ if (!reduce) {
     { threshold: 0.05 },
   )
   signal.addEventListener('abort', () => reveal.disconnect())
-  all('.manifest p,.heading h2,.cover,.gallery button,.chapter,.panel,.step,.inside h1,details').forEach(
-    (el) => reveal.observe(el),
+  all('.heading h2,.gallery button,.chapter,.panel,.step,.inside h1,details').forEach((el) =>
+    reveal.observe(el),
   )
   all('details').forEach(
     (el) =>
@@ -373,23 +380,6 @@ if (!reduce) {
         fill: 'both',
       })
     }
-    all('.mast h1 > svg > g').forEach((el, i) =>
-      motion(
-        el,
-        [
-          { transform: 'none' },
-          { transform: 'translate(' + (i ? 1 : -1) * 76 + 'px,-20%)', opacity: 0 },
-        ],
-        'exit 0%',
-        'exit 58%',
-      ),
-    )
-    motion(
-      one('.helmet'),
-      [{ transform: 'none' }, { transform: 'translateY(12%) rotate(5deg)' }],
-      'exit 0%',
-      'exit 100%',
-    )
     motion(one('.near'), [{ translate: '-13% 16%' }, { translate: '0 0' }])
     motion(one('.far'), [{ translate: '15% -22%' }, { translate: '0 0' }])
     motion(
