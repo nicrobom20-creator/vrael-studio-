@@ -3,8 +3,8 @@
 export const rates = {
   currency: 'RUB',
   discount: 30,
-  products: [8000, 20000, 5000, 15000, 35000, 10000, null, 15000],
-  features: [3000, 1500, 2500, 4000, 4000, 2000, 4500, 2500, 1500],
+  products: [6400, 16000, 4000, 12000, 28000, 8000, null, 12000],
+  features: [2400, 1200, 2000, 3200, 3200, 1600, 3600, 2000, 1200],
   designFactors: [1, 1.25, 1.5, 2],
   deadlineFactors: [1, 1, 1, 1, 1],
   days: [],

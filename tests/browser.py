@@ -177,7 +177,7 @@ with sync_playwright() as pw:
         planner.locator('[name=consent]').check()
         p.locator('#next').click()
         brief=planner.locator('.result textarea').input_value()
-        assert 'Интернет-магазин' in brief and 'Система авторизации, Административная панель' in brief and 'Обсудим' in brief and 'скидка 30%' in brief and '22' in brief,brief
+        assert 'Интернет-магазин' in brief and 'Система авторизации, Административная панель' in brief and 'Обсудим' in brief and 'скидка 30%' in brief and '17 850 ₽' in ' '.join(brief.split()),brief
         p.locator('footer .top').click()
         assert p.evaluate('scrollY')==0
         print("forms OK",w,flush=True)
