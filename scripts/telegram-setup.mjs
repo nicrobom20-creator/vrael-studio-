@@ -1,35 +1,50 @@
-// Do not log request URLs, Bot API errors, chat contents, IDs or secret values.
-const token = process.env.BOT_TOKEN?.trim()
-async function telegram(method, body = {}) {
-  const response = await fetch('https://api.telegram.org/bot' + token + '/' + method, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(12000),
-    redirect: 'error',
-  })
-  const data = await response.json()
-  if (!response.ok || !data.ok) throw new Error()
-  return data.result
-}
-async function check() {
-  console.log('Worker credentials configured:', process.env.HAS_WORKER_CREDENTIALS === 'true')
-  if (!token) return console.log('::warning::Set VRAEL_BOT_TOKEN in Actions secrets.')
-  const bot = await telegram('getMe')
-  if (bot.username?.toLowerCase() !== 'vraelstudio_bot') {
-    return console.log('::warning::The configured token does not match @vraelstudio_bot.')
+// Runs only on the trusted main branch. Never output Telegram responses, IDs or request URLs.
+import { appendFileSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
+import { studio } from '../src/config.js'
+import { booking, callTelegram } from '../worker/telegram.js'
+
+export async function setup(env, notify, output) {
+  const token = env.BOT_TOKEN?.trim()
+  if (!token) return notify('Set VRAEL_BOT_TOKEN in Actions secrets. Direct booking is available.')
+  if (!/^\d{5,16}:[A-Za-z0-9_-]{30,}$/.test(token))
+    return notify('Expected a Telegram BotFather token in VRAEL_BOT_TOKEN.')
+  const api = (method, body) => callTelegram(token, method, body)
+  const bot = await api('getMe')
+  if (bot.username?.toLowerCase() !== studio.bot)
+    return notify('Token belongs to a different bot. No changes made.')
+  const info = await api('getWebhookInfo')
+  const cf = env.CLOUDFLARE_API_TOKEN && env.CLOUDFLARE_ACCOUNT_ID
+  if (info.url && !cf)
+    return notify('Existing Telegram webhook left in place. Check Worker configuration.')
+  if (cf) {
+    const { installWorker } = await import('./install-worker.mjs')
+    const endpoint = await installWorker(env, info.url, api, notify)
+    if (endpoint) output('endpoint', endpoint)
+    else if (info.url) return
+  } else {
+    notify('Without Worker hosting, bookings use a Telegram draft. Chat forwarding is off.')
   }
-  console.log('Verified @vraelstudio_bot')
-  const info = await telegram('getWebhookInfo')
-  if (info.url) return console.log('Webhook already registered. No changes made.')
-  // Read only. No offset means that no updates are acknowledged.
-  const updates = await telegram('getUpdates', { timeout: 0 })
-  const owner = updates.some(({message: m}) =>
-    m?.chat?.type === 'private' && m.chat.id === m.from?.id &&
-    m.from.username?.toLowerCase() === 'vraelstudio' && /^\/start( |$)/.test(m.text))
-  console.log('Owner started the bot in pending updates:', owner)
+  await api('setChatMenuButton', { menu_button: { type: 'web_app', ...booking } })
+  const menu = await api('getChatMenuButton')
+  if (menu.web_app?.url !== booking.web_app.url) throw new Error()
+  output('menu', 'true')
+  const description = await api('getMyDescription')
+  if (!description.description) {
+    await api('setMyDescription', {
+      description:
+        'VRAEL Studio • сайты, приложения и Telegram-боты. Нажмите «Старт», затем «Записаться» внизу чата. Выберите услугу, предложите время и отправьте заявку. Для связи напрямую — @vraelstudio.',
+    })
+  }
 }
-check().catch(() => {
-  console.log('::error::Bot API verification failed. Check token and bot configuration.')
-  process.exitCode = 1
-})
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const warn = (msg) => console.log('::warning::' + msg)
+  setup(process.env, warn, (key, value) => {
+    appendFileSync(process.env.GITHUB_OUTPUT, key + '=' + value + '\n')
+    console.log('::notice::Verified Telegram ' + key)
+  }).catch(() =>
+    warn(
+      'Telegram setup incomplete. Verify credentials and service status. Direct chat remains available.',
+    ),
+  )
+}

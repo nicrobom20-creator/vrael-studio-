@@ -2,6 +2,12 @@ import { wizard } from './text.js'
 import { rates, estimate, money } from './pricing.js'
 import { studio } from './config.js'
 
+// A consultation is a request. Slots are confirmed by the studio, not by the browser.
+export function validAppointment(day, time, now = Date.now()) {
+  const stamp = Date.parse(day + 'T' + time + ':00+03:00')
+  return Number.isFinite(stamp) && stamp > now
+}
+
 export function setupForms(l, track, reduce) {
   const t = (ru, en) => (l ? en : ru)
   const options = (i) => wizard[i][l + 2].split('|')
@@ -12,9 +18,12 @@ export function setupForms(l, track, reduce) {
     email: 'Email',
     budget: t('Бюджет', 'Budget'),
     task: t('Задача', 'Details'),
+    note: t('Тема консультации', 'Topic'),
   }
   for (const form of document.forms) {
     const one = (s) => form.querySelector(s)
+    const endpoint = form.dataset.endpoint
+    const booking = form.id === 'booking'
     const planner = form.id === 'planner',
       steps = [...form.querySelectorAll('fieldset')]
     const next = one('#next'),
@@ -112,9 +121,13 @@ export function setupForms(l, track, reduce) {
     const telegram = one('[name=telegram]'),
       email = one('[name=email]'),
       task = one('[name=task]'),
-      file = one('[name=file]')
+      file = one('[name=file]'),
+      day = one('[name=day]'),
+      time = one('[name=time]')
+    if (booking) day.min = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10)
     form.addEventListener('input', (e) => {
       updateQuote()
+      if (booking) time.setCustomValidity('')
       if (!started) {
         started = true
         track('form_start')
@@ -136,7 +149,20 @@ export function setupForms(l, track, reduce) {
       save()
     })
     function format() {
-      const lines = [t('Заявка VRAEL Studio', 'VRAEL Studio brief')]
+      const lines = [
+        booking
+          ? t('Запись на консультацию VRAEL Studio', 'VRAEL Studio consultation')
+          : t('Заявка VRAEL Studio', 'VRAEL Studio brief'),
+      ]
+      if (booking)
+        lines.push(
+          t('Удобное время', 'Preferred time') +
+            ' — ' +
+            day.value +
+            ' ' +
+            time.value +
+            t(' МСК', ' UTC+3'),
+        )
       if (planner) {
         const selected = picks()
         const names = t(
@@ -174,6 +200,11 @@ export function setupForms(l, track, reduce) {
         transition()
         return
       }
+      if (booking && !validAppointment(day.value, time.value)) {
+        time.setCustomValidity(t('Выберите будущее время по Москве.', 'Choose a future time in UTC+3.'))
+        time.reportValidity()
+        return
+      }
       if (!telegram.value && !email.value) {
         telegram.setCustomValidity(
           t('Укажите Telegram или электронную почту.', 'Enter Telegram or email.'),
@@ -181,20 +212,24 @@ export function setupForms(l, track, reduce) {
         telegram.reportValidity()
         return
       }
+      if (form.getAttribute('aria-busy') === 'true') return
       const message = format()
       if (planner) track('planner_complete')
       function fallback() {
         result.hidden = false
         one('.result textarea').value = message
+        one('.send-tg').href = 'https://t.me/' + studio.telegram + '?text=' + encodeURIComponent(message)
         one('.result .mail').href =
           'mailto:' + studio.email + '?subject=VRAEL%20Studio&body=' + encodeURIComponent(message)
+        result.focus({ preventScroll: true })
         result.scrollIntoView({ block: 'nearest', behavior: reduce ? 'instant' : 'smooth' })
       }
-      if (!studio.endpoint) {
+      if (!endpoint) {
         fallback()
         return
       }
       result.hidden = true
+      form.setAttribute('aria-busy', 'true')
       const body = new FormData()
       body.set('message', message)
       if (file?.files.length) body.set('file', file.files[0])
@@ -202,7 +237,7 @@ export function setupForms(l, track, reduce) {
       controls.forEach((el) => (el.disabled = true))
       status.textContent = t('Отправка…', 'Sending…')
       try {
-        const response = await fetch(studio.endpoint, {
+        const response = await fetch(endpoint, {
           method: 'POST',
           body,
           signal: AbortSignal.timeout(25000),
@@ -215,10 +250,12 @@ export function setupForms(l, track, reduce) {
           step = 0
           transition(false)
         }
-        status.textContent = t(
-          'Заявка отправлена в Telegram студии.',
-          'Delivered to the studio Telegram chat.',
-        )
+        status.textContent = booking
+          ? t(
+              'Заявка доставлена. Дождитесь подтверждения времени от студии.',
+              'Request delivered. The studio will confirm the time.',
+            )
+          : t('Заявка отправлена в Telegram студии.', 'Delivered to the studio Telegram chat.')
         try {
           sessionStorage.removeItem(key)
         } catch {}
@@ -229,6 +266,7 @@ export function setupForms(l, track, reduce) {
         )
         fallback()
       } finally {
+        form.removeAttribute('aria-busy')
         controls.forEach((el) => (el.disabled = false))
         if (planner) steps.forEach((s, i) => (s.disabled = i !== step))
       }

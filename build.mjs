@@ -4,6 +4,13 @@ import sharp from 'sharp'
 import { studio, projects, services } from './src/config.js'
 import { render } from './src/pages.js'
 
+// The public build accepts only the verified menu flag and the Worker origin.
+studio.botReady = process.env.VRAEL_BOT_READY === 'true'
+if (process.env.VRAEL_ENDPOINT) {
+  if (!/^https:\/\/vrael-contact\.[a-z0-9-]+\.workers\.dev$/.test(process.env.VRAEL_ENDPOINT))
+    throw Error('Invalid Worker URL')
+  studio.endpoint = process.env.VRAEL_ENDPOINT
+}
 const dir = 'dist/assets/'
 await rm('dist', { recursive: true, force: true })
 await cp('assets', dir, { recursive: true })
@@ -71,6 +78,7 @@ for (const l of [0, 1]) {
   for (const [path, item] of [
     [''],
     ['privacy/'],
+    ['book/'],
     ...projects.map((p) => ['projects/' + p.id + '/', p]),
     ...services.map((s) => ['services/' + s.id + '/', s]),
   ]) {

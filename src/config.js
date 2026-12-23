@@ -2,6 +2,7 @@ export const studio = {
   url: 'https://nicrobom20-creator.github.io/vrael-studio-/',
   email: 'vraelstudio@gmail.com',
   telegram: 'vraelstudio',
+  bot: 'vraelstudio_bot',
   channel: 'vraelstudio1',
   endpoint: '', // HTTPS URL of the deployed Worker
   socials: [],

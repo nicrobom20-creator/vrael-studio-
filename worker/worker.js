@@ -1,7 +1,9 @@
+import { webhook } from './telegram.js'
 // Deploy separately. Only the public endpoint URL belongs in src/config.js.
 const limit = 5 * 1024 * 1024
 export default {
   async fetch(request, env) {
+    if (new URL(request.url).pathname === '/telegram') return webhook(request, env)
     const origin = request.headers.get('Origin')
     if (!env.ORIGIN || origin !== env.ORIGIN) return new Response(null, { status: 403 })
     const headers = {
@@ -62,10 +64,14 @@ export default {
             ]),
           )
         }
-      } else body.set('text', message)
+      } else {
+        body.set('text', message)
+        body.set('link_preview_options', '{"is_disabled":true}')
+      }
       const r = await fetch('https://api.telegram.org/bot' + env.BOT_TOKEN + '/' + action, {
         method: 'POST',
         body,
+        redirect: 'error',
         signal: AbortSignal.timeout(20000),
       })
       return reply(r.ok && (await r.json()).ok === true ? 200 : 502)

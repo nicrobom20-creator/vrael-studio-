@@ -17,7 +17,7 @@ with sync_playwright() as pw:
     for w,h in sizes:
         p=browser.new_page(viewport={"width":w,"height":h},reduced_motion="reduce")
         observe(p)
-        for route in ["","en/","projects/yappo/","services/web/","privacy/"]:
+        for route in ["","en/","projects/yappo/","services/web/","book/","privacy/"]:
             p.goto(base+route)
             p.evaluate("document.fonts.ready")
             assert p.evaluate("document.documentElement.scrollWidth <= innerWidth"),(w,route)
@@ -177,7 +177,7 @@ with sync_playwright() as pw:
         planner.locator('[name=consent]').check()
         p.locator('#next').click()
         brief=planner.locator('.result textarea').input_value()
-        assert 'Интернет-магазин' in brief and 'Система авторизации, Административная панель' in brief and 'Обсудим' in brief and 'скидка 30%' in brief and '8 925 ₽' in ' '.join(brief.split()),brief
+        assert 'Интернет-магазин' in brief and 'Система авторизации, Административная панель' in brief and 'Обсудим' in brief and 'скидка 30%' in brief and '9 275 ₽' in ' '.join(brief.split()),brief
         p.locator('footer .top').click()
         assert p.evaluate('scrollY')==0
         print("forms OK",w,flush=True)

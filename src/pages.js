@@ -25,7 +25,7 @@ export function render(l, path, data) {
   const header = `<header class="wrap between">${brand}<nav>${navlinks}</nav><div class="right">${lang}${cta(t('Связаться', 'Contact'), link('contact'), 'line')}<button class="burger" aria-controls="menu" aria-expanded="false" aria-label="${t('Меню', 'Menu')}"><i></i><i></i></button></div></header>
  <nav id="menu" hidden>${navlinks}<a href="${link('brief')}">${t('Рассчитать стоимость', 'Get an estimate')}</a><a href="${link('lab')}">VRAEL LAB</a>${cta()}</nav>`
   const footer = `<footer><div class="wrap"><div class="between">${brand}${lang}<a class="top" href="#top">${t('Наверх', 'Back to top')} ${arrow('up')}</a></div>
- <div class="footgrid"><div>${navlinks}</div><div><a href="${link('lab')}">VRAEL LAB</a><a href="${link('brief')}">${t('Конфигуратор', 'Project planner')}</a><a href="${link('contact')}">${talk}</a></div>
+ <div class="footgrid"><div>${navlinks}</div><div><a href="${link('lab')}">VRAEL LAB</a><a href="${link('brief')}">${t('Конфигуратор', 'Project planner')}</a><a href="${link('contact')}">${talk}</a><a href="${home}book/">${t('Консультация', 'Consultation')}</a></div>
  <div><a href="https://t.me/${studio.telegram}" target="_blank">Telegram ${arrow()}</a><a href="https://t.me/${studio.channel}" target="_blank">${t('Канал студии', 'Studio channel')} ${arrow()}</a>${studio.socials.map((s) => `<a href="${s.url}">${s.name}</a>`).join('')}<span><a href="mailto:${studio.email}">${studio.email}</a><button type="button" class="copy" aria-label="${t('Копировать почту', 'Copy email')}" data-copy="${studio.email}">⧉</button></span></div>${metal('endArt')}</div>
  <div class="massive" aria-hidden="true">${letters('VRAEL')}</div><div class="between"><span>© ${new Date().getFullYear()} VRAEL Studio</span><a href="${privacy}">${t('Политика конфиденциальности', 'Privacy policy')}</a></div></div></footer>
  <div id="toast" role="status"></div><div class="pointer" aria-hidden="true"></div>`
@@ -121,7 +121,14 @@ export function render(l, path, data) {
       forms(l, arrow, privacy, studio) +
       questions +
       (projects.some((p) => p.id === 'yappo') ? trial : '')
-  else if (path.startsWith('projects/')) {
+  else if (path === 'book/') {
+    heading = t('Запись на консультацию', 'Book a consultation') + ' | VRAEL Studio'
+    desc = t(
+      'Обсудите свой проект с VRAEL Studio. Выберите услугу, дату и время по Москве.',
+      'Discuss your project with VRAEL Studio. Choose a service and suggest a date and time.',
+    )
+    body = forms(l, arrow, privacy, studio, true)
+  } else if (path.startsWith('projects/')) {
     heading = data.name + ' — ' + data.title[l] + ' | VRAEL Studio'
     desc = data.description[l]
     body = casePage(data) + (data.id === 'yappo' ? trial : '')
@@ -137,19 +144,19 @@ export function render(l, path, data) {
     desc = t('Как VRAEL Studio обрабатывает заявки.', 'How VRAEL Studio handles enquiries.')
     body = `<section class="wrap inside"><h1>${heading}</h1>${(l
       ? [
-          'VRAEL Studio uses your name, contact information, project details and optional attachment to respond and prepare an estimate. Please do not include sensitive information.',
+          'VRAEL Studio uses your name, contact information, preferred appointment time, project details and optional attachment to respond and prepare an estimate. Please do not include sensitive information.',
           'Draft text stays in session storage until the tab closes. Files are not stored in the draft. The site remembers that you have seen the introduction.',
           studio.endpoint
             ? 'On submission, the server forwards your request and optional file to the studio via Telegram Bot API.'
-            : 'Preparing a brief keeps the information on your device. You choose whether to send it through Telegram or email. Attach files in that conversation.',
+            : 'Drafts stay on your device until you open a chat or email. The link contains your draft and can appear in the browser history. Press Send in the app to deliver it. Attach files there.',
           'Telegram and your mail provider process messages under their own terms. We retain enquiries during our discussion and remove them when no longer needed unless retention is required by law. GitHub Pages may log technical requests. Contact us for access, correction, erasure or withdrawal of consent.',
         ]
       : [
-          'VRAEL Studio использует имя, контактные данные, описание проекта и приложенный файл для ответа на запрос и подготовки оценки. Не передавайте конфиденциальные сведения.',
+          'VRAEL Studio использует имя, контактные данные, удобное время, описание проекта и приложенный файл для ответа на запрос и подготовки оценки. Не передавайте конфиденциальные сведения.',
           'Текст черновика хранится в браузере до закрытия вкладки. Файлы в черновике не сохраняются. Сайт запоминает просмотр заставки.',
           studio.endpoint
             ? 'При отправке сервер передаёт заявку и вложение студии через Telegram Bot API.'
-            : 'При подготовке заявки данные остаются на вашем устройстве. Вы самостоятельно решаете, отправлять ли их через Telegram или почту. Вложение добавьте в переписке.',
+            : 'Черновик остаётся на устройстве до открытия чата или письма. Текст передаётся в ссылке и может сохраниться в истории браузера. Для доставки нажмите «Отправить» в приложении. Вложение добавьте в переписке.',
           'Telegram и почтовый сервис обрабатывают сообщения по своим правилам. Мы храним заявки на время обсуждения и удаляем, когда они больше не нужны, если закон не требует иного. GitHub Pages может вести технические журналы запросов. Для доступа, исправления, удаления данных или отзыва согласия напишите нам.',
         ]
     )
@@ -168,7 +175,7 @@ export function render(l, path, data) {
  <link rel="icon" href="${asset('v.svg')}"><link rel="preload" href="${asset('inter-tight-latin.woff2')}" as="font" type="font/woff2" crossorigin>
  <link rel="preload" href="${asset('onest-latin.woff2')}" as="font" type="font/woff2" crossorigin>
  ${!l ? `<link rel="preload" href="${asset('onest-cyrillic.woff2')}" as="font" type="font/woff2" crossorigin>` : ''}
- <link rel="stylesheet"  href="${asset('site.css?v=4')}">
+ <link rel="stylesheet"  href="${asset('site.css?v=7')}">
  <script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': data?.screens ? 'CreativeWork' : data ? 'Service' : path ? 'WebPage' : 'Organization', name: path ? heading : 'VRAEL Studio', url: canonical, description: desc, image: og, ...(!path ? { email: studio.email, sameAs: ['https://t.me/' + studio.channel] } : {}) })}</script>
- <script type="module" src="${asset('main.js?v=6')}"></script></head><body id="top">${header}<main>${body}</main>${footer}</body></html>`
+ <script type="module" src="${asset('main.js?v=7')}"></script></head><body id="top">${header}<main>${body}</main>${footer}</body></html>`
 }
