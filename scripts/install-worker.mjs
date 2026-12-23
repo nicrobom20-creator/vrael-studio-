@@ -103,7 +103,7 @@ export async function installWorker(env, currentURL, api, notify) {
     commands: [
       { command: 'start', description: 'Меню VRAEL Studio' },
       { command: 'book', description: 'Запись на консультацию' },
-      { command: 'prices', description: 'Стартовые цены' },
+      { command: 'prices', description: 'Как согласовать стоимость' },
     ],
   })
   return endpoint

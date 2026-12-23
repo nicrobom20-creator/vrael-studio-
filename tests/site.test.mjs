@@ -1,7 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import worker from '../worker/worker.js'
-import { estimate } from '../src/pricing.js'
 import { render } from '../src/pages.js'
 import { projects, services, studio } from '../src/config.js'
 const send = (text = 'Hello', file, ext = 'pdf', extra = {}, origin = 'https://test.invalid') => {
@@ -38,15 +37,21 @@ test('Both languages and all configured routes', () => {
     }
   }
 })
-test('Launch pricing and no fabricated custom quotes', () => {
-  assert.deepEqual(estimate([0, [], 0, 4]), { subtotal: 3000, savings: 900, total: 2100 })
-  const startingPrices = [2100, 5880, 1050, 4410, 10290, 2940, null, 4200]
-  startingPrices.forEach((price, product) => {
-    assert.equal(estimate([product, [], 0, 4])?.total ?? null, price)
-  })
-  assert.equal(estimate([1, [1, 3], 1, 1]).total, 9275)
-  assert.equal(estimate([6, [0], 0, 4]), null)
-  assert.equal(estimate([0, [98], 0, 4]), null)
+test('Negotiated pricing only, including the booking form and service pages', () => {
+  for (const l of [0, 1]) {
+    const pages = [
+      render(l, ''),
+      render(l, 'book/'),
+      ...services.map((s) => render(l, 'services/' + s.id + '/', s)),
+    ]
+    for (const html of pages) {
+      assert(html.includes(l ? 'Price by agreement' : 'Цена договорная'))
+      assert.doesNotMatch(
+        html,
+        /₽|\bRUB\b|скидк|discount|Рассчитать стоимость|Get an estimate|id="estimate"|×\d/i,
+      )
+    }
+  }
 })
 test('Worker rejects invalid submissions', async () => {
   assert.equal((await send('hi', null, 'txt', {}, 'https://unknown.invalid')).status, 403)

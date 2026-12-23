@@ -554,22 +554,22 @@ body {
 #services .heading {
   margin-bottom: 1.55em;
 }
+.fees,
+.booking .terms,
+.inside .terms,
+#contact .terms {
+  color: var(--ice);
+  font-weight: 500;
+}
 .fees {
-  display: flex;
-  align-items: center;
-  width: fit-content;
-  gap: 0.7em;
-  color: #d9e3ff;
-  min-height: 44px;
   margin-bottom: 1.65em;
   font-size: clamp(16px, 1.3vw, 26px);
 }
-.fees span {
-  color: white;
-  background: #2e50db;
-  border-radius: 0.28em;
-  font-size: 0.81em;
-  padding: 0.22em 0.55em;
+.booking .terms {
+  margin-top: 0.75em;
+}
+#contact .terms {
+  margin-bottom: 0;
 }
 .direct {
   margin-top: 1.65em;

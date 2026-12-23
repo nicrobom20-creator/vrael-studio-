@@ -1,6 +1,5 @@
 import { studio } from '../src/config.js'
-import { starting } from '../src/pricing.js'
-import { wizard } from '../src/text.js'
+import { pricing, pricingDetails } from '../src/pricing.js'
 
 export const booking = { text: 'Записаться', web_app: { url: studio.url + 'book/' } }
 
@@ -17,15 +16,10 @@ export async function callTelegram(token, method, body = {}) {
   return data.result
 }
 
-function priceList() {
-  const products = wizard[0][2].split('|')
-  return products.map((name, i) => name + ' — ' + starting(i, 0)).join('\n')
-}
-
 const menu = {
   inline_keyboard: [
     [booking],
-    [{ text: 'Рассчитать стоимость', url: studio.url + '#brief' }],
+    [{ text: 'Заполнить бриф', url: studio.url + '#brief' }],
     [{ text: 'Написать студии', url: 'https://t.me/' + studio.telegram }],
   ],
 }
@@ -64,7 +58,7 @@ export async function webhook(request, env) {
     if (['/start', '/help', '/book', '/prices'].includes(command)) {
       const intro =
         command === '/prices'
-          ? priceList() + '\n\nДополнительные функции рассчитываем отдельно.'
+          ? pricing[0] + '. ' + pricingDetails[0]
           : 'VRAEL Studio\n\nВыберите услугу, дату и время по Москве через «Записаться». Мы подтвердим встречу в переписке.\n\nМожно отправить сюда описание проекта или файл. Бот передаст сообщение и ссылку для ответа студии.\n' +
             studio.url +
             'privacy/'

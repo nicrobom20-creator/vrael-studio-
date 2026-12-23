@@ -1,6 +1,6 @@
-import { rates, starting } from './pricing.js'
+import { pricing } from './pricing.js'
 import { studio, services, projects } from './config.js'
-import { lead, about, nav, processSteps, faq } from './text.js'
+import { lead, about, nav, processSteps, faq, serviceProduct } from './text.js'
 import { mark, arrow, letters, star } from './graphics.js'
 import { forms } from './forms.js'
 const num = (n) => String(n + 1).padStart(2, '0')
@@ -23,9 +23,9 @@ export function render(l, path, data) {
   const lang = `<a class="lang" href="${alt}" hreflang="${t('en', 'ru')}" aria-label="RU / EN — ${t('English', 'Русский')}"><b>RU</b> / <b>EN</b></a>`
   const navlinks = nav.map(([id, ...n]) => `<a href="${link(id)}">${n[l]}</a>`).join('')
   const header = `<header class="wrap between">${brand}<nav>${navlinks}</nav><div class="right">${lang}${cta(t('Связаться', 'Contact'), link('contact'), 'line')}<button class="burger" aria-controls="menu" aria-expanded="false" aria-label="${t('Меню', 'Menu')}"><i></i><i></i></button></div></header>
- <nav id="menu" hidden>${navlinks}<a href="${link('brief')}">${t('Рассчитать стоимость', 'Get an estimate')}</a><a href="${link('lab')}">VRAEL LAB</a>${cta()}</nav>`
+ <nav id="menu" hidden>${navlinks}<a href="${link('brief')}">${t('Заполнить бриф', 'Fill out a brief')}</a><a href="${link('lab')}">VRAEL LAB</a>${cta()}</nav>`
   const footer = `<footer><div class="wrap"><div class="between">${brand}${lang}<a class="top" href="#top">${t('Наверх', 'Back to top')} ${arrow('up')}</a></div>
- <div class="footgrid"><div>${navlinks}</div><div><a href="${link('lab')}">VRAEL LAB</a><a href="${link('brief')}">${t('Конфигуратор', 'Project planner')}</a><a href="${link('contact')}">${talk}</a><a href="${home}book/">${t('Консультация', 'Consultation')}</a></div>
+ <div class="footgrid"><div>${navlinks}</div><div><a href="${link('lab')}">VRAEL LAB</a><a href="${link('brief')}">${t('Бриф', 'Project brief')}</a><a href="${link('contact')}">${talk}</a><a href="${home}book/">${t('Консультация', 'Consultation')}</a></div>
  <div><a href="https://t.me/${studio.telegram}" target="_blank">Telegram ${arrow()}</a><a href="https://t.me/${studio.channel}" target="_blank">${t('Канал студии', 'Studio channel')} ${arrow()}</a>${studio.socials.map((s) => `<a href="${s.url}">${s.name}</a>`).join('')}<span><a href="mailto:${studio.email}">${studio.email}</a><button type="button" class="copy" aria-label="${t('Копировать почту', 'Copy email')}" data-copy="${studio.email}">⧉</button></span></div>${metal('endArt')}</div>
  <div class="massive" aria-hidden="true">${letters('VRAEL')}</div><div class="between"><span>© ${new Date().getFullYear()} VRAEL Studio</span><a href="${privacy}">${t('Политика конфиденциальности', 'Privacy policy')}</a></div></div></footer>
  <div id="toast" role="status"></div><div class="pointer" aria-hidden="true"></div>`
@@ -83,12 +83,12 @@ export function render(l, path, data) {
     id !== 'process'
       ? `<div class="sculpt object" aria-hidden="true" data-mode="${id}"><img width="960" height="960" loading="lazy" src="${asset(id + '-obj.webp')}" alt=""></div>`
       : `<div class="sculpt" data-mode="${id}" aria-hidden="true">${Array.from({ length: 8 }, (_, i) => `<i style="--i:${i}"></i>`).join('')}</div>`
-  const rate = (s) =>
-    s.id in rates.serviceProduct
-      ? `<a href="${link('brief')}" class="rate" data-product="${rates.serviceProduct[s.id]}">${starting(rates.serviceProduct[s.id], l)} ${arrow('down')}</a>`
+  const briefLink = (s) =>
+    s.id in serviceProduct
+      ? `<a href="${link('brief')}" class="rate" data-product="${serviceProduct[s.id]}">${t('Заполнить бриф', 'Fill out a brief')} ${arrow('down')}</a>`
       : ''
   function offerings() {
-    return `<section class="wrap block" id="services">${title('02 / EXPERTISE', t('Что мы создаём', 'What we build'))}<a href="#brief" class="fees">${t('Рассчитать стоимость', 'Get an estimate')} ${rates.discount ? `<span>−${rates.discount}%</span>` : ''} ${arrow('down')}</a><div class="split"><div class="display">${sculpture(services[0].id)}</div><div>${services.map((s, i) => `<div class="service" data-id="${s.id}"><button aria-expanded="${!i}"><small>${num(i)}</small>${s.title[l]}<span>+</span></button><div class="expand"><div><p>${s.summary[l]}</p>${rate(s)}<a class="more" href="${home}services/${s.id}/">${t('Подробнее', 'Explore')} ${arrow()}</a></div></div></div>`).join('')}</div></div></section>`
+    return `<section class="wrap block" id="services">${title('02 / EXPERTISE', t('Что мы создаём', 'What we build'))}<p class="fees">${pricing[l]}</p><div class="split"><div class="display">${sculpture(services[0].id)}</div><div>${services.map((s, i) => `<div class="service" data-id="${s.id}"><button aria-expanded="${!i}"><small>${num(i)}</small>${s.title[l]}<span>+</span></button><div class="expand"><div><p>${s.summary[l]}</p>${briefLink(s)}<a class="more" href="${home}services/${s.id}/">${t('Подробнее', 'Explore')} ${arrow()}</a></div></div></div>`).join('')}</div></div></section>`
   }
   const lab = `<section id="lab" class="wrap block">${title('03 / INTERACTIVE', 'VRAEL LAB')}<div class="labstage"><div class="readout" aria-hidden="true">V—02 / <span>TITANIUM</span></div>
  <div class="experiment" data-lenis-prevent-touch tabindex="0" role="group" aria-label="${t('Вращение стрелками клавиатуры или перетаскиванием', 'Rotate with arrow keys or drag')}">${metal('labArt')}<div class="dust"></div></div>
@@ -135,7 +135,7 @@ export function render(l, path, data) {
   } else if (path.startsWith('services/')) {
     heading = data.title[l] + ' | VRAEL Studio'
     desc = data.summary[l]
-    body = `<section class="wrap inside split"><div><div class="label">${data.stack}</div><h1>${data.title[l]}</h1><p>${desc}</p><p>${data.detail[l]}</p>${rate(data)}<div class="actions">${cta()}${cta(t('Собрать бриф', 'Create a brief'), link('brief'), 'line')}</div></div><div class="display">${sculpture(data.id)}</div></section><div class="wrap related">${services
+    body = `<section class="wrap inside split"><div><div class="label">${data.stack}</div><h1>${data.title[l]}</h1><p>${desc}</p><p>${data.detail[l]}</p><p class="terms">${pricing[l]}</p><div class="actions">${cta()}${cta(t('Заполнить бриф', 'Fill out a brief'), link('brief'), 'line')}</div></div><div class="display">${sculpture(data.id)}</div></section><div class="wrap related">${services
       .filter((s) => s !== data)
       .map((s) => `<a href="${home}services/${s.id}/">${s.title[l]} ${arrow()}</a>`)
       .join('')}</div>`
@@ -175,7 +175,7 @@ export function render(l, path, data) {
  <link rel="icon" href="${asset('v.svg')}"><link rel="preload" href="${asset('inter-tight-latin.woff2')}" as="font" type="font/woff2" crossorigin>
  <link rel="preload" href="${asset('onest-latin.woff2')}" as="font" type="font/woff2" crossorigin>
  ${!l ? `<link rel="preload" href="${asset('onest-cyrillic.woff2')}" as="font" type="font/woff2" crossorigin>` : ''}
- <link rel="stylesheet"  href="${asset('site.css?v=7')}">
+ <link rel="stylesheet"  href="${asset('site.css?v=8')}">
  <script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': data?.screens ? 'CreativeWork' : data ? 'Service' : path ? 'WebPage' : 'Organization', name: path ? heading : 'VRAEL Studio', url: canonical, description: desc, image: og, ...(!path ? { email: studio.email, sameAs: ['https://t.me/' + studio.channel] } : {}) })}</script>
- <script type="module" src="${asset('main.js?v=7')}"></script></head><body id="top">${header}<main>${body}</main>${footer}</body></html>`
+ <script type="module" src="${asset('main.js?v=8')}"></script></head><body id="top">${header}<main>${body}</main>${footer}</body></html>`
 }

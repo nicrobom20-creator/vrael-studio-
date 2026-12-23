@@ -70,14 +70,14 @@ export const faq = [
   [
     'С чего начать, если есть только идея?',
     'Can we start with just an idea?',
-    'Опишите, кому нужен продукт и какую задачу он решает. В конфигураторе выше можно собрать первый бриф, даже если сроки и бюджет ещё неизвестны.',
-    'Tell us who the product is for and what it should do. Use the planner above even if timing and budget are still open.',
+    'Опишите, кому нужен продукт и какую задачу он решает. Вы можете заполнить бриф выше, даже если сроки и бюджет ещё неизвестны.',
+    'Tell us who the product is for and what it should do. Fill in the brief above even if timing and budget are still open.',
   ],
   [
     'Как узнать стоимость и сроки?',
     'How do I get a quote and timeline?',
-    'Обсудим состав первой версии, интеграции и уровень дизайна. После этого подготовим оценку по этапам, чтобы вы могли выбрать приоритеты.',
-    'We discuss the first release, integrations and design, then estimate each phase to help you set priorities.',
+    'Цена договорная. Расскажите, что нужно сделать и к какому сроку. Мы обсудим объём работы и согласуем стоимость до начала проекта.',
+    'Tell us about your goals and deadline. We’ll agree on the scope, price and timeline before starting work.',
   ],
   [
     'Можно доработать существующий продукт?',
@@ -86,6 +86,8 @@ export const faq = [
     'Yes. Share the link and tell us what you want to change. We start with the stack and the flow that needs work.',
   ],
 ]
+// Product selection for the service shortcuts, indexed into the first brief question.
+export const serviceProduct = { web: 0, telegram: 2, ai: 5, mobile: 4 }
 export const wizard = [
   [
     'Какой продукт необходимо создать?',

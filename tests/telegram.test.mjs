@@ -42,14 +42,17 @@ test('Telegram rejects forged requests and ignores groups and other bots', async
   await worker.fetch(request('spam', { from: { ...from, is_bot: true } }), env)
   assert.equal(stub.mock.callCount(), 0)
 })
-test('Start and prices return matching booking URL and live rates', async (ctx) => {
+test('Start and prices return the booking URL and negotiated terms', async (ctx) => {
   const stub = telegram(ctx)
   for (const command of ['/start book', '/book', '/prices']) {
     assert.equal((await worker.fetch(request(command), env)).status, 200)
     const sent = body(stub.mock.calls.at(-1))
     assert.equal(sent.reply_markup.inline_keyboard[0][0].web_app.url, studio.url + 'book/')
     assert.equal(sent.chat_id, from.id)
-    if (command === '/prices') assert.match(sent.text, /1\s050\s₽/)
+    if (command === '/prices') {
+      assert.match(sent.text, /Цена договорная/)
+      assert.doesNotMatch(sent.text, /₽|скидк|%/i)
+    }
   }
 })
 test('Bot routes a private document to the pinned owner before confirming', async (ctx) => {

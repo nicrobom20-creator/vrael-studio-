@@ -1,5 +1,5 @@
 import { wizard } from './text.js'
-import { rates, estimate, money } from './pricing.js'
+import { pricing } from './pricing.js'
 import { studio } from './config.js'
 
 // A consultation is a request. Slots are confirmed by the studio, not by the browser.
@@ -57,28 +57,7 @@ export function setupForms(l, track, reduce) {
     const get = (k) =>
       fields.filter((e) => e.name === k && (!choice(e) || e.checked)).map((e) => e.value.trim())
     const picks = () => [0, 1, 2, 3].map((i) => get('q' + i))
-    function updateQuote() {
-      if (!planner) return
-      const [q0, q1, q2, q3] = picks(),
-        box = one('#estimate')
-      if (!q0.length) {
-        box.textContent = ''
-        return
-      }
-      const cost = estimate([q0[0], q1, q2[0] ?? 0, q3[0] ?? 4])
-      box.replaceChildren()
-      if (!cost) {
-        box.textContent = t('Индивидуальная оценка', 'Custom quote')
-        return
-      }
-      const info = document.createElement('small')
-      info.textContent = money(cost.subtotal, l) + ' − ' + money(cost.savings, l)
-      const sum = document.createElement('strong')
-      sum.textContent = t('от ', 'from ') + money(cost.total, l)
-      box.append(info, sum)
-    }
     function transition(focus = true) {
-      updateQuote()
       steps.forEach((s, i) => (s.disabled = s.hidden = i !== step))
       document.querySelector('#counter').textContent = '0' + (step + 1) + ' / 06'
       document.querySelector('#brief progress').value = step + 1
@@ -126,7 +105,6 @@ export function setupForms(l, track, reduce) {
       time = one('[name=time]')
     if (booking) day.min = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10)
     form.addEventListener('input', (e) => {
-      updateQuote()
       if (booking) time.setCustomValidity('')
       if (!started) {
         started = true
@@ -174,19 +152,8 @@ export function setupForms(l, track, reduce) {
             names[i] + ' — ' + (list.map((n) => options(i)[n]).join(', ') || t('Обсудим', 'Flexible')),
           ),
         )
-        const quote = estimate([selected[0][0], selected[1], selected[2][0], selected[3][0]])
-        if (quote)
-          lines.push(
-            t('Ориентировочная стоимость', 'Estimate') +
-              ' — ' +
-              money(quote.total, l) +
-              t(' (скидка ', ' (discount ') +
-              rates.discount +
-              '%)',
-          )
-        const days = rates.days[selected[0][0]]
-        if (Number.isFinite(days)) lines.push(t('Срок в днях', 'Days') + ' — ' + days)
       } else lines.push(t('Продукт', 'Product') + ' — ' + options(0)[get('product')[0]])
+      lines.push(pricing[l])
       for (const [k, name] of Object.entries(labels)) {
         const value = get(k)[0]
         if (value) lines.push(name + ' — ' + value)
