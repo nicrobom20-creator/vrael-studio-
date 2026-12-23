@@ -170,5 +170,5 @@ export function render(l, path, data) {
  ${!l ? `<link rel="preload" href="${asset('onest-cyrillic.woff2')}" as="font" type="font/woff2" crossorigin>` : ''}
  <link rel="stylesheet"  href="${asset('site.css?v=4')}">
  <script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': data?.screens ? 'CreativeWork' : data ? 'Service' : path ? 'WebPage' : 'Organization', name: path ? heading : 'VRAEL Studio', url: canonical, description: desc, image: og, ...(!path ? { email: studio.email, sameAs: ['https://t.me/' + studio.channel] } : {}) })}</script>
- <script type="module" src="${asset('main.js?v=5')}"></script></head><body id="top">${header}<main>${body}</main>${footer}</body></html>`
+ <script type="module" src="${asset('main.js?v=6')}"></script></head><body id="top">${header}<main>${body}</main>${footer}</body></html>`
 }

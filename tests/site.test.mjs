@@ -38,12 +38,12 @@ test('Both languages and all configured routes', () => {
   }
 })
 test('Launch pricing and no fabricated custom quotes', () => {
-  assert.deepEqual(estimate([0, [], 0, 4]), { subtotal: 6400, savings: 1920, total: 4480 })
-  const startingPrices = [4480, 11200, 2800, 8400, 19600, 5600, null, 8400]
+  assert.deepEqual(estimate([0, [], 0, 4]), { subtotal: 2800, savings: 840, total: 1960 })
+  const startingPrices = [1960, 5600, 980, 4200, 9800, 2800, null, 3990]
   startingPrices.forEach((price, product) => {
     assert.equal(estimate([product, [], 0, 4])?.total ?? null, price)
   })
-  assert.equal(estimate([1, [1, 3], 1, 1]).total, 17850)
+  assert.equal(estimate([1, [1, 3], 1, 1]).total, 8925)
   assert.equal(estimate([6, [0], 0, 4]), null)
   assert.equal(estimate([0, [98], 0, 4]), null)
 })
